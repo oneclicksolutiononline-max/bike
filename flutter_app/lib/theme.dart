@@ -34,6 +34,9 @@ class BikeColors {
   static const warning = Color(0xFFA15C00);
   static const warningSoft = Color(0xFFFFF3DC);
   static const danger = Color(0xFFDC2626);
+  // Shared aliases for modals and PIN unlock screen
+  static const cockpit = darkBg;
+  static const primaryDark = darkEndRideBg;
 }
 
 class BikeTheme {

@@ -44,10 +44,11 @@ jobs:
           cp -r /tmp/mb_lib lib
           cp /tmp/mb_pubspec.yaml pubspec.yaml
 
-      - name: Configure Android permissions and app label
+      - name: Configure Android permissions, ProGuard, desugaring and FragmentActivity
         run: |
           python3 - <<'PY'
           import pathlib, re
+
           manifest = pathlib.Path("android/app/src/main/AndroidManifest.xml")
           text = manifest.read_text()
           perms = "\n".join([
@@ -58,27 +59,46 @@ jobs:
               '    <uses-permission android:name="android.permission.USE_BIOMETRIC"/>',
               '    <uses-permission android:name="android.permission.USE_FINGERPRINT"/>',
           ])
-          text = text.replace("<application", perms + "\n    <application", 1)
+          if "android.permission.CAMERA" not in text:
+              text = text.replace("<application", perms + "\n    <application", 1)
           text = re.sub(r'android:label="[^"]*"', 'android:label="My Bike"', text, count=1)
           manifest.write_text(text)
 
-          # Ensure minSdk >= 23 for ML Kit, local_auth & camera plugins
+          # ProGuard rules for ML Kit (prevents R8 missing-class failures in release builds)
+          pg = pathlib.Path("android/app/proguard-rules.pro")
+          pg.write_text("\n".join([
+              "-dontwarn com.google.mlkit.**",
+              "-keep class com.google.mlkit.** { *; }",
+              "-dontwarn com.google.android.gms.**",
+              "-dontwarn org.apache.**",
+          ]) + "\n")
+
+          # Patch build.gradle(.kts)
           for gp in [pathlib.Path("android/app/build.gradle.kts"), pathlib.Path("android/app/build.gradle")]:
               if gp.exists():
                   g = gp.read_text()
                   g = re.sub(r'minSdk\s*=\s*flutter\.minSdkVersion', 'minSdk = 23', g)
                   g = re.sub(r'minSdkVersion\s+flutter\.minSdkVersion', 'minSdkVersion 23', g)
-                  # Enable core library desugaring for flutter_local_notifications
                   if "isCoreLibraryDesugaringEnabled" not in g and "coreLibraryDesugaringEnabled" not in g:
                       if gp.suffix == ".kts":
                           g = g.replace("compileOptions {", "compileOptions {\n        isCoreLibraryDesugaringEnabled = true", 1)
+                          g = g.replace(
+                              'getByName("release") {',
+                              'getByName("release") {\n            isMinifyEnabled = false\n            isShrinkResources = false',
+                              1,
+                          )
                           g += '\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n}\n'
                       else:
                           g = g.replace("compileOptions {", "compileOptions {\n        coreLibraryDesugaringEnabled true", 1)
+                          g = g.replace(
+                              "release {",
+                              "release {\n            minifyEnabled false\n            shrinkResources false",
+                              1,
+                          )
                           g += "\ndependencies {\n    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'\n}\n"
                   gp.write_text(g)
 
-          # Use FlutterFragmentActivity so local_auth fingerprint unlock works natively
+          # Use FlutterFragmentActivity for local_auth fingerprint prompt
           for ma in pathlib.Path("android/app/src/main/kotlin").rglob("MainActivity.kt"):
               mt = ma.read_text()
               mt = mt.replace("io.flutter.embedding.android.FlutterActivity", "io.flutter.embedding.android.FlutterFragmentActivity")
@@ -89,8 +109,21 @@ jobs:
       - name: Install packages
         run: flutter pub get
 
+      - name: Analyze Dart code
+        run: |
+          set -o pipefail
+          flutter analyze --no-fatal-infos --no-fatal-warnings 2>&1 | tee /tmp/analyze.log || {
+            echo "::error::$(grep -E 'error •|Error:' /tmp/analyze.log | head -n 5 | tr '\n' ' | ')"
+            exit 1
+          }
+
       - name: Build Release APK
-        run: flutter build apk --release
+        run: |
+          set -o pipefail
+          flutter build apk --release --no-shrink 2>&1 | tee /tmp/build.log || {
+            echo "::error::$(grep -iE 'error:|failure:|exception:|missing' /tmp/build.log | tail -n 8 | tr '\n' ' | ')"
+            exit 1
+          }
 
       - name: Rename APK for Release
         run: cp build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/MyBike-v1.0.${{ github.run_number }}.apk

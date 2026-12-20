@@ -1,0 +1,14 @@
+{
+  "name": "My Bike · Personal Log",
+  "short_name": "My Bike",
+  "description": "Personal motorcycle rides, fuel, maintenance, documents, and service alerts",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#F5F7FA",
+  "theme_color": "#1748C9",
+  "lang": "en",
+  "icons": [
+    { "src": "/icon.svg", "sizes": "192x192 512x512", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

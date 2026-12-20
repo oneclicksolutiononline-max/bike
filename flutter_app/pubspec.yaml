@@ -1,0 +1,32 @@
+name: my_bike
+description: "My Bike — Fast, offline-ready native Android motorcycle log connected to Cloudflare Workers, D1, R2, and Claude AI."
+publish_to: "none"
+version: 1.0.0+1
+
+environment:
+  sdk: ">=3.4.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  http: ^1.2.2
+  shared_preferences: ^2.3.2
+  image_picker: ^1.1.2
+  google_mlkit_text_recognition: ^0.14.0
+  speech_to_text: ^7.0.0
+  local_auth: ^2.3.0
+  excel: ^4.0.6
+  path_provider: ^2.1.4
+  share_plus: ^10.1.0
+  pdf: ^3.11.1
+  printing: ^5.13.4
+  intl: ">=0.19.0 <0.21.0"
+  flutter_local_notifications: ^18.0.1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+
+flutter:
+  uses-material-design: true

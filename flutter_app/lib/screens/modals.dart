@@ -664,3 +664,56 @@ Future<void> openVoiceSheet(BuildContext context, BikeApi api, {required Functio
   );
   await speech.stop();
 }
+
+// ---------- Add Stop Modal (for Ride Active screen) ----------
+Future<void> openAddStopSheet(
+  BuildContext context,
+  BikeApi api, {
+  required String rideId,
+  required VoidCallback onSaved,
+}) async {
+  final nameCtrl = TextEditingController();
+  final noteCtrl = TextEditingController();
+  bool busy = false;
+  await showBikeSheet(
+    context,
+    'Add stop',
+    StatefulBuilder(builder: (ctx, setS) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextField(controller: nameCtrl, autofocus: true, decoration: const InputDecoration(labelText: 'Stop / Place name *')),
+          const SizedBox(height: 10),
+          TextField(controller: noteCtrl, decoration: const InputDecoration(labelText: 'Note (optional)')),
+          const SizedBox(height: 16),
+          FilledButton(
+            onPressed: busy
+                ? null
+                : () async {
+                    if (nameCtrl.text.trim().isEmpty) {
+                      showSnack(ctx, 'Enter a place name', error: true);
+                      return;
+                    }
+                    setS(() => busy = true);
+                    final res = await api.send('POST', '/api/rides/$rideId/stop', body: {
+                      'name': nameCtrl.text.trim(),
+                      'note': noteCtrl.text.trim(),
+                    });
+                    if (!ctx.mounted) return;
+                    if (res.ok) {
+                      HapticFeedback.mediumImpact();
+                      Navigator.pop(ctx);
+                      onSaved();
+                      showSnack(context, 'Stop added');
+                    } else {
+                      setS(() => busy = false);
+                      showSnack(ctx, res.error, error: true);
+                    }
+                  },
+            child: Text(busy ? 'Saving...' : 'Save stop'),
+          ),
+        ],
+      );
+    }),
+  );
+}

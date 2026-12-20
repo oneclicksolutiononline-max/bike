@@ -6,6 +6,7 @@ class Fmt {
   static final _rs0 = NumberFormat('#,##0', 'en_IN');
   static final _dateFmt = DateFormat('d MMM yyyy');
   static final _timeFmt = DateFormat('h:mm a');
+  static final _monthFull = DateFormat('MMMM yyyy');
 
   static String km(num? meters) {
     if (meters == null) return '—';
@@ -15,6 +16,12 @@ class Fmt {
   static String litres(num? ml) {
     if (ml == null) return '—';
     return _num2.format(ml / 1000.0);
+  }
+
+  static String litresShort(num? ml) {
+    if (ml == null) return '—';
+    final l = ml / 1000.0;
+    return l % 1 == 0 ? l.toStringAsFixed(0) : l.toStringAsFixed(1);
   }
 
   static String rs(num? paise) {
@@ -40,6 +47,36 @@ class Fmt {
     return d == null ? 'No time' : _timeFmt.format(d);
   }
 
+  static String todayRelativeTime(String? iso) {
+    if (iso == null || iso.isEmpty) return 'Opening reading';
+    final d = DateTime.tryParse(iso)?.toLocal();
+    if (d == null) return 'Opening reading';
+    final now = DateTime.now();
+    final sameDay = d.year == now.year && d.month == now.month && d.day == now.day;
+    return sameDay ? 'Today, ${_timeFmt.format(d)}' : '${DateFormat('d MMM').format(d)}, ${_timeFmt.format(d)}';
+  }
+
+  static String elapsedMinutes(String? startIso) {
+    if (startIso == null) return '0';
+    final d = DateTime.tryParse(startIso)?.toLocal();
+    if (d == null) return '0';
+    final mins = DateTime.now().difference(d).inMinutes;
+    if (mins < 0) return '0';
+    return '$mins';
+  }
+
+  static String monthTitle(String ym) {
+    final d = DateTime.tryParse('$ym-01');
+    return d == null ? ym : _monthFull.format(d);
+  }
+
+  static String shiftMonth(String ym, int delta) {
+    final parts = ym.split('-');
+    if (parts.length != 2) return ym;
+    final d = DateTime(int.parse(parts[0]), int.parse(parts[1]) + delta, 1);
+    return DateFormat('yyyy-MM').format(d);
+  }
+
   static String todayYmd() => DateFormat('yyyy-MM-dd').format(DateTime.now());
   static String thisMonth() => DateFormat('yyyy-MM').format(DateTime.now());
 
@@ -49,12 +86,8 @@ class Fmt {
     return '•••• ${s.substring(s.length - 4)}';
   }
 
-  /// Extract likely odometer reading from raw on-device ML Kit OCR text.
   static double? extractOdoFromText(String raw) {
-    final cleaned = raw
-        .replaceAll(',', '')
-        .replaceAll('O', '0')
-        .replaceAll('o', '0');
+    final cleaned = raw.replaceAll(',', '').replaceAll('O', '0').replaceAll('o', '0');
     final matches = RegExp(r'\b\d{1,6}(?:\.\d)?\b').allMatches(cleaned);
     double? best;
     for (final m in matches) {

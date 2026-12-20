@@ -1,29 +1,38 @@
 import 'package:flutter/material.dart';
 
-/// Distinct Automotive Cockpit-Inspired Native Theme (Light + OLED Dark)
+/// Exact Design System matched to the owner's chosen 3-screen reference:
+/// - Light Home & Reports: crisp cool white (#F4F7FC) + royal cobalt (#1748C9)
+/// - Ride Active Cockpit: deep midnight navy (#0C121E) + elevated card (#151E2E) + ice-blue CTA (#B7CEFF)
 class BikeColors {
   // Light
-  static const lightBg = Color(0xFFF3F5F9);
+  static const lightBg = Color(0xFFF4F7FC);
   static const lightSurface = Color(0xFFFFFFFF);
-  static const lightSurfaceAlt = Color(0xFFEAEFF7);
-  static const lightBorder = Color(0xFFDCE3EE);
-  static const lightText = Color(0xFF0C1524);
-  static const lightMuted = Color(0xFF56657D);
+  static const lightSurfaceAlt = Color(0xFFEDF2F9);
+  static const lightHeroStart = Color(0xFFF1F6FF);
+  static const lightHeroEnd = Color(0xFFDCE7FB);
+  static const lightBorder = Color(0xFFE4ECF5);
+  static const lightText = Color(0xFF0F172A);
+  static const lightMuted = Color(0xFF64748B);
 
-  // OLED Dark
-  static const darkBg = Color(0xFF070B12);
-  static const darkSurface = Color(0xFF101826);
-  static const darkSurfaceAlt = Color(0xFF182235);
-  static const darkBorder = Color(0xFF233049);
+  // Dark (Ride Active & Dark Mode)
+  static const darkBg = Color(0xFF0C121E);
+  static const darkSurface = Color(0xFF151E2E);
+  static const darkSurfaceAlt = Color(0xFF1C273B);
+  static const darkBorder = Color(0xFF24324A);
   static const darkText = Color(0xFFF4F7FC);
-  static const darkMuted = Color(0xFF9EB0CC);
+  static const darkMuted = Color(0xFF94A3B8);
+  static const darkEndRideBg = Color(0xFFB7CEFF);
+  static const darkEndRideFg = Color(0xFF0F1D3A);
 
-  // Signature Accents
-  static const primary = Color(0xFF295BFF);
-  static const primaryDark = Color(0xFF6B93FF);
-  static const cockpit = Color(0xFF0C1524);
-  static const success = Color(0xFF0D9468);
-  static const warning = Color(0xFFD97706);
+  // Brand & Status
+  static const primary = Color(0xFF1748C9);
+  static const primaryLightBar = Color(0xFFAFC8FF);
+  static const primarySoft = Color(0xFFEBF1FF);
+  static const success = Color(0xFF118A56);
+  static const successSoft = Color(0xFFE6F6EE);
+  static const activeGreen = Color(0xFF22C55E);
+  static const warning = Color(0xFFA15C00);
+  static const warningSoft = Color(0xFFFFF3DC);
   static const danger = Color(0xFFDC2626);
 }
 
@@ -45,7 +54,7 @@ class BikeTheme {
         elevation: 0,
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(22),
+          borderRadius: BorderRadius.circular(20),
           side: const BorderSide(color: BikeColors.lightBorder, width: 1),
         ),
       ),
@@ -80,10 +89,12 @@ class BikeTheme {
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
-          minimumSize: const Size.fromHeight(48),
+          minimumSize: const Size.fromHeight(52),
+          foregroundColor: BikeColors.lightText,
+          backgroundColor: BikeColors.lightSurface,
           side: const BorderSide(color: BikeColors.lightBorder, width: 1.2),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-          textStyle: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
         ),
       ),
     );
@@ -91,9 +102,9 @@ class BikeTheme {
 
   static ThemeData dark() {
     final scheme = ColorScheme.fromSeed(
-      seedColor: BikeColors.primaryDark,
+      seedColor: BikeColors.darkEndRideBg,
       brightness: Brightness.dark,
-      primary: BikeColors.primaryDark,
+      primary: BikeColors.darkEndRideBg,
       surface: BikeColors.darkSurface,
       error: const Color(0xFFFF6B7A),
     );
@@ -106,7 +117,7 @@ class BikeTheme {
         elevation: 0,
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(22),
+          borderRadius: BorderRadius.circular(20),
           side: const BorderSide(color: BikeColors.darkBorder, width: 1),
         ),
       ),
@@ -126,14 +137,14 @@ class BikeTheme {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: BikeColors.primaryDark, width: 1.6),
+          borderSide: const BorderSide(color: BikeColors.darkEndRideBg, width: 1.6),
         ),
         contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
-          backgroundColor: BikeColors.primaryDark,
-          foregroundColor: BikeColors.darkBg,
+          backgroundColor: BikeColors.darkEndRideBg,
+          foregroundColor: BikeColors.darkEndRideFg,
           minimumSize: const Size.fromHeight(52),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           textStyle: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700),
@@ -141,10 +152,12 @@ class BikeTheme {
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
-          minimumSize: const Size.fromHeight(48),
+          minimumSize: const Size.fromHeight(50),
+          foregroundColor: BikeColors.darkText,
+          backgroundColor: BikeColors.darkSurface,
           side: const BorderSide(color: BikeColors.darkBorder, width: 1.2),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-          textStyle: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          textStyle: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
         ),
       ),
     );

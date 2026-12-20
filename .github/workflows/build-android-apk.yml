@@ -40,7 +40,7 @@ jobs:
           cp -r lib /tmp/mb_lib
           cp pubspec.yaml /tmp/mb_pubspec.yaml
           flutter create --org com.mybike --project-name my_bike --platforms android .
-          rm -rf lib
+          rm -rf lib test
           cp -r /tmp/mb_lib lib
           cp /tmp/mb_pubspec.yaml pubspec.yaml
 

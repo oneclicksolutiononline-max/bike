@@ -587,7 +587,7 @@ Future<void> openMaintSheet(BuildContext context, BikeApi api, {required Map<Str
 }
 
 // ---------- Native Voice Input Sheet ----------
-Future<void> openVoiceSheet(BuildContext context, BikeApi api, required Function(Map<String, dynamic>) onParsed) async {
+Future<void> openVoiceSheet(BuildContext context, BikeApi api, {required Function(Map<String, dynamic>) onParsed}) async {
   final speech = SpeechToText();
   final textCtrl = TextEditingController();
   bool listening = false;

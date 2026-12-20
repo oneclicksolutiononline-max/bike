@@ -87,6 +87,11 @@ jobs:
                               'getByName("release") {\n            isMinifyEnabled = false\n            isShrinkResources = false',
                               1,
                           )
+                          g = g.replace(
+                              "android {",
+                              "android {\n    lint {\n        checkReleaseBuilds = false\n        abortOnError = false\n    }",
+                              1,
+                          )
                           g += '\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n}\n'
                       else:
                           g = g.replace("compileOptions {", "compileOptions {\n        coreLibraryDesugaringEnabled true", 1)
@@ -95,8 +100,24 @@ jobs:
                               "release {\n            minifyEnabled false\n            shrinkResources false",
                               1,
                           )
+                          g = g.replace(
+                              "android {",
+                              "android {\n    lintOptions {\n        checkReleaseBuilds false\n        abortOnError false\n    }",
+                              1,
+                          )
                           g += "\ndependencies {\n    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'\n}\n"
                   gp.write_text(g)
+
+          # Disable buggy AGP lintVital tasks across root & plugin subprojects (JavaDocParser NoSuchMethodError on Flutter 3.50)
+          for rbp in [pathlib.Path("android/build.gradle.kts"), pathlib.Path("android/build.gradle")]:
+              if rbp.exists():
+                  rg = rbp.read_text()
+                  if "lintVital" not in rg:
+                      if rbp.suffix == ".kts":
+                          rg += '\nsubprojects {\n    tasks.matching { it.name.contains("lintVital", ignoreCase = true) }.configureEach { enabled = false }\n}\n'
+                      else:
+                          rg += '\nsubprojects {\n    tasks.matching { it.name.toLowerCase().contains("lintvital") }.configureEach { enabled = false }\n}\n'
+                      rbp.write_text(rg)
 
           # Use FlutterFragmentActivity for local_auth fingerprint prompt
           for ma in pathlib.Path("android/app/src/main/kotlin").rglob("MainActivity.kt"):

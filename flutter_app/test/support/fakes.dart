@@ -1,0 +1,348 @@
+import 'package:intl/intl.dart';
+import 'package:my_bike/api_client.dart';
+import 'package:my_bike/services/sync_engine.dart';
+
+String ymd(int daysFromToday) => DateFormat('yyyy-MM-dd')
+    .format(DateTime.now().add(Duration(days: daysFromToday)));
+
+String isoAt(int daysFromToday, int hour, int minute) {
+  final d = DateTime.now().add(Duration(days: daysFromToday));
+  return DateTime(d.year, d.month, d.day, hour, minute)
+      .toUtc()
+      .toIso8601String();
+}
+
+/// Entirely fictional sample data. Records requests so tests can assert on
+/// what the app asked the server for.
+class FakeApi extends BikeApi {
+  final List<String> requests = [];
+  final List<String> writes = [];
+  num latestOdoM = 24863400;
+  Map<String, dynamic>? openRide;
+  bool hasBike = true;
+  bool failGets = false;
+
+  /// Empty by default: a route line needs the native map view.
+  String tripPolyline = '';
+
+  final Map<String, dynamic> bike = {
+    'id': 'bike_1',
+    'name': 'Shine 125',
+    'reg_number': 'MH 00 XX 0000',
+    'tank_capacity_ml': 10500,
+    'distance_mode': 'both',
+    'meter_working': 1,
+    'default_fuel_price_paise': 10540,
+    'expected_mileage_kmpl': 55,
+  };
+
+  List<Map<String, dynamic>> get alerts => [
+        {
+          'id': 'a1',
+          'kind': 'service',
+          'severity': 'warning',
+          'title': 'Engine oil change',
+          'subtitle': '137 km left · 6 days left',
+          'bike_name': 'Shine 125',
+          'section': 'services',
+        },
+        {
+          'id': 'a2',
+          'kind': 'document',
+          'severity': 'info',
+          'title': 'PUC certificate (PUC)',
+          'subtitle': 'Expires in 21 days',
+          'bike_name': 'Shine 125',
+          'section': 'documents',
+        },
+      ];
+
+  @override
+  Future<void> init() async {}
+
+  @override
+  Future<ApiResult> get(String path, {String? cacheKey}) async {
+    requests.add(path);
+    if (failGets) {
+      isOffline = true;
+      return ApiResult(0, false, {'offline': true, 'error': 'Offline'});
+    }
+    isOffline = false;
+    lastSyncAt = DateTime.now();
+    return ApiResult(200, true, _body(path));
+  }
+
+  @override
+  Future<ApiResult> send(String method, String path,
+      {Map<String, dynamic>? body, String? idemKey}) async {
+    writes.add('$method $path');
+    return ApiResult(200, true, {'ok': true});
+  }
+
+  Map<String, dynamic> _body(String path) {
+    if (path.startsWith('/api/dashboard')) {
+      if (!hasBike) {
+        return {'ok': true, 'bikes': [], 'selected_bike': null, 'alerts': []};
+      }
+      return {
+        'ok': true,
+        'bikes': [bike],
+        'selected_bike': bike,
+        'latest_reading': {'reading_at': isoAt(0, 9, 12)},
+        'latest_odo_m': latestOdoM,
+        'open_ride': openRide,
+        'today_completed_m': 42600,
+        'today_est_fuel_paise': 8160,
+        'today_net_earnings_paise': 61400,
+        'month_summary': {
+          'fuel_paise': 189700,
+          'fuel_ml': 18000,
+          'maint_paise': 84000,
+        },
+        'fuel_analytics': {
+          'active_mileage_kmpl': 55.2,
+          'active_fuel_price_paise': 10540,
+          'estimated_fuel_percent': 64,
+          'estimated_fuel_ml': 6700,
+        },
+        'bike_alerts': alerts,
+        'alerts': alerts,
+        'alert_count': alerts.length,
+        'ai': {'claude_configured': false},
+      };
+    }
+    if (path.startsWith('/api/history')) {
+      return {
+        'groups': [
+          {
+            'date': ymd(0),
+            'total_distance_m': 42600,
+            'items': [
+              _ride('r1', 'rapido', 'Baner', 'Hinjawadi', 18400, 8, 40),
+              _ride('r2', 'personal', 'Home', 'Market', 24200, 7, 5),
+            ],
+          },
+          {
+            'date': ymd(-1),
+            'total_distance_m': 31800,
+            'items': [
+              _ride('r3', 'other_work', 'Kothrud', 'Wakad', 31800, 10, 15),
+              {
+                'kind': 'fuel',
+                'id': 'f1',
+                'qty_ml': 5200,
+                'amount_paise': 54808,
+                'pump_name': 'City Fuel Station',
+                'odo_m': 24790000,
+              },
+              {
+                'kind': 'expense',
+                'id': 'e1',
+                'category': 'parking',
+                'amount_paise': 2000,
+              },
+            ],
+          },
+        ],
+      };
+    }
+    if (path.startsWith('/api/fuel')) {
+      return {
+        'fuel_logs': [
+          for (final (i, q) in [5200, 6100, 4800, 7000].indexed)
+            {
+              'id': 'f$i',
+              'business_date': ymd(-1 - i * 7),
+              'qty_ml': q,
+              'rate_paise': 10540,
+              'amount_paise': (q * 10540 / 1000).round(),
+              'odo_m': 24790000 - i * 310000,
+              'is_full_tank': i.isEven ? 1 : 0,
+              'pump_name': 'City Fuel Station',
+            },
+        ],
+      };
+    }
+    if (path.startsWith('/api/maintenance')) {
+      return {
+        'bills': [
+          {
+            'vendor_name': 'Sample Auto Garage',
+            'business_date': ymd(-12),
+            'total_paise': 84000,
+            'items': [
+              {'item_name': 'Engine oil'},
+              {'item_name': 'Oil filter'},
+            ],
+          },
+        ],
+      };
+    }
+    if (path.startsWith('/api/reports')) {
+      final month = DateFormat('yyyy-MM').format(DateTime.now());
+      return {
+        'from': '$month-01',
+        'to': '$month-28',
+        'summary': {
+          'total_distance_m': 912400,
+          'personal_distance_m': 304100,
+          'work_distance_m': 608300,
+          'total_rides': 38,
+          'gross_receipts_paise': 1284000,
+          'deductions_paise': 96000,
+          'est_fuel_used_paise': 174200,
+          'net_earnings_paise': 1013800,
+          'earn_per_work_km_paise': 1667,
+          'earn_per_paid_km_paise': 2110,
+          'earn_per_work_hour_paise': 19800,
+          'total_fuel_paise': 189700,
+          'total_fuel_ml': 18000,
+          'total_maint_paise': 84000,
+          'total_ride_exp_paise': 6000,
+          'total_spend_paise': 279700,
+        },
+        'daily': [
+          for (final (i, km) in [184, 236, 291, 201].indexed)
+            {
+              'date': '$month-${(i * 7 + 3).toString().padLeft(2, '0')}',
+              'distance_m': km * 1000,
+            },
+        ],
+      };
+    }
+    if (path.startsWith('/api/documents')) {
+      return {
+        'documents': [
+          for (final (t, n, label, st) in [
+            ('RC', 'Registration', 'Valid', 'ok'),
+            ('INSURANCE', 'Insurance policy', 'Expires in 142 days', 'ok'),
+            ('PUC', 'PUC certificate', 'Expires in 21 days', 'soon'),
+          ])
+            {
+              'id': 'd$t',
+              'title': n,
+              'doc_type': t,
+              'doc_number': 'SAMPLE00001234',
+              'is_current': 1,
+              'computed': {'label': label, 'status': st},
+            },
+        ],
+      };
+    }
+    if (path.startsWith('/api/services')) {
+      return {
+        'services': [
+          {
+            'id': 's1',
+            'title': 'Engine oil change',
+            'status': 'active',
+            'computed': {
+              'label': '137 km left · 6 days left',
+              'status': 'due',
+            },
+          },
+          {
+            'id': 's2',
+            'title': 'Chain clean & lube',
+            'status': 'active',
+            'computed': {'label': '420 km left', 'status': 'ok'},
+          },
+        ],
+      };
+    }
+    if (path.startsWith('/api/items')) {
+      return {
+        'items': [
+          {'name': 'Engine oil', 'last_rate_paise': 42000},
+          {'name': 'Oil filter', 'last_rate_paise': 9000},
+        ],
+      };
+    }
+    if (path.startsWith('/api/vendors')) {
+      return {
+        'vendors': [
+          {'name': 'Sample Auto Garage', 'type': 'garage'},
+          {'name': 'City Fuel Station', 'type': 'pump'},
+        ],
+      };
+    }
+    if (path.startsWith('/api/ai/status')) {
+      return {
+        'enabled': true,
+        'claude_configured': false,
+        'used_this_month': 42,
+        'monthly_limit': 500,
+        'model_id': 'sample-model',
+        'available_models': [
+          {'id': 'sample-model', 'label': 'Claude (Balanced)'},
+        ],
+      };
+    }
+    if (path.startsWith('/api/integrations')) {
+      return {
+        'master_key_configured': true,
+        'integrations': [
+          {
+            'id': 'google_routes',
+            'label': 'Google Routes API',
+            'status': 'connected',
+            'configured': true,
+            'enabled': true,
+            'masked_key': 'AIza••••••1234',
+          },
+        ],
+      };
+    }
+    if (path.startsWith('/api/rides/')) {
+      return {
+        'ride': {
+          ..._ride('r1', 'rapido', 'Baner', 'Hinjawadi', 18400, 8, 40),
+          'business_date': ymd(0),
+          'elapsed_sec': 2820,
+          'moving_sec': 2460,
+          'gps_distance_m': 18400,
+          'est_fuel_ml': 333,
+          'est_fuel_cost_paise': 3510,
+          'net_earnings_paise': 21400,
+          'planned_polyline': tripPolyline,
+        },
+        'jobs': [
+          {
+            'platform': 'rapido',
+            'paid_m': 16200,
+            'pickup_m': 2200,
+            'net_receipts_paise': 24910,
+            'net_earnings_paise': 21400,
+          },
+        ],
+      };
+    }
+    return {'ok': true};
+  }
+
+  Map<String, dynamic> _ride(String id, String purpose, String a, String b,
+          int m, int hour, int minute) =>
+      {
+        'kind': 'ride',
+        'id': id,
+        'ride_purpose': purpose,
+        'start_place': a,
+        'end_place': b,
+        'distance_m': m,
+        'distance_source': 'gps',
+        'start_at': isoAt(0, hour, minute),
+        'business_date': ymd(0),
+      };
+}
+
+/// Sync engine without the SQLite outbox.
+class FakeSync extends SyncEngine {
+  FakeSync(super.api);
+  int flushes = 0;
+
+  @override
+  Future<void> refreshCounts() async {}
+
+  @override
+  Future<void> flush({bool force = false}) async => flushes++;
+}

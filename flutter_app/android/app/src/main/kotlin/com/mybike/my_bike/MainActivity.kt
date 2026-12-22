@@ -1,6 +1,8 @@
 package com.mybike.my_bike
 
+import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
 import android.net.Uri
 import android.os.Build
 import io.flutter.embedding.android.FlutterFragmentActivity
@@ -107,6 +109,10 @@ class MainActivity : FlutterFragmentActivity() {
             when (call.method) {
                 "installedInfo" -> {
                     result.success(AppUpdaterBridge.getInstalledInfo(this))
+                }
+                "isMetered" -> {
+                    val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+                    result.success(cm.isActiveNetworkMetered)
                 }
                 "canRequestInstalls" -> {
                     result.success(AppUpdaterBridge.canRequestInstalls(this))

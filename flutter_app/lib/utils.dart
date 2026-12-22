@@ -95,6 +95,38 @@ class Fmt {
   }
 
   static String todayYmd() => DateFormat('yyyy-MM-dd').format(DateTime.now());
+  static String ymd(DateTime d) => DateFormat('yyyy-MM-dd').format(d);
+  static String dayMonth(DateTime d) => DateFormat('d MMM').format(d);
+  static String clock(DateTime d) => _timeFmt.format(d);
+
+  /// "Today", "Yesterday" or the date.
+  static String dayTitle(String? ymdStr) {
+    final now = DateTime.now();
+    if (ymdStr == ymd(now)) return 'Today';
+    if (ymdStr == ymd(DateTime(now.year, now.month, now.day - 1))) {
+      return 'Yesterday';
+    }
+    return date(ymdStr);
+  }
+
+  static String purpose(Object? p) => switch (p?.toString()) {
+        'rapido' => 'Rapido',
+        'other_work' => 'Other work',
+        _ => 'Personal',
+      };
+
+  static String distanceSource(Object? s) => switch (s?.toString()) {
+        'gps' => 'GPS',
+        'manual_review' => 'Entered by hand',
+        null || '' || 'odo' => 'Odometer',
+        final other => capitalize(other),
+      };
+
+  static String capitalize(Object? v) {
+    final t = '${v ?? ''}'.replaceAll('_', ' ').trim();
+    return t.isEmpty ? t : t[0].toUpperCase() + t.substring(1);
+  }
+
   static String thisMonth() => DateFormat('yyyy-MM').format(DateTime.now());
 
   static String maskDoc(String? s) {

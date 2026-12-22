@@ -99,8 +99,7 @@ def main() -> int:
     parser.add_argument("--repo", default="oneclicksolutiononline-max/bike", help="GitHub owner/repo")
     parser.add_argument("--channel", default="stable", choices=["stable", "beta", "migration"])
     parser.add_argument("--expected-app-id", default="com.mybike.my_bike")
-    parser.add_argument("--notes-en", default="GPS ride tracking, Google Maps two-wheeler route comparison, paid ride profit calculator, offline SQLite sync, and verified in-app updates.")
-    parser.add_argument("--notes-mr", default="GPS प्रवास ट्रॅकिंग, Google Maps दुचाकी मार्ग तुलना, नफा-खर्च हिशोब, ऑफलाइन SQLite सिंक आणि सुरक्षित इन-अ‍ॅप अपडेट्स.")
+    parser.add_argument("--notes-en", default="New Apple-style design, live data refresh, smoother back navigation, and in-app updates.")
     parser.add_argument("--out-dir", required=True, type=Path, help="Output directory for update.json and SHA256SUMS")
     parser.add_argument("--apk-url", default="", help="Override fixed download URL (defaults to tag-specific GitHub release asset)")
     parser.add_argument("--min-android-version-code", type=int, default=0, help="Fail if APK versionCode <= this value")
@@ -147,7 +146,6 @@ def main() -> int:
         "signingCertificateSha256": signer_sha256,
         "notes": {
             "en": args.notes_en,
-            "mr": args.notes_mr,
         },
     }
 

@@ -1,9 +1,10 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import '../api_client.dart';
 import '../l10n/app_localizations.dart';
 import '../theme.dart';
+import '../widgets/ios_ui.dart';
 import 'api_integrations_screen.dart';
-import 'modals.dart';
 
 /// Claude AI Settings & Smart Analysis screen (`Settings > AI Assistant`).
 class AiAssistantScreen extends StatefulWidget {
@@ -19,6 +20,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
   Map<String, dynamic> _status = {};
   bool _loading = true;
   bool _analyzing = false;
+  String? _error;
   String? _analysisText;
   String? _analysisTopic;
 
@@ -29,9 +31,9 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
   }
 
   Future<void> _load() async {
-    setState(() => _loading = true);
     final res = await widget.api.get('/api/ai/status');
     if (res.ok) _status = res.data;
+    _error = res.ok ? null : res.error;
     if (mounted) setState(() => _loading = false);
   }
 
@@ -103,7 +105,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
     }
   }
 
-  Future<void> _runAnalysis(String topic, String lang) async {
+  Future<void> _runAnalysis(String topic) async {
     setState(() {
       _analyzing = true;
       _analysisTopic = topic;
@@ -111,7 +113,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
     });
     final res = await widget.api.send('POST', '/api/ai/analyze', body: {
       'topic': topic,
-      'lang': lang,
+      'lang': 'en',
       if (widget.bikeId != null) 'bike_id': widget.bikeId,
     });
     if (!mounted) return;
@@ -125,6 +127,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
+    final p = context.palette;
     final models = ((_status['available_models'] as List?) ?? [])
         .map((e) => Map<String, dynamic>.from(e as Map))
         .toList();
@@ -132,153 +135,111 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
     final limit = (_status['monthly_limit'] as num?)?.toInt() ?? 500;
     final enabled = _status['enabled'] != false;
     final configured = _status['claude_configured'] == true;
-    final curModel = _status['model_id']?.toString() ??
-        (models.isNotEmpty
-            ? models.first['id'].toString()
-            : 'claude-sonnet-4-20250514');
+    final curModel = models
+        .where((m) => m['id'] == _status['model_id'])
+        .firstOrNull?['id']
+        ?.toString();
 
-    return Scaffold(
-      appBar: AppBar(
-          title: Text(l.secAiAssistant,
-              style: const TextStyle(fontWeight: FontWeight.w800))),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : ListView(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
-              children: [
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        SwitchListTile(
-                          contentPadding: EdgeInsets.zero,
-                          title: const Text('Claude AI',
-                              style: TextStyle(fontWeight: FontWeight.w800)),
-                          subtitle: Text(configured
-                              ? '${_status['masked_key'] ?? l.apiConnected}'
-                              : l.apiNotConfigured),
+    return AppPage(
+      title: 'AI Assistant',
+      onRefresh: _load,
+      children: _loading
+          ? const [LoadingBlock()]
+          : _error != null
+              ? [const LoadFailed()]
+              : [
+                  Section(
+                    header: 'Ask about your bike',
+                    footer: l.aiConfirmBeforeSave,
+                    children: [
+                      _topic('expenses', CupertinoIcons.creditcard_fill,
+                          BikeColors.orange, 'Where does my money go?', l),
+                      _topic('mileage', CupertinoIcons.speedometer,
+                          BikeColors.primary, 'Is my mileage healthy?', l),
+                      _topic('profitability', CupertinoIcons.graph_square_fill,
+                          BikeColors.activeGreen, 'Is my work worth it?', l),
+                      _topic('maintenance', CupertinoIcons.wrench_fill,
+                          BikeColors.gray, 'What needs service next?', l),
+                    ],
+                  ),
+                  if (_analysisText != null) ...[
+                    Section(header: _topicLabel(_analysisTopic, l), children: [
+                      Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: SelectableText(_analysisText!,
+                            style:
+                                const TextStyle(fontSize: 15.5, height: 1.5)),
+                      ),
+                    ]),
+                  ],
+                  Section(header: 'Settings', separatorIndent: 16, children: [
+                    RowTile(
+                      title: 'Use Claude AI',
+                      trailing: CupertinoSwitch(
                           value: enabled,
-                          onChanged: (v) => _saveSettings(enabled: v),
-                        ),
-                        const SizedBox(height: 6),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text('${l.apiMonthlyUsage}: $used / $limit',
-                                style: const TextStyle(
-                                    fontWeight: FontWeight.w700)),
-                            TextButton(
-                              onPressed: () => _editMonthlyLimit(limit, l),
-                              child: Text(l.editMonthlyLimit),
-                            ),
+                          activeTrackColor: BikeColors.activeGreen,
+                          onChanged: (v) => _saveSettings(enabled: v)),
+                    ),
+                    RowTile(
+                      title: 'API key',
+                      value: configured ? l.apiConnected : 'Not added',
+                      chevron: true,
+                      onTap: () => pushPage(context, 'API keys',
+                              ApiIntegrationsScreen(api: widget.api))
+                          .then((_) => _load()),
+                    ),
+                    if (models.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+                        child: DropdownButtonFormField<String>(
+                          key: ValueKey(curModel),
+                          initialValue: curModel,
+                          isExpanded: true,
+                          decoration: InputDecoration(labelText: l.aiModel),
+                          items: [
+                            for (final m in models)
+                              DropdownMenuItem(
+                                  value: m['id'].toString(),
+                                  child: Text('${m['label']}'))
                           ],
+                          onChanged: (v) {
+                            if (v != null) _saveSettings(modelId: v);
+                          },
                         ),
-                        const SizedBox(height: 4),
-                        LinearProgressIndicator(
+                      ),
+                    RowTile(
+                      title: 'Used this month',
+                      value: '$used of $limit',
+                      chevron: true,
+                      onTap: () => _editMonthlyLimit(limit, l),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(3),
+                        child: LinearProgressIndicator(
+                            minHeight: 6,
+                            backgroundColor: p.fill,
                             value:
                                 limit > 0 ? (used / limit).clamp(0.0, 1.0) : 0),
-                        const SizedBox(height: 12),
-                        if (models.isNotEmpty)
-                          DropdownButtonFormField<String>(
-                            initialValue: models.any((m) => m['id'] == curModel)
-                                ? curModel
-                                : models.first['id'].toString(),
-                            decoration: InputDecoration(labelText: l.aiModel),
-                            items: models
-                                .map((m) => DropdownMenuItem(
-                                    value: m['id'].toString(),
-                                    child: Text('${m['label']}')))
-                                .toList(),
-                            onChanged: (v) {
-                              if (v != null) _saveSettings(modelId: v);
-                            },
-                          ),
-                        const SizedBox(height: 10),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: OutlinedButton.icon(
-                                onPressed: () => Navigator.push(
-                                        context,
-                                        MaterialPageRoute(
-                                            builder: (_) =>
-                                                ApiIntegrationsScreen(
-                                                    api: widget.api)))
-                                    .then((_) => _load()),
-                                icon: const Icon(Icons.key_rounded, size: 18),
-                                label: Text(l.secApiIntegrations),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
-                        Text(l.aiConfirmBeforeSave,
-                            style: const TextStyle(
-                                fontSize: 12, color: BikeColors.lightMuted)),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 14),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    FilledButton.tonalIcon(
-                        onPressed: _analyzing
-                            ? null
-                            : () => _runAnalysis('expenses', l.localeName),
-                        icon: const Icon(Icons.receipt_long_outlined),
-                        label: Text(l.aiAnalyzeExpenses)),
-                    FilledButton.tonalIcon(
-                        onPressed: _analyzing
-                            ? null
-                            : () => _runAnalysis('mileage', l.localeName),
-                        icon: const Icon(Icons.speed_rounded),
-                        label: Text(l.aiAnalyzeMileage)),
-                    FilledButton.tonalIcon(
-                        onPressed: _analyzing
-                            ? null
-                            : () => _runAnalysis('profitability', l.localeName),
-                        icon: const Icon(Icons.trending_up_rounded),
-                        label: Text(l.aiAnalyzeProfit)),
-                    FilledButton.tonalIcon(
-                        onPressed: _analyzing
-                            ? null
-                            : () => _runAnalysis('maintenance', l.localeName),
-                        icon: const Icon(Icons.build_outlined),
-                        label: Text(l.aiAnalyzeMaint)),
-                  ],
-                ),
-                if (_analyzing) ...[
-                  const SizedBox(height: 18),
-                  const Center(child: CircularProgressIndicator()),
-                ],
-                if (_analysisText != null) ...[
-                  const SizedBox(height: 14),
-                  Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(_topicLabel(_analysisTopic, l),
-                              style: const TextStyle(
-                                  fontWeight: FontWeight.w800,
-                                  color: BikeColors.primary)),
-                          const SizedBox(height: 8),
-                          Text(_analysisText!,
-                              style: const TextStyle(
-                                  fontSize: 14.5, height: 1.55)),
-                        ],
                       ),
                     ),
-                  ),
+                  ]),
                 ],
-              ],
-            ),
+    );
+  }
+
+  Widget _topic(String topic, IconData icon, Color color, String question,
+      AppLocalizations l) {
+    final busy = _analyzing && _analysisTopic == topic;
+    return RowTile(
+      icon: icon,
+      color: color,
+      title: _topicLabel(topic, l),
+      subtitle: question,
+      chevron: !busy,
+      trailing: busy ? const CupertinoActivityIndicator() : null,
+      onTap: _analyzing ? null : () => _runAnalysis(topic),
     );
   }
 }

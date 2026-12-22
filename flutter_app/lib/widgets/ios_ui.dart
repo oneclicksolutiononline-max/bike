@@ -1,0 +1,544 @@
+import 'dart:async';
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart';
+import '../theme.dart';
+
+/// Pushes [page] on the current tab's own stack with the iOS slide and
+/// edge-swipe-back transition. [title] labels the back button of whatever is
+/// pushed on top of it.
+Future<T?> pushPage<T>(BuildContext context, String title, Widget page) =>
+    Navigator.of(context)
+        .push<T>(CupertinoPageRoute(title: title, builder: (_) => page));
+
+/// Standard page: collapsing large title, pull to refresh, grouped background.
+class AppPage extends StatelessWidget {
+  final String title;
+  final Widget? largeTitle;
+  final Widget? trailing;
+  final Future<void> Function()? onRefresh;
+  final ScrollController? controller;
+  final List<Widget> children;
+
+  const AppPage({
+    super.key,
+    required this.title,
+    this.largeTitle,
+    this.trailing,
+    this.onRefresh,
+    this.controller,
+    required this.children,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final bottom = MediaQuery.paddingOf(context).bottom;
+    return Scaffold(
+      body: CustomScrollView(
+        controller: controller,
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        physics: const BouncingScrollPhysics(
+            parent: AlwaysScrollableScrollPhysics()),
+        slivers: [
+          CupertinoSliverNavigationBar(
+            largeTitle: largeTitle ?? Text(title),
+            middle: largeTitle != null ? Text(title) : null,
+            alwaysShowMiddle: false,
+            trailing: trailing,
+            border: null,
+            backgroundColor: context.palette.bg.withValues(alpha: 0.85),
+          ),
+          if (onRefresh != null)
+            CupertinoSliverRefreshControl(onRefresh: onRefresh),
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(16, 8, 16, bottom + 24),
+            sliver: SliverList.list(children: children),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// iOS inset-grouped list section with optional header and footer.
+class Section extends StatelessWidget {
+  final String? header;
+  final String? footer;
+  final Widget? headerAction;
+  final List<Widget> children;
+  final double separatorIndent;
+
+  const Section({
+    super.key,
+    this.header,
+    this.footer,
+    this.headerAction,
+    this.separatorIndent = 60,
+    required this.children,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 22),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (header != null || headerAction != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Semantics(
+                      header: true,
+                      child: Text(header ?? '',
+                          style: TextStyle(
+                              fontSize: 19,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: -0.5,
+                              color: p.text)),
+                    ),
+                  ),
+                  if (headerAction != null) headerAction!,
+                ],
+              ),
+            ),
+          Card(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (int i = 0; i < children.length; i++) ...[
+                  if (i > 0) Divider(indent: separatorIndent),
+                  children[i],
+                ],
+              ],
+            ),
+          ),
+          if (footer != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              child: Text(footer!,
+                  style: TextStyle(fontSize: 13, height: 1.35, color: p.muted)),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Coloured rounded-square glyph used at the start of list rows.
+class IconTile extends StatelessWidget {
+  final IconData icon;
+  final Color color;
+  final double size;
+  const IconTile(this.icon, this.color, {super.key, this.size = 30});
+
+  @override
+  Widget build(BuildContext context) => Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(
+            color: color, borderRadius: BorderRadius.circular(size * 0.25)),
+        child: Icon(icon, color: Colors.white, size: size * 0.62),
+      );
+}
+
+/// One row in a [Section].
+class RowTile extends StatelessWidget {
+  final IconData? icon;
+  final Color color;
+  final String title;
+  final String? subtitle;
+  final Color? subtitleColor;
+  final String? value;
+  final Widget? trailing;
+  final VoidCallback? onTap;
+  final bool chevron;
+  final bool destructive;
+  final bool badge;
+
+  const RowTile({
+    super.key,
+    this.icon,
+    this.color = BikeColors.primary,
+    required this.title,
+    this.subtitle,
+    this.subtitleColor,
+    this.value,
+    this.trailing,
+    this.onTap,
+    this.chevron = false,
+    this.destructive = false,
+    this.badge = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final row = ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 50),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        child: Row(
+          children: [
+            if (icon != null) ...[
+              IconTile(icon!, color),
+              const SizedBox(width: 14),
+            ],
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title,
+                      style: TextStyle(
+                          fontSize: 16,
+                          letterSpacing: -0.3,
+                          fontWeight: FontWeight.w500,
+                          color: destructive ? p.danger : p.text)),
+                  if (subtitle != null && subtitle!.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(subtitle!,
+                        style: TextStyle(
+                            fontSize: 13.5,
+                            height: 1.3,
+                            letterSpacing: -0.1,
+                            color: subtitleColor ?? p.muted)),
+                  ],
+                ],
+              ),
+            ),
+            if (value != null) ...[
+              const SizedBox(width: 10),
+              Text(value!,
+                  style: TextStyle(
+                      fontSize: 15.5,
+                      letterSpacing: -0.3,
+                      color: chevron ? p.muted : p.text,
+                      fontWeight: chevron ? FontWeight.w400 : FontWeight.w600,
+                      fontFeatures: const [FontFeature.tabularFigures()])),
+            ],
+            if (trailing != null) ...[const SizedBox(width: 8), trailing!],
+            if (badge) ...[
+              const SizedBox(width: 8),
+              Container(
+                  width: 9,
+                  height: 9,
+                  decoration: const BoxDecoration(
+                      color: BikeColors.red, shape: BoxShape.circle)),
+            ],
+            if (chevron) ...[
+              const SizedBox(width: 6),
+              Icon(CupertinoIcons.chevron_forward,
+                  size: 15, color: p.muted.withValues(alpha: 0.6)),
+            ],
+          ],
+        ),
+      ),
+    );
+    if (onTap == null) return row;
+    return Semantics(
+      button: true,
+      child: InkWell(onTap: onTap, highlightColor: p.fill, child: row),
+    );
+  }
+}
+
+/// iOS sliding segmented control.
+class AppSegmented<T extends Object> extends StatelessWidget {
+  final Map<T, String> options;
+  final T value;
+  final ValueChanged<T> onChanged;
+  const AppSegmented({
+    super.key,
+    required this.options,
+    required this.value,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return SizedBox(
+      width: double.infinity,
+      child: CupertinoSlidingSegmentedControl<T>(
+        groupValue: value,
+        backgroundColor: p.fill,
+        thumbColor: p.isDark ? const Color(0xFF636366) : Colors.white,
+        onValueChanged: (v) {
+          if (v != null) onChanged(v);
+        },
+        children: {
+          for (final e in options.entries)
+            e.key: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Text(e.value,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                      fontFamily: BikeTheme.fontFamily,
+                      fontSize: 13.5,
+                      letterSpacing: -0.2,
+                      fontWeight:
+                          e.key == value ? FontWeight.w600 : FontWeight.w500,
+                      color: p.text)),
+            ),
+        },
+      ),
+    );
+  }
+}
+
+/// `‹ December 2026 ›` stepper.
+class PeriodStepper extends StatelessWidget {
+  final String label;
+  final VoidCallback? onPrevious;
+  final VoidCallback? onNext;
+  const PeriodStepper(
+      {super.key, required this.label, this.onPrevious, this.onNext});
+
+  @override
+  Widget build(BuildContext context) => Row(
+        children: [
+          IconButton(
+              tooltip: 'Previous',
+              color: context.palette.accent,
+              icon: const Icon(CupertinoIcons.chevron_back, size: 21),
+              onPressed: onPrevious),
+          Expanded(
+            child: Text(label,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: -0.3)),
+          ),
+          IconButton(
+              tooltip: 'Next',
+              color: context.palette.accent,
+              icon: const Icon(CupertinoIcons.chevron_forward, size: 21),
+              onPressed: onNext),
+        ],
+      );
+}
+
+class EmptyState extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String? message;
+  const EmptyState(
+      {super.key, required this.icon, required this.title, this.message});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 48, horizontal: 24),
+      child: Column(
+        children: [
+          Icon(icon, size: 44, color: p.muted.withValues(alpha: 0.6)),
+          const SizedBox(height: 14),
+          Text(title,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: -0.4)),
+          if (message != null) ...[
+            const SizedBox(height: 6),
+            Text(message!,
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 14.5, height: 1.4, color: p.muted)),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+OverlayEntry? _toast;
+Timer? _toastTimer;
+
+/// Banner at the top of the screen. It lives in the root overlay so that it is
+/// visible above open sheets, where a SnackBar would be hidden.
+void showSnack(BuildContext context, String msg, {bool error = false}) {
+  final overlay = Overlay.maybeOf(context, rootOverlay: true);
+  if (overlay == null) return;
+  _toastTimer?.cancel();
+  _toast?.remove();
+  final entry = OverlayEntry(builder: (_) => _Toast(msg: msg, error: error));
+  _toast = entry;
+  overlay.insert(entry);
+  _toastTimer = Timer(Duration(milliseconds: error ? 4000 : 2400), () {
+    if (_toast == entry) {
+      entry.remove();
+      _toast = null;
+    }
+  });
+}
+
+class _Toast extends StatelessWidget {
+  final String msg;
+  final bool error;
+  const _Toast({required this.msg, required this.error});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return Positioned(
+      top: MediaQuery.paddingOf(context).top + 8,
+      left: 16,
+      right: 16,
+      child: IgnorePointer(
+        child: TweenAnimationBuilder<double>(
+          tween: Tween(begin: 0, end: 1),
+          duration: const Duration(milliseconds: 260),
+          curve: Curves.easeOutCubic,
+          builder: (_, v, child) => Opacity(
+              opacity: v,
+              child: Transform.translate(
+                  offset: Offset(0, -20 * (1 - v)), child: child)),
+          child: Center(
+            child: Material(
+              color: p.isDark ? const Color(0xFF2C2C2E) : Colors.white,
+              elevation: 10,
+              shadowColor: Colors.black38,
+              borderRadius: BorderRadius.circular(22),
+              child: Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                        error
+                            ? CupertinoIcons.exclamationmark_circle_fill
+                            : CupertinoIcons.checkmark_circle_fill,
+                        size: 20,
+                        color: error ? p.danger : p.success),
+                    const SizedBox(width: 10),
+                    Flexible(
+                      child: Semantics(
+                        liveRegion: true,
+                        child: Text(msg,
+                            style: TextStyle(
+                                fontSize: 14.5,
+                                fontWeight: FontWeight.w500,
+                                color: p.text)),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Tinted note, e.g. a warning or a result summary.
+class Callout extends StatelessWidget {
+  final Color color;
+  final IconData? icon;
+  final Widget child;
+  const Callout(
+      {super.key, required this.color, this.icon, required this.child});
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+            color: context.palette.tint(color),
+            borderRadius: BorderRadius.circular(14)),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (icon != null) ...[
+              Icon(icon, size: 20, color: color),
+              const SizedBox(width: 10),
+            ],
+            Expanded(child: child),
+          ],
+        ),
+      );
+}
+
+/// iOS confirmation dialog. Returns true only when confirmed.
+Future<bool> confirmDialog(
+  BuildContext context, {
+  required String title,
+  String? message,
+  required String action,
+  bool destructive = false,
+}) async =>
+    await showCupertinoDialog<bool>(
+      context: context,
+      barrierDismissible: true,
+      builder: (ctx) => CupertinoAlertDialog(
+        title: Text(title),
+        content: message == null
+            ? null
+            : Padding(
+                padding: const EdgeInsets.only(top: 4), child: Text(message)),
+        actions: [
+          CupertinoDialogAction(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel')),
+          CupertinoDialogAction(
+              isDefaultAction: !destructive,
+              isDestructiveAction: destructive,
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text(action)),
+        ],
+      ),
+    ) ??
+    false;
+
+class LoadingBlock extends StatelessWidget {
+  const LoadingBlock({super.key});
+  @override
+  Widget build(BuildContext context) => const Padding(
+      padding: EdgeInsets.symmetric(vertical: 72),
+      child: Center(child: CupertinoActivityIndicator(radius: 13)));
+}
+
+/// Large figure with a small unit.
+class BigNumber extends StatelessWidget {
+  final String value;
+  final String unit;
+  final double size;
+  const BigNumber(this.value, this.unit, {super.key, required this.size});
+
+  @override
+  Widget build(BuildContext context) => Text.rich(
+        TextSpan(children: [
+          TextSpan(
+              text: value,
+              style: TextStyle(
+                  fontSize: size,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: -size * 0.035)),
+          if (unit.isNotEmpty)
+            TextSpan(
+                text: ' $unit',
+                style: TextStyle(
+                    fontSize: size * 0.45,
+                    fontWeight: FontWeight.w500,
+                    color: context.palette.muted)),
+        ]),
+        maxLines: 1,
+        style: const TextStyle(fontFeatures: [FontFeature.tabularFigures()]),
+      );
+}
+
+class LoadFailed extends StatelessWidget {
+  const LoadFailed({super.key});
+  @override
+  Widget build(BuildContext context) => const EmptyState(
+        icon: CupertinoIcons.wifi_slash,
+        title: 'Could not load this page',
+        message: 'My Bike keeps trying. Pull down to try again now.',
+      );
+}

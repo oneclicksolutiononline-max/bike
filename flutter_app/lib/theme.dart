@@ -1,177 +1,202 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
-/// Exact Design System matched to the owner's chosen 3-screen reference:
-/// - Light Home & Reports: crisp cool white (#F4F7FC) + royal cobalt (#1748C9)
-/// - Ride Active Cockpit: deep midnight navy (#0C121E) + elevated card (#151E2E) + ice-blue CTA (#B7CEFF)
+/// iOS-style system palette. Surfaces and text switch with brightness through
+/// [BikePalette]; accents here stay readable on both.
 class BikeColors {
-  // Light
-  static const lightBg = Color(0xFFF4F7FC);
+  static const lightBg = Color(0xFFF2F2F7);
   static const lightSurface = Color(0xFFFFFFFF);
-  static const lightSurfaceAlt = Color(0xFFEDF2F9);
-  static const lightHeroStart = Color(0xFFF1F6FF);
-  static const lightHeroEnd = Color(0xFFDCE7FB);
-  static const lightBorder = Color(0xFFE4ECF5);
-  static const lightText = Color(0xFF0F172A);
-  static const lightMuted = Color(0xFF64748B);
+  static const lightText = Color(0xFF000000);
+  static const lightMuted = Color(0xFF6C6C70);
 
-  // Dark (Ride Active & Dark Mode)
-  static const darkBg = Color(0xFF0C121E);
-  static const darkSurface = Color(0xFF151E2E);
-  static const darkSurfaceAlt = Color(0xFF1C273B);
-  static const darkBorder = Color(0xFF24324A);
-  static const darkText = Color(0xFFF4F7FC);
-  static const darkMuted = Color(0xFF94A3B8);
-  static const darkEndRideBg = Color(0xFFB7CEFF);
-  static const darkEndRideFg = Color(0xFF0F1D3A);
+  static const darkBg = Color(0xFF000000);
+  static const darkSurface = Color(0xFF1C1C1E);
+  static const darkText = Color(0xFFFFFFFF);
+  static const darkMuted = Color(0xFF98989F);
 
-  // Brand & Status
-  static const primary = Color(0xFF1748C9);
-  static const primaryLightBar = Color(0xFFAFC8FF);
-  static const primarySoft = Color(0xFFEBF1FF);
-  static const success = Color(0xFF118A56);
-  static const successSoft = Color(0xFFE6F6EE);
-  static const activeGreen = Color(0xFF22C55E);
-  static const warning = Color(0xFFA15C00);
-  static const warningSoft = Color(0xFFFFF3DC);
-  static const danger = Color(0xFFDC2626);
-  // Shared aliases for modals and PIN unlock screen
-  static const cockpit = darkBg;
-  static const primaryDark = darkEndRideBg;
+  static const primary = Color(0xFF007AFF);
+  static const primaryLightBar = Color(0xFF9CCBFF);
+  static const success = Color(0xFF248A3D);
+  static const activeGreen = Color(0xFF34C759);
+  static const warning = Color(0xFFC93400);
+  static const danger = Color(0xFFD70015);
+
+  // Icon tile backgrounds
+  static const orange = Color(0xFFFF9500);
+  static const red = Color(0xFFFF3B30);
+  static const indigo = Color(0xFF5856D6);
+  static const purple = Color(0xFFAF52DE);
+  static const teal = Color(0xFF30B0C7);
+  static const gray = Color(0xFF8E8E93);
+}
+
+/// Brightness-aware colours: `context.palette.muted`.
+class BikePalette {
+  final bool isDark;
+  const BikePalette(this.isDark);
+
+  Color get bg => isDark ? BikeColors.darkBg : BikeColors.lightBg;
+  Color get surface =>
+      isDark ? BikeColors.darkSurface : BikeColors.lightSurface;
+  Color get text => isDark ? BikeColors.darkText : BikeColors.lightText;
+  Color get muted => isDark ? BikeColors.darkMuted : BikeColors.lightMuted;
+  Color get separator =>
+      isDark ? const Color(0xFF38383A) : const Color(0xFFD9D9DE);
+  Color get fill => isDark ? const Color(0xFF2C2C2E) : const Color(0xFFE9E9EE);
+  Color get accent =>
+      isDark ? const Color(0xFF0A84FF) : const Color(0xFF007AFF);
+  Color get success => isDark ? const Color(0xFF30D158) : BikeColors.success;
+  Color get warning => isDark ? const Color(0xFFFF9F0A) : BikeColors.warning;
+  Color get danger => isDark ? const Color(0xFFFF6961) : BikeColors.danger;
+
+  /// Soft tinted background for callouts in the given accent.
+  Color tint(Color c) => c.withValues(alpha: isDark ? 0.22 : 0.12);
+}
+
+extension BikePaletteX on BuildContext {
+  BikePalette get palette =>
+      BikePalette(Theme.of(this).brightness == Brightness.dark);
 }
 
 class BikeTheme {
-  static ThemeData light() {
+  static const fontFamily = 'Inter';
+
+  static ThemeData light() => _build(Brightness.light);
+  static ThemeData dark() => _build(Brightness.dark);
+
+  static ThemeData _build(Brightness b) {
+    final p = BikePalette(b == Brightness.dark);
+    final radius = BorderRadius.circular(12);
+    final buttonShape =
+        RoundedRectangleBorder(borderRadius: BorderRadius.circular(14));
+    const buttonText = TextStyle(
+        fontFamily: fontFamily,
+        fontSize: 16.5,
+        fontWeight: FontWeight.w600,
+        letterSpacing: -0.3);
+
     final scheme = ColorScheme.fromSeed(
       seedColor: BikeColors.primary,
-      brightness: Brightness.light,
-      primary: BikeColors.primary,
-      surface: BikeColors.lightSurface,
-      error: BikeColors.danger,
+      brightness: b,
+      primary: p.accent,
+      onPrimary: Colors.white,
+      surface: p.surface,
+      onSurface: p.text,
+      onSurfaceVariant: p.muted,
+      error: p.danger,
     );
-    return ThemeData(
-      useMaterial3: true,
-      colorScheme: scheme,
-      scaffoldBackgroundColor: BikeColors.lightBg,
-      cardTheme: CardThemeData(
-        color: BikeColors.lightSurface,
-        elevation: 0,
-        margin: EdgeInsets.zero,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
-          side: const BorderSide(color: BikeColors.lightBorder, width: 1),
-        ),
-      ),
-      appBarTheme: const AppBarTheme(
-        backgroundColor: BikeColors.lightBg,
-        foregroundColor: BikeColors.lightText,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        centerTitle: false,
-      ),
-      inputDecorationTheme: InputDecorationTheme(
-        filled: true,
-        fillColor: BikeColors.lightSurfaceAlt,
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: BorderSide.none,
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: BikeColors.primary, width: 1.6),
-        ),
-        contentPadding:
-            const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-      ),
-      filledButtonTheme: FilledButtonThemeData(
-        style: FilledButton.styleFrom(
-          backgroundColor: BikeColors.primary,
-          foregroundColor: Colors.white,
-          minimumSize: const Size.fromHeight(52),
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          textStyle:
-              const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700),
-        ),
-      ),
-      outlinedButtonTheme: OutlinedButtonThemeData(
-        style: OutlinedButton.styleFrom(
-          minimumSize: const Size.fromHeight(52),
-          foregroundColor: BikeColors.lightText,
-          backgroundColor: BikeColors.lightSurface,
-          side: const BorderSide(color: BikeColors.lightBorder, width: 1.2),
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-        ),
-      ),
-    );
-  }
 
-  static ThemeData dark() {
-    final scheme = ColorScheme.fromSeed(
-      seedColor: BikeColors.darkEndRideBg,
-      brightness: Brightness.dark,
-      primary: BikeColors.darkEndRideBg,
-      surface: BikeColors.darkSurface,
-      error: const Color(0xFFFF6B7A),
-    );
+    TextStyle cup(double size, FontWeight w, [double spacing = -0.4]) =>
+        TextStyle(
+            fontFamily: fontFamily,
+            fontSize: size,
+            fontWeight: w,
+            letterSpacing: spacing,
+            color: p.text);
+
     return ThemeData(
       useMaterial3: true,
+      brightness: b,
+      fontFamily: fontFamily,
       colorScheme: scheme,
-      scaffoldBackgroundColor: BikeColors.darkBg,
-      cardTheme: CardThemeData(
-        color: BikeColors.darkSurface,
-        elevation: 0,
-        margin: EdgeInsets.zero,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
-          side: const BorderSide(color: BikeColors.darkBorder, width: 1),
+      scaffoldBackgroundColor: p.bg,
+      splashFactory: NoSplash.splashFactory,
+      // Material's default tracking is too loose for Inter.
+      textTheme: const TextTheme(
+        bodyLarge: TextStyle(letterSpacing: -0.2),
+        bodyMedium: TextStyle(letterSpacing: -0.1),
+        bodySmall: TextStyle(letterSpacing: 0),
+      ),
+      dividerTheme:
+          DividerThemeData(color: p.separator, thickness: 0.5, space: 0.5),
+      pageTransitionsTheme: const PageTransitionsTheme(builders: {
+        TargetPlatform.android: CupertinoPageTransitionsBuilder(),
+        TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+      }),
+      cupertinoOverrideTheme: CupertinoThemeData(
+        brightness: b,
+        primaryColor: p.accent,
+        scaffoldBackgroundColor: p.bg,
+        barBackgroundColor: p.bg.withValues(alpha: 0.85),
+        textTheme: CupertinoTextThemeData(
+          primaryColor: p.accent,
+          textStyle: cup(17, FontWeight.w400),
+          actionTextStyle: cup(17, FontWeight.w400).copyWith(color: p.accent),
+          navActionTextStyle:
+              cup(17, FontWeight.w400).copyWith(color: p.accent),
+          navTitleTextStyle: cup(17, FontWeight.w600),
+          navLargeTitleTextStyle: cup(32, FontWeight.w700, -1.0),
         ),
       ),
-      appBarTheme: const AppBarTheme(
-        backgroundColor: BikeColors.darkBg,
-        foregroundColor: BikeColors.darkText,
+      cardTheme: CardThemeData(
+        color: p.surface,
         elevation: 0,
-        scrolledUnderElevation: 0,
-        centerTitle: false,
+        margin: EdgeInsets.zero,
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      ),
+      listTileTheme: ListTileThemeData(
+        titleTextStyle: cup(16, FontWeight.w500, -0.3),
+        subtitleTextStyle: cup(13.5, FontWeight.w400, -0.1)
+            .copyWith(color: p.muted, height: 1.35),
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: BikeColors.darkSurfaceAlt,
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: BorderSide.none,
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide:
-              const BorderSide(color: BikeColors.darkEndRideBg, width: 1.6),
-        ),
-        contentPadding:
-            const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+        fillColor: p.fill,
+        labelStyle: TextStyle(fontSize: 14.5, color: p.muted),
+        floatingLabelStyle: TextStyle(color: p.muted),
+        // An underline shape keeps the floating label inside the field.
+        border: UnderlineInputBorder(
+            borderRadius: radius, borderSide: BorderSide.none),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
-          backgroundColor: BikeColors.darkEndRideBg,
-          foregroundColor: BikeColors.darkEndRideFg,
-          minimumSize: const Size.fromHeight(52),
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          textStyle:
-              const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700),
+          backgroundColor: p.accent,
+          foregroundColor: Colors.white,
+          minimumSize: const Size(64, 52),
+          shape: buttonShape,
+          textStyle: buttonText,
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
-          minimumSize: const Size.fromHeight(50),
-          foregroundColor: BikeColors.darkText,
-          backgroundColor: BikeColors.darkSurface,
-          side: const BorderSide(color: BikeColors.darkBorder, width: 1.2),
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          textStyle:
-              const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
+          minimumSize: const Size(64, 50),
+          foregroundColor: p.accent,
+          backgroundColor: p.tint(p.accent),
+          side: BorderSide.none,
+          shape: buttonShape,
+          textStyle: buttonText.copyWith(fontSize: 15.5),
         ),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(
+          foregroundColor: p.accent,
+          textStyle: buttonText.copyWith(fontSize: 15.5),
+        ),
+      ),
+      switchTheme: SwitchThemeData(
+        thumbColor: const WidgetStatePropertyAll(Colors.white),
+        trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
+        thumbIcon: const WidgetStatePropertyAll(Icon(null)),
+        trackColor: WidgetStateProperty.resolveWith((s) =>
+            s.contains(WidgetState.selected) ? BikeColors.activeGreen : p.fill),
+      ),
+      chipTheme: ChipThemeData(
+        backgroundColor: p.fill,
+        side: BorderSide.none,
+        labelStyle: TextStyle(
+            fontFamily: fontFamily,
+            fontSize: 13,
+            fontWeight: FontWeight.w500,
+            color: p.text),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(99)),
+      ),
+      progressIndicatorTheme:
+          ProgressIndicatorThemeData(color: p.accent, linearTrackColor: p.fill),
+      dialogTheme: DialogThemeData(
+        backgroundColor: p.surface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
       ),
     );
   }

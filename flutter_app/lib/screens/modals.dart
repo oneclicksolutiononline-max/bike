@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
@@ -12,65 +13,68 @@ import '../services/ocr_service.dart';
 import '../services/sync_engine.dart';
 import '../theme.dart';
 import '../utils.dart';
+import '../widgets/ios_ui.dart';
+
+export '../widgets/ios_ui.dart' show showSnack;
 
 const _uuid = Uuid();
 
+/// Bottom sheet above the tab bar. Close it from inside with its own context.
 Future<T?> showBikeSheet<T>(BuildContext context, String title, Widget child) {
   return showModalBottomSheet<T>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
-    backgroundColor: Theme.of(context).cardTheme.color,
+    useRootNavigator: true,
+    backgroundColor: context.palette.surface,
     shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
     ),
     builder: (ctx) => Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           Container(
-            width: 42,
-            height: 4,
-            margin: const EdgeInsets.only(top: 10, bottom: 6),
+            width: 36,
+            height: 5,
+            margin: const EdgeInsets.only(top: 8),
             decoration: BoxDecoration(
-                color: Colors.grey.withValues(alpha: 0.35),
+                color: ctx.palette.muted.withValues(alpha: 0.35),
                 borderRadius: BorderRadius.circular(99)),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 4, 10, 8),
+            padding: const EdgeInsets.fromLTRB(20, 8, 12, 6),
             child: Row(
               children: [
                 Expanded(
                     child: Text(title,
                         style: const TextStyle(
-                            fontSize: 18, fontWeight: FontWeight.w800))),
+                            fontSize: 21,
+                            letterSpacing: -0.6,
+                            fontWeight: FontWeight.w700))),
                 IconButton(
+                    tooltip: 'Close',
+                    style: IconButton.styleFrom(
+                        backgroundColor: ctx.palette.fill,
+                        minimumSize: const Size(32, 32),
+                        padding: EdgeInsets.zero),
                     onPressed: () => Navigator.pop(ctx),
-                    icon: const Icon(Icons.close_rounded)),
+                    icon: Icon(CupertinoIcons.xmark,
+                        size: 15, color: ctx.palette.muted)),
               ],
             ),
           ),
-          const Divider(height: 1),
           Flexible(
             child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 22),
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              padding: EdgeInsets.fromLTRB(
+                  20, 8, 20, 20 + MediaQuery.paddingOf(ctx).bottom),
               child: child,
             ),
           ),
         ],
       ),
-    ),
-  );
-}
-
-void showSnack(BuildContext context, String msg, {bool error = false}) {
-  ScaffoldMessenger.of(context).showSnackBar(
-    SnackBar(
-      content: Text(msg, style: const TextStyle(fontWeight: FontWeight.w600)),
-      backgroundColor: error ? BikeColors.danger : BikeColors.cockpit,
-      behavior: SnackBarBehavior.floating,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
     ),
   );
 }
@@ -127,22 +131,22 @@ Future<void> openBikeSheet(
               style:
                   const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
           const SizedBox(height: 6),
-          SegmentedButton<String>(
-            segments: [
-              ButtonSegment(value: 'gps_only', label: Text(l.modeGpsShort)),
-              ButtonSegment(value: 'both', label: Text(l.modeBothShort)),
-              ButtonSegment(value: 'odo_only', label: Text(l.modeOdoShort)),
-            ],
-            selected: {distanceMode},
-            onSelectionChanged: (v) => setS(() => distanceMode = v.first),
+          AppSegmented<String>(
+            options: {
+              'gps_only': l.modeGpsShort,
+              'both': l.modeBothShort,
+              'odo_only': l.modeOdoShort
+            },
+            value: distanceMode,
+            onChanged: (v) => setS(() => distanceMode = v),
           ),
           if (distanceMode == 'gps_only')
             Padding(
               padding: const EdgeInsets.only(top: 6),
               child: Text(l.gpsOnlyHint,
-                  style: const TextStyle(
+                  style: TextStyle(
                       fontSize: 12,
-                      color: BikeColors.primary,
+                      color: ctx.palette.accent,
                       fontWeight: FontWeight.w600)),
             ),
           const SizedBox(height: 10),
@@ -436,28 +440,28 @@ Future<StartRideSelection?> openStartRideSheet(
               style:
                   const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
           const SizedBox(height: 6),
-          SegmentedButton<String>(
-            segments: [
-              ButtonSegment(value: 'personal', label: Text(l.purposePersonal)),
-              ButtonSegment(value: 'rapido', label: Text(l.purposeRapido)),
-              ButtonSegment(value: 'other_work', label: Text(l.workShort)),
-            ],
-            selected: {purpose},
-            onSelectionChanged: (v) => setS(() => purpose = v.first),
+          AppSegmented<String>(
+            options: {
+              'personal': l.purposePersonal,
+              'rapido': l.purposeRapido,
+              'other_work': l.workShort
+            },
+            value: purpose,
+            onChanged: (v) => setS(() => purpose = v),
           ),
           const SizedBox(height: 12),
           Text(l.distanceModeLabel,
               style:
                   const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
           const SizedBox(height: 6),
-          SegmentedButton<String>(
-            segments: [
-              ButtonSegment(value: 'gps_only', label: Text(l.modeGpsShort)),
-              ButtonSegment(value: 'both', label: Text(l.modeBothShort)),
-              ButtonSegment(value: 'odo_only', label: Text(l.modeOdoShort)),
-            ],
-            selected: {mode},
-            onSelectionChanged: (v) => setS(() => mode = v.first),
+          AppSegmented<String>(
+            options: {
+              'gps_only': l.modeGpsShort,
+              'both': l.modeBothShort,
+              'odo_only': l.modeOdoShort
+            },
+            value: mode,
+            onChanged: (v) => setS(() => mode = v),
           ),
           if (mode != 'gps_only') ...[
             const SizedBox(height: 12),
@@ -466,14 +470,14 @@ Future<StartRideSelection?> openStartRideSheet(
                 child: OutlinedButton.icon(
                   onPressed:
                       scanning ? null : () => capture(ImageSource.camera),
-                  icon: const Icon(Icons.camera_alt_rounded),
+                  icon: const Icon(CupertinoIcons.camera_fill),
                   label: Text(l.scanMeter),
                 ),
               ),
               const SizedBox(width: 8),
               OutlinedButton.icon(
                 onPressed: scanning ? null : () => capture(ImageSource.gallery),
-                icon: const Icon(Icons.photo_library_outlined),
+                icon: const Icon(CupertinoIcons.photo),
                 label: Text(l.gallery),
               ),
             ]),
@@ -487,9 +491,9 @@ Future<StartRideSelection?> openStartRideSheet(
             if (ocrMsg != null) ...[
               const SizedBox(height: 6),
               Text(ocrMsg!,
-                  style: const TextStyle(
+                  style: TextStyle(
                       fontSize: 12,
-                      color: BikeColors.primary,
+                      color: ctx.palette.accent,
                       fontWeight: FontWeight.w600)),
             ],
             const SizedBox(height: 10),
@@ -497,12 +501,12 @@ Future<StartRideSelection?> openStartRideSheet(
               controller: odoCtrl,
               keyboardType:
                   const TextInputType.numberWithOptions(decimal: true),
-              style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800),
+              style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700),
               textAlign: TextAlign.center,
               decoration: InputDecoration(
                   labelText: latestOdoM != null
-                      ? '${l.odoDistance} (${Fmt.km(latestOdoM)})'
-                      : l.odoDistance),
+                      ? 'Odometer (last ${Fmt.km(latestOdoM)} km)'
+                      : 'Odometer (km)'),
             ),
           ],
           const SizedBox(height: 10),
@@ -576,34 +580,27 @@ Future<bool> openEndRideReviewSheet(
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-                color: BikeColors.primarySoft,
-                borderRadius: BorderRadius.circular(14)),
+          Callout(
+            color: ctx.palette.accent,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text('${l.gpsDistance}: ${Fmt.km2(gpsDistanceM)} km',
-                    style: const TextStyle(
-                        fontWeight: FontWeight.w800,
-                        color: BikeColors.lightText)),
+                    style: const TextStyle(fontWeight: FontWeight.w700)),
                 if (openRide['planned_distance_m'] != null)
                   Text(
                       '${l.plannedDistance}: ${Fmt.km2(openRide['planned_distance_m'])} km',
-                      style: const TextStyle(
-                          fontSize: 12.5, color: BikeColors.lightText)),
+                      style: const TextStyle(fontSize: 12.5)),
                 Text(
                     '${l.elapsedTime} ${Fmt.duration(elapsedSec)} · ${l.movingTime} ${Fmt.duration(movingSec)} · ${l.gpsGaps}: $gapCount',
-                    style: const TextStyle(
-                        fontSize: 12, color: BikeColors.lightText)),
+                    style: const TextStyle(fontSize: 12)),
                 const SizedBox(height: 4),
                 Text(
                   '${l.estPetrol}: ${fuelEst.fuelMl != null ? '${Fmt.litres(fuelEst.fuelMl)} L (${Fmt.rs(fuelEst.fuelCostPaise)})' : '${l.setMileage} / ${l.setFuelPrice}'}',
-                  style: const TextStyle(
+                  style: TextStyle(
                       fontSize: 12.5,
                       fontWeight: FontWeight.w700,
-                      color: BikeColors.primary),
+                      color: ctx.palette.accent),
                 ),
               ],
             ),
@@ -617,8 +614,8 @@ Future<bool> openEndRideReviewSheet(
                   const TextInputType.numberWithOptions(decimal: true),
               decoration: InputDecoration(
                 labelText: startOdoM != null
-                    ? '${l.odoDistance} (${Fmt.km(startOdoM)})'
-                    : l.odoDistance,
+                    ? 'Odometer (last ${Fmt.km(startOdoM)} km)'
+                    : 'Odometer (km)',
               ),
             ),
             if (odoDistM != null)
@@ -631,16 +628,14 @@ Future<bool> openEndRideReviewSheet(
                 ),
               ),
             const SizedBox(height: 10),
-            SegmentedButton<String>(
-              segments: [
-                ButtonSegment(value: 'odo', label: Text(l.modeOdoShort)),
-                const ButtonSegment(value: 'gps', label: Text('GPS')),
-                ButtonSegment(
-                    value: 'manual_review',
-                    label: Text(l.localeName == 'mr' ? 'मॅन्युअल' : 'Manual')),
-              ],
-              selected: {sourceChoice},
-              onSelectionChanged: (v) => setS(() => sourceChoice = v.first),
+            AppSegmented<String>(
+              options: {
+                'odo': l.modeOdoShort,
+                'gps': 'GPS',
+                'manual_review': 'Manual'
+              },
+              value: sourceChoice,
+              onChanged: (v) => setS(() => sourceChoice = v),
             ),
           ],
           if (sourceChoice == 'manual_review' ||
@@ -716,7 +711,7 @@ Future<bool> openEndRideReviewSheet(
   return closed;
 }
 
-// ---------- Add Fuel Modal (nullable ODO for GPS-only + 3 photos + Marathi numerals) ----------
+// ---------- Add Fuel Modal (nullable ODO for GPS-only + 3 photos) ----------
 Future<void> openFuelSheet(
   BuildContext context,
   BikeApi api, {
@@ -812,7 +807,7 @@ Future<void> openFuelSheet(
                   ? Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                          const Icon(Icons.camera_alt_outlined, size: 22),
+                          const Icon(CupertinoIcons.camera, size: 22),
                           const SizedBox(height: 3),
                           Text(label,
                               style: const TextStyle(
@@ -840,16 +835,16 @@ Future<void> openFuelSheet(
           Row(children: [
             slotTile('meter', l.modeOdoShort),
             const SizedBox(width: 8),
-            slotTile('pump', l.localeName == 'mr' ? 'पंप' : 'Pump'),
+            slotTile('pump', 'Pump'),
             const SizedBox(width: 8),
-            slotTile('receipt', l.localeName == 'mr' ? 'पावती' : 'Slip'),
+            slotTile('receipt', 'Slip'),
           ]),
           if (statusMsg != null) ...[
             const SizedBox(height: 8),
             Text(statusMsg!,
-                style: const TextStyle(
+                style: TextStyle(
                     fontSize: 12,
-                    color: BikeColors.primary,
+                    color: ctx.palette.accent,
                     fontWeight: FontWeight.w600)),
           ],
           const SizedBox(height: 12),
@@ -857,7 +852,7 @@ Future<void> openFuelSheet(
             controller: odoCtrl,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             decoration: InputDecoration(
-                labelText: isGpsOnly ? l.gpsOnlyHint : l.odoDistance),
+                labelText: isGpsOnly ? l.gpsOnlyHint : 'Odometer (km)'),
           ),
           const SizedBox(height: 10),
           Row(children: [
@@ -867,9 +862,7 @@ Future<void> openFuelSheet(
                     onChanged: (_) => recalc(),
                     keyboardType:
                         const TextInputType.numberWithOptions(decimal: true),
-                    decoration: InputDecoration(
-                        labelText:
-                            l.localeName == 'mr' ? 'लिटर (L)' : 'Qty (L)'))),
+                    decoration: InputDecoration(labelText: 'Qty (L)'))),
             const SizedBox(width: 8),
             Expanded(
                 child: TextField(
@@ -884,7 +877,7 @@ Future<void> openFuelSheet(
                     controller: amtCtrl,
                     keyboardType:
                         const TextInputType.numberWithOptions(decimal: true),
-                    decoration: InputDecoration(labelText: l.amountLabel))),
+                    decoration: InputDecoration(labelText: 'Amount ₹'))),
           ]),
           const SizedBox(height: 8),
           SwitchListTile(
@@ -1084,24 +1077,20 @@ Future<void> openJobSheet(
                   const TextInputType.numberWithOptions(decimal: true),
               decoration: InputDecoration(labelText: l.workDurationMin)),
           const SizedBox(height: 12),
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-                color: BikeColors.successSoft,
-                borderRadius: BorderRadius.circular(12)),
+          Callout(
+            color: ctx.palette.success,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
                     '${l.liveKm}: ${Fmt.km(econ.workM)} km · ${l.estPetrol}: ${econ.estFuelCostPaise != null ? Fmt.rs(econ.estFuelCostPaise) : l.setMileage}',
-                    style: const TextStyle(
-                        fontSize: 12.5, color: BikeColors.lightText)),
+                    style: const TextStyle(fontSize: 12.5)),
                 Text(
                     '${l.netEarnings}: ${Fmt.rs(econ.netEarningsPaise)}  (${econ.earnPerWorkKmPaise != null ? '${Fmt.rs(econ.earnPerWorkKmPaise)}/km' : '—'})',
-                    style: const TextStyle(
+                    style: TextStyle(
                         fontSize: 15,
-                        fontWeight: FontWeight.w800,
-                        color: BikeColors.success)),
+                        fontWeight: FontWeight.w700,
+                        color: ctx.palette.success)),
               ],
             ),
           ),
@@ -1265,34 +1254,27 @@ Future<void> openOfferCalculatorSheet(
                     decoration: InputDecoration(labelText: l.petrolRateLabel))),
           ]),
           const SizedBox(height: 14),
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-                color: negative
-                    ? BikeColors.danger.withValues(alpha: 0.12)
-                    : BikeColors.successSoft,
-                borderRadius: BorderRadius.circular(14)),
+          Callout(
+            color: negative ? ctx.palette.danger : ctx.palette.success,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
                     '${l.liveKm}: ${Fmt.km(econ.workM)} km · ${l.estPetrol}: ${Fmt.litres(econ.estFuelMl)} L (${Fmt.rs(econ.estFuelCostPaise)})',
-                    style: const TextStyle(
-                        fontSize: 13, color: BikeColors.lightText)),
+                    style: const TextStyle(fontSize: 13)),
                 const SizedBox(height: 4),
                 Text(
                   '${l.netEarnings}: ${Fmt.rs(econ.netEarningsPaise)}',
                   style: TextStyle(
                       fontSize: 22,
-                      fontWeight: FontWeight.w800,
-                      color: negative ? BikeColors.danger : BikeColors.success),
+                      fontWeight: FontWeight.w700,
+                      color:
+                          negative ? ctx.palette.danger : ctx.palette.success),
                 ),
                 Text(
                   '${econ.earnPerWorkKmPaise != null ? '${Fmt.rs(econ.earnPerWorkKmPaise)}/km' : '—'} · ${econ.earnPerPaidKmPaise != null ? '${Fmt.rs(econ.earnPerPaidKmPaise)}/paid km' : '—'}',
                   style: const TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w700,
-                      color: BikeColors.lightText),
+                      fontSize: 12.5, fontWeight: FontWeight.w700),
                 ),
               ],
             ),
@@ -1326,7 +1308,8 @@ Future<void> openExpenseSheet(
             initialValue: cat,
             decoration: InputDecoration(labelText: l.categoryLabel),
             items: const ['parking', 'toll', 'puncture', 'tea', 'other']
-                .map((c) => DropdownMenuItem(value: c, child: Text(c)))
+                .map((c) =>
+                    DropdownMenuItem(value: c, child: Text(Fmt.capitalize(c))))
                 .toList(),
             onChanged: (v) => setS(() => cat = v ?? 'other'),
           ),
@@ -1465,7 +1448,7 @@ Future<void> openMaintSheet(
                     controller: odoCtrl,
                     keyboardType:
                         const TextInputType.numberWithOptions(decimal: true),
-                    decoration: InputDecoration(labelText: l.odoDistance))),
+                    decoration: InputDecoration(labelText: 'Odometer (km)'))),
             const SizedBox(width: 10),
             Expanded(
                 child: TextField(
@@ -1525,7 +1508,6 @@ Future<void> openVoiceSheet(BuildContext context, BikeApi api,
   bool listening = false;
   bool parsing = false;
   final l = AppLocalizations.of(context);
-  final speechLocale = l.localeName == 'mr' ? 'mr_IN' : 'en_IN';
 
   await showBikeSheet(
     context,
@@ -1544,7 +1526,7 @@ Future<void> openVoiceSheet(BuildContext context, BikeApi api,
         }
         setS(() => listening = true);
         await speech.listen(
-            listenOptions: SpeechListenOptions(localeId: speechLocale),
+            listenOptions: SpeechListenOptions(localeId: 'en_IN'),
             onResult: (r) => setS(() => textCtrl.text = r.recognizedWords));
       }
 
@@ -1561,8 +1543,12 @@ Future<void> openVoiceSheet(BuildContext context, BikeApi api,
                 decoration: BoxDecoration(
                     shape: BoxShape.circle,
                     color: listening ? BikeColors.danger : BikeColors.primary),
-                child: Icon(listening ? Icons.stop_rounded : Icons.mic_rounded,
-                    color: Colors.white, size: 36),
+                child: Icon(
+                    listening
+                        ? CupertinoIcons.stop_fill
+                        : CupertinoIcons.mic_fill,
+                    color: Colors.white,
+                    size: 36),
               ),
             ),
           ),
@@ -1590,6 +1576,8 @@ Future<void> openVoiceSheet(BuildContext context, BikeApi api,
                     if (res.ok && res.data['data'] is Map) {
                       onParsed(
                           Map<String, dynamic>.from(res.data['data'] as Map));
+                    } else {
+                      showSnack(context, res.error, error: true);
                     }
                   },
             child: Text(parsing ? l.parsingDots : l.fillFormAuto),

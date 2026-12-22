@@ -12,16 +12,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get appTitle => 'My Bike';
 
   @override
-  String get chooseLanguageTitle => 'Choose Language';
-
-  @override
-  String get chooseLanguageSubtitle =>
-      'You can switch anytime from Settings > Language.';
-
-  @override
-  String get continueBtn => 'Continue';
-
-  @override
   String get tabHome => 'Home';
 
   @override
@@ -94,7 +84,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get remove => 'Remove';
 
   @override
-  String get testConnection => 'Test Connection';
+  String get testConnection => 'Test connection';
 
   @override
   String get enabled => 'Enabled';
@@ -233,13 +223,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsTitle => 'Settings';
 
   @override
-  String get secMyProfile => 'My Profile';
+  String get secMyProfile => 'My profile';
 
   @override
-  String get secMyVehicles => 'My Vehicles';
-
-  @override
-  String get secLanguage => 'Language';
+  String get secMyVehicles => 'My vehicles';
 
   @override
   String get secAppearance => 'Appearance';
@@ -266,20 +253,20 @@ class AppLocalizationsEn extends AppLocalizations {
   String get secPrivacySecurity => 'Privacy & Security';
 
   @override
-  String get secAppUpdates => 'App Updates';
+  String get secAppUpdates => 'App updates';
 
   @override
-  String get secAboutApp => 'About Application';
+  String get secAboutApp => 'About application';
 
   @override
-  String get apiVerifyPinTitle => 'Security Verification';
+  String get apiVerifyPinTitle => 'Security verification';
 
   @override
   String get apiVerifyPinDesc =>
       'Verify your PIN or biometric before modifying API keys.';
 
   @override
-  String get apiPendingUpdate => 'Pending Update';
+  String get apiPendingUpdate => 'Pending update';
 
   @override
   String get apiConnected => 'Connected';
@@ -612,10 +599,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get addBikeBtn => 'Add new bike';
 
   @override
-  String get editBikeTitle => 'Edit Bike';
+  String get editBikeTitle => 'Edit bike';
 
   @override
-  String get bikeNameLabel => 'Bike Name / Nickname *';
+  String get bikeNameLabel => 'Bike name / nickname *';
 
   @override
   String get enterBikeName => 'Enter a bike name';
@@ -640,7 +627,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get plateOptional => 'Plate No. (optional)';
 
   @override
-  String get tankSizeL => 'Tank Size (L)';
+  String get tankSizeL => 'Tank size (L)';
 
   @override
   String get mileageKmpl => 'Mileage (km/L)';
@@ -658,10 +645,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get brandOptional => 'Brand (optional)';
 
   @override
-  String get saveChanges => 'Save Changes';
+  String get saveChanges => 'Save changes';
 
   @override
-  String get saveBike => 'Save Bike';
+  String get saveBike => 'Save bike';
 
   @override
   String get bikeAdded => 'Bike added!';
@@ -670,13 +657,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get bikeUpdated => 'Bike updated';
 
   @override
-  String get scanDocExpiry => 'Scan Document (Auto Expiry)';
+  String get scanDocExpiry => 'Scan document (auto expiry)';
 
   @override
-  String get saveDocument => 'Save Document';
+  String get saveDocument => 'Save document';
 
   @override
-  String get saveReminder => 'Save Reminder';
+  String get saveReminder => 'Save reminder';
 
   @override
   String get viewAll => 'View all';
@@ -685,8 +672,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get manageServicesDocs => 'Tap More to manage service & documents';
 
   @override
-  String get tapUpdatesHint =>
-      'Tap More → App updates to install inside My Bike.';
+  String get tapUpdatesHint => 'Ready to install inside My Bike.';
 
   @override
   String get rideInterrupted => 'Ride interrupted — resume or finish';
@@ -702,9 +688,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get syncNow => 'Sync now';
-
-  @override
-  String get languageLabel => 'Language / भाषा';
 
   @override
   String get themeLabel => 'Theme';
@@ -742,7 +725,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Exact GPS coordinates, document numbers, and photos are omitted for privacy.';
 
   @override
-  String get scanMeter => 'Scan Meter';
+  String get scanMeter => 'Scan meter';
 
   @override
   String get gallery => 'Gallery';
@@ -751,7 +734,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get startGpsRide => 'Start GPS Ride';
 
   @override
-  String get confirmStartRide => 'Confirm & Start Ride';
+  String get confirmStartRide => 'Confirm & start ride';
 
   @override
   String get startingDots => 'Starting...';
@@ -766,37 +749,37 @@ class AppLocalizationsEn extends AppLocalizations {
   String get enterOpeningOdo => 'Enter opening odometer reading';
 
   @override
-  String get closePrevTitle => 'Close Previous & Start New?';
+  String get closePrevTitle => 'Close previous & start new?';
 
   @override
-  String get closePrevBtn => 'Close Previous & Start New';
+  String get closePrevBtn => 'Close previous & start new';
 
   @override
-  String get sameRideOvernight => 'Same Ride Still Active (Overnight)';
+  String get sameRideOvernight => 'Same ride still active (overnight)';
 
   @override
-  String get reviewEndRideTitle => 'Review & End Ride';
+  String get reviewEndRideTitle => 'Review & end ride';
 
   @override
-  String get saveEndRide => 'Save & End Ride';
+  String get saveEndRide => 'Save & end ride';
 
   @override
-  String get fullTankTitle => 'Full Tank';
+  String get fullTankTitle => 'Full tank';
 
   @override
   String get fullTankSub => 'Enables true full-to-full mileage';
 
   @override
-  String get pumpNameLabel => 'Petrol Pump Name';
+  String get pumpNameLabel => 'Petrol pump name';
 
   @override
-  String get saveFuel => 'Save Fuel';
+  String get saveFuel => 'Save fuel';
 
   @override
   String get fuelSaved => 'Fuel entry saved!';
 
   @override
-  String get addPaidJobTitle => 'Add Paid Job (Rapido / Work)';
+  String get addPaidJobTitle => 'Add paid job (Rapido / work)';
 
   @override
   String get netPayoutToggle => 'Amount is already final net payout';
@@ -832,16 +815,16 @@ class AppLocalizationsEn extends AppLocalizations {
   String get workDurationMin => 'Work duration (min)';
 
   @override
-  String get saveJob => 'Save Job';
+  String get saveJob => 'Save job';
 
   @override
   String get jobSaved => 'Paid job saved!';
 
   @override
-  String get offerCalcTitle => 'Offer Calculator (Preview Only)';
+  String get offerCalcTitle => 'Offer calculator (preview only)';
 
   @override
-  String get addRideExpenseTitle => 'Add Ride Expense';
+  String get addRideExpenseTitle => 'Add ride expense';
 
   @override
   String get categoryLabel => 'Category';
@@ -853,16 +836,16 @@ class AppLocalizationsEn extends AppLocalizations {
   String get noteOptional => 'Note (optional)';
 
   @override
-  String get saveExpense => 'Save Expense';
+  String get saveExpense => 'Save expense';
 
   @override
   String get expenseSaved => 'Expense saved!';
 
   @override
-  String get garageVendorLabel => 'Garage / Vendor Name';
+  String get garageVendorLabel => 'Garage / vendor name';
 
   @override
-  String get partWorkItemLabel => 'Part / Work Item *';
+  String get partWorkItemLabel => 'Part / work item *';
 
   @override
   String get qtyLabel => 'Qty';
@@ -877,13 +860,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get warrantyMonths => 'Warranty (months)';
 
   @override
-  String get saveMaintenance => 'Save Maintenance';
+  String get saveMaintenance => 'Save maintenance';
 
   @override
   String get maintSaved => 'Saved! Item & vendor lists updated.';
 
   @override
-  String get voiceSheetTitle => 'Voice Log (English / Marathi / Hindi)';
+  String get voiceSheetTitle => 'Voice log (English / Marathi / Hindi)';
 
   @override
   String get micDenied => 'Microphone permission denied';
@@ -901,7 +884,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get parsingDots => 'Parsing...';
 
   @override
-  String get fillFormAuto => 'Fill Form Automatically';
+  String get fillFormAuto => 'Fill form automatically';
 
   @override
   String get stopPlaceName => 'Stop / Place name *';

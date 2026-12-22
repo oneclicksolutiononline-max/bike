@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:local_auth/local_auth.dart';
@@ -45,7 +46,7 @@ class _PinUnlockScreenState extends State<PinUnlockScreen> {
   Future<void> _tryBiometric() async {
     try {
       final can = await _auth.canCheckBiometrics;
-      if (!can) return;
+      if (!can || !mounted) return;
       final ok = await _auth.authenticate(
         localizedReason: AppLocalizations.of(context).unlockMyBike,
         options:
@@ -61,6 +62,8 @@ class _PinUnlockScreenState extends State<PinUnlockScreen> {
         widget.onUnlocked();
       } else if (status.isOffline && widget.enrolledLocally) {
         widget.onUnlocked();
+      } else if (mounted) {
+        setState(() => _error = 'Enter your PIN to sign in again.');
       }
     } catch (_) {}
   }
@@ -168,7 +171,8 @@ class _PinUnlockScreenState extends State<PinUnlockScreen> {
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final p = context.palette;
+    final shortScreen = MediaQuery.sizeOf(context).height < 700;
     final needsOnlineSetup = widget.offlineMode && !widget.enrolledLocally;
     final title = needsOnlineSetup
         ? l.offlineMode
@@ -182,171 +186,164 @@ class _PinUnlockScreenState extends State<PinUnlockScreen> {
             : (!widget.pinSet ? l.pinSetupSubtitle : l.pinUnlockSubtitle));
 
     return Scaffold(
-      backgroundColor: isDark ? BikeColors.darkBg : BikeColors.cockpit,
       body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
-          child: Column(
-            children: [
-              const Spacer(),
-              Container(
-                width: 72,
-                height: 72,
-                decoration: BoxDecoration(
-                  color: BikeColors.primary,
-                  borderRadius: BorderRadius.circular(22),
-                  boxShadow: [
-                    BoxShadow(
-                      color: BikeColors.primary.withValues(alpha: 0.4),
-                      blurRadius: 24,
-                      offset: const Offset(0, 8),
-                    ),
-                  ],
-                ),
-                child: const Icon(Icons.two_wheeler_rounded,
-                    color: Colors.white, size: 38),
-              ),
-              const SizedBox(height: 20),
-              Text(title,
-                  style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 24,
-                      fontWeight: FontWeight.w800)),
-              const SizedBox(height: 6),
-              Text(sub,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(color: Colors.white70, fontSize: 14)),
-              if (needsOnlineSetup) ...[
-                const SizedBox(height: 20),
-                FilledButton.icon(
-                  onPressed: widget.onRetryOnline,
-                  icon: const Icon(Icons.refresh_rounded),
-                  label: Text(l.retryConnection),
-                ),
-              ],
-              const SizedBox(height: 28),
-              Row(
+        child: LayoutBuilder(
+          builder: (context, box) => SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(horizontal: 28),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: box.maxHeight),
+              child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
-                children: List.generate(4, (i) {
-                  final filled = i < _pin.length;
-                  return AnimatedContainer(
-                    duration: const Duration(milliseconds: 140),
-                    margin: const EdgeInsets.symmetric(horizontal: 10),
-                    width: filled ? 16 : 14,
-                    height: filled ? 16 : 14,
+                children: [
+                  const SizedBox(height: 16),
+                  Container(
+                    width: 68,
+                    height: 68,
                     decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color:
-                          filled ? BikeColors.primaryDark : Colors.transparent,
-                      border: Border.all(
-                        color: filled ? BikeColors.primaryDark : Colors.white38,
-                        width: 2,
+                        color: BikeColors.primary,
+                        borderRadius: BorderRadius.circular(16)),
+                    child: const Icon(Icons.two_wheeler_rounded,
+                        color: Colors.white, size: 40),
+                  ),
+                  const SizedBox(height: 18),
+                  Text(title,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                          fontSize: 26,
+                          letterSpacing: -0.8,
+                          fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 6),
+                  Text(sub,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                          color: p.muted, fontSize: 15, height: 1.35)),
+                  if (needsOnlineSetup) ...[
+                    const SizedBox(height: 24),
+                    FilledButton(
+                        onPressed: widget.onRetryOnline,
+                        child: Text(l.retryConnection)),
+                  ] else ...[
+                    SizedBox(height: shortScreen ? 20 : 34),
+                    Semantics(
+                      label: '${_pin.length} of 4 digits entered',
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: List.generate(
+                          4,
+                          (i) => AnimatedContainer(
+                            duration: const Duration(milliseconds: 140),
+                            margin: const EdgeInsets.symmetric(horizontal: 12),
+                            width: 14,
+                            height: 14,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: i < _pin.length
+                                  ? p.accent
+                                  : Colors.transparent,
+                              border: Border.all(
+                                  color: i < _pin.length ? p.accent : p.muted,
+                                  width: 1.4),
+                            ),
+                          ),
+                        ),
                       ),
                     ),
-                  );
-                }),
-              ),
-              const SizedBox(height: 16),
-              SizedBox(
-                height: 24,
-                child: _busy
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(
-                            strokeWidth: 2, color: Colors.white),
-                      )
-                    : (_error != null
-                        ? Text(_error!,
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(
-                                color: Color(0xFFFF8590),
-                                fontWeight: FontWeight.w600))
-                        : null),
-              ),
-              const Spacer(),
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 300),
-                child: GridView.count(
-                  crossAxisCount: 3,
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  mainAxisSpacing: 12,
-                  crossAxisSpacing: 12,
-                  childAspectRatio: 1.35,
-                  children: [
-                    for (final k in [
-                      '1',
-                      '2',
-                      '3',
-                      '4',
-                      '5',
-                      '6',
-                      '7',
-                      '8',
-                      '9'
-                    ])
-                      _KeyButton(label: k, onTap: () => _tapKey(k)),
-                    (widget.pinSet || widget.enrolledLocally)
-                        ? _KeyIconButton(
-                            icon: Icons.fingerprint_rounded,
-                            onTap: _tryBiometric)
-                        : const SizedBox.shrink(),
-                    _KeyButton(label: '0', onTap: () => _tapKey('0')),
-                    _KeyIconButton(
-                        icon: Icons.backspace_outlined,
-                        onTap: () => _tapKey('back')),
+                    const SizedBox(height: 12),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: 40),
+                      child: Center(
+                        child: _busy
+                            ? const CupertinoActivityIndicator()
+                            : Text(_error ?? '',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                    color: p.danger,
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w500)),
+                      ),
+                    ),
+                    SizedBox(height: shortScreen ? 6 : 18),
+                    _keypad(p, shortScreen ? 64 : 76),
                   ],
-                ),
+                  const SizedBox(height: 16),
+                ],
               ),
-              const SizedBox(height: 12),
-            ],
+            ),
           ),
         ),
       ),
     );
   }
+
+  Widget _keypad(BikePalette p, double size) {
+    Widget digit(String k) => _Key(
+        size: size,
+        color: p.isDark ? p.surface : Colors.white,
+        label: k,
+        onTap: () => _tapKey(k),
+        child: Text(k,
+            textScaler: TextScaler.noScaling,
+            style: TextStyle(
+                fontSize: 30, fontWeight: FontWeight.w400, color: p.text)));
+    Widget row(List<Widget> keys) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 7),
+        child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+          for (final k in keys)
+            Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 11), child: k)
+        ]));
+    return Column(children: [
+      row([digit('1'), digit('2'), digit('3')]),
+      row([digit('4'), digit('5'), digit('6')]),
+      row([digit('7'), digit('8'), digit('9')]),
+      row([
+        widget.pinSet || widget.enrolledLocally
+            ? _Key(
+                size: size,
+                label: 'Use fingerprint',
+                onTap: _tryBiometric,
+                child:
+                    Icon(Icons.fingerprint_rounded, size: 32, color: p.accent))
+            : SizedBox(width: size, height: size),
+        digit('0'),
+        _Key(
+            size: size,
+            label: 'Delete',
+            onTap: () => _tapKey('back'),
+            child: Icon(CupertinoIcons.delete_left, size: 27, color: p.text)),
+      ]),
+    ]);
+  }
 }
 
-class _KeyButton extends StatelessWidget {
+class _Key extends StatelessWidget {
+  final double size;
+  final Color color;
   final String label;
   final VoidCallback onTap;
-  const _KeyButton({required this.label, required this.onTap});
+  final Widget child;
+  const _Key(
+      {required this.size,
+      this.color = Colors.transparent,
+      required this.label,
+      required this.onTap,
+      required this.child});
 
   @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: Colors.white.withValues(alpha: 0.08),
-      borderRadius: BorderRadius.circular(18),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(18),
-        onTap: onTap,
-        child: Center(
-            child: Text(label,
-                style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 24,
-                    fontWeight: FontWeight.w700))),
-      ),
-    );
-  }
-}
-
-class _KeyIconButton extends StatelessWidget {
-  final IconData icon;
-  final VoidCallback onTap;
-  const _KeyIconButton({required this.icon, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: Colors.transparent,
-      borderRadius: BorderRadius.circular(18),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(18),
-        onTap: onTap,
-        child: Center(child: Icon(icon, color: Colors.white70, size: 26)),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => Semantics(
+        button: true,
+        label: label,
+        excludeSemantics: true,
+        child: Material(
+          color: color,
+          shape: const CircleBorder(),
+          child: InkWell(
+            customBorder: const CircleBorder(),
+            highlightColor: context.palette.fill,
+            onTap: onTap,
+            child: SizedBox(
+                width: size, height: size, child: Center(child: child)),
+          ),
+        ),
+      );
 }

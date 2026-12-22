@@ -1,0 +1,109 @@
+import 'package:flutter/cupertino.dart';
+import '../l10n/app_localizations.dart';
+import '../services/updater_service.dart';
+import '../theme.dart';
+import '../utils.dart';
+import '../widgets/ios_ui.dart';
+import '../widgets/update_banner.dart';
+import 'ride_actions.dart';
+
+class UpdatesScreen extends StatelessWidget {
+  final UpdaterService updater;
+  final RideActions actions;
+  const UpdatesScreen(
+      {super.key, required this.updater, required this.actions});
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    return ListenableBuilder(
+      listenable: Listenable.merge([updater, actions.gps]),
+      builder: (context, _) {
+        final p = context.palette;
+        final upd = updater.availableUpdate;
+        final checking = updater.state == UpdaterState.checking;
+        final checked = updater.lastCheckedAt;
+        return AppPage(
+          title: l.appUpdates,
+          children: [
+            if (upd != null)
+              Section(children: [
+                Padding(
+                  padding: const EdgeInsets.all(18),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text('My Bike ${upd.versionName}',
+                          style: const TextStyle(
+                              fontSize: 21,
+                              letterSpacing: -0.5,
+                              fontWeight: FontWeight.w700)),
+                      const SizedBox(height: 2),
+                      Text(
+                          '${Fmt.date(upd.publishedAt)} · ${Fmt.bytesHuman(upd.sizeBytes)}',
+                          style: TextStyle(fontSize: 14, color: p.muted)),
+                      if (upd.notesEn.isNotEmpty) ...[
+                        const SizedBox(height: 12),
+                        Text(upd.notesEn,
+                            style: const TextStyle(fontSize: 15, height: 1.4)),
+                      ],
+                      if (updater.statusMessage != null) ...[
+                        const SizedBox(height: 12),
+                        Text(updater.statusMessage!,
+                            style: TextStyle(
+                                fontSize: 14,
+                                color: updater.state == UpdaterState.error
+                                    ? p.danger
+                                    : p.muted)),
+                      ],
+                      const SizedBox(height: 16),
+                      UpdateAction(
+                          updater: updater,
+                          isRideActive: actions.recordingHere),
+                    ],
+                  ),
+                ),
+              ])
+            else
+              EmptyState(
+                icon: updater.state == UpdaterState.error
+                    ? CupertinoIcons.exclamationmark_circle
+                    : CupertinoIcons.checkmark_seal,
+                title: updater.state == UpdaterState.error
+                    ? 'Could not check for updates'
+                    : 'My Bike ${updater.installedVersionName}',
+                message: updater.statusMessage ??
+                    (updater.state == UpdaterState.upToDate
+                        ? l.upToDate
+                        : null),
+              ),
+            Section(
+              separatorIndent: 16,
+              footer:
+                  'My Bike looks for updates by itself while it is open. Every download is checked before Android asks you to install it.',
+              children: [
+                RowTile(
+                  title: checking ? l.checkingDots : 'Check for updates',
+                  subtitle:
+                      '${l.lastCheckedLabel}: ${checked == null ? l.neverChecked : Fmt.todayRelativeTime(checked.toIso8601String())}',
+                  trailing:
+                      checking ? const CupertinoActivityIndicator() : null,
+                  onTap: checking
+                      ? null
+                      : () => updater.checkForUpdate(manual: true),
+                ),
+                RowTile(
+                  title: l.wifiOnly,
+                  trailing: CupertinoSwitch(
+                      value: updater.wifiOnly,
+                      activeTrackColor: BikeColors.activeGreen,
+                      onChanged: updater.setWifiOnly),
+                ),
+              ],
+            ),
+          ],
+        );
+      },
+    );
+  }
+}

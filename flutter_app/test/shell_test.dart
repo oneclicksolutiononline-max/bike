@@ -1,0 +1,148 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:my_bike/services/updater_service.dart';
+import 'package:my_bike/state/bike_store.dart';
+import 'support/app.dart';
+import 'support/fakes.dart';
+
+Future<TestApp> _open(WidgetTester t, [FakeApi? api]) async {
+  t.view.physicalSize = const Size(1179, 2556);
+  t.view.devicePixelRatio = 3;
+  addTearDown(t.view.reset);
+  final app = TestApp(api);
+  await t.pumpWidget(app.widget);
+  await t.pumpAndSettle();
+  return app;
+}
+
+Finder _tab(String label) => find.text(label).hitTestable().last;
+
+Future<void> _tapTab(WidgetTester t, String label) async {
+  await t.tap(_tab(label));
+  await t.pumpAndSettle();
+}
+
+Future<void> _back(WidgetTester t) async {
+  await t.binding.handlePopRoute();
+  await t.pumpAndSettle();
+}
+
+void main() {
+  setUp(mockPlugins);
+
+  testWidgets('every tab opens and shows its data', (t) async {
+    await _open(t);
+    expect(find.text('24,863.4 km'), findsOneWidget);
+    await _tapTab(t, 'Trips');
+    expect(find.text('Baner → Hinjawadi'), findsOneWidget);
+    await _tapTab(t, 'Costs');
+    expect(find.text('Spent this month'), findsOneWidget);
+    await _tapTab(t, 'Reports');
+    expect(find.text('Work earnings'), findsOneWidget);
+    await _tapTab(t, 'More');
+    expect(find.text('Documents'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('back goes page, then Home, then leaves the app', (t) async {
+    var exits = 0;
+    t.binding.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, (c) async {
+      if (c.method == 'SystemNavigator.pop') exits++;
+      return null;
+    });
+    await _open(t);
+    await _tapTab(t, 'More');
+    await t.tap(find.text('Documents'));
+    await t.pumpAndSettle();
+    expect(find.text('Insurance policy').hitTestable(), findsOneWidget);
+
+    await _back(t);
+    expect(find.text('Insurance policy').hitTestable(), findsNothing);
+    expect(find.text('Vehicles').hitTestable(), findsOneWidget);
+    await _back(t);
+    expect(find.text('Start ride').hitTestable(), findsOneWidget);
+    expect(exits, 0);
+    await _back(t);
+    expect(exits, 1);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a tab keeps its page; tapping it again returns to its root',
+      (t) async {
+    await _open(t);
+    await _tapTab(t, 'More');
+    await t.tap(find.text('Documents'));
+    await t.pumpAndSettle();
+    await _tapTab(t, 'Trips');
+    await _tapTab(t, 'More');
+    expect(find.text('Insurance policy').hitTestable(), findsOneWidget);
+    await _tapTab(t, 'More');
+    expect(find.text('Insurance policy').hitTestable(), findsNothing);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('back closes an open sheet before anything else', (t) async {
+    await _open(t);
+    await t.tap(find.text('Add fuel'));
+    await t.pumpAndSettle();
+    expect(find.text('Save fuel'), findsOneWidget);
+    await _back(t);
+    expect(find.text('Save fuel'), findsNothing);
+    expect(find.text('Start ride').hitTestable(), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('server changes appear by themselves', (t) async {
+    final app = await _open(t);
+    app.api.latestOdoM = 25000000;
+    await t.pump(BikeStore.liveInterval);
+    await t.pumpAndSettle();
+    expect(find.text('25,000.0 km'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('offline first start says so instead of showing empty data',
+      (t) async {
+    final app = await _open(t, FakeApi()..failGets = true);
+    expect(find.text('Cannot load your bike'), findsOneWidget);
+    await _tapTab(t, 'Trips');
+    expect(find.text('Could not load this page'), findsOneWidget);
+    app.api.failGets = false;
+    await t.pump(BikeStore.liveInterval);
+    await t.pumpAndSettle();
+    expect(find.text('Baner → Hinjawadi'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('theme choice reaches the first page of a tab', (t) async {
+    await _open(t);
+    await _tapTab(t, 'More');
+    await t.scrollUntilVisible(find.text('Dark'), 200,
+        scrollable: find.byType(Scrollable).hitTestable().first);
+    await t.ensureVisible(find.text('Dark'));
+    await t.drag(
+        find.byType(Scrollable).hitTestable().first, const Offset(0, -150));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Dark'));
+    await t.pumpAndSettle();
+    expect(Theme.of(t.element(find.text('Dark'))).brightness, Brightness.dark);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('an available update shows a card and can be dismissed',
+      (t) async {
+    final app = await _open(t);
+    app.updater.availableUpdate =
+        UpdateManifest.fromJson({'versionName': '2.2.0', 'versionCode': 20200});
+    app.updater.state = UpdaterState.available;
+    await app.updater.setWifiOnly(true);
+    await t.pumpAndSettle();
+    expect(find.text('Update 2.2.0'), findsOneWidget);
+    await t.tap(find.byTooltip('Later'));
+    await t.pumpAndSettle();
+    expect(find.text('Update 2.2.0'), findsNothing);
+    await t.pumpWidget(const SizedBox());
+  });
+}

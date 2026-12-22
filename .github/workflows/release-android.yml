@@ -146,7 +146,7 @@ jobs:
           gh release create "$TAG" "$APK" dist/update.json dist/SHA256SUMS \
             --draft \
             --title "My Bike ${TAG}" \
-            --notes "Signed universal Android APK for My Bike ${TAG} (build ${{ steps.ver.outputs.version_code }}). Includes GPS ride tracking, Google Maps two-wheeler route comparison with Places search, paid ride profit math, bilingual Marathi/English UI, encrypted API vault, Claude AI settings, offline SQLite sync, and verified in-app updates. ${MAPS_NOTE}"
+            --notes "Signed universal Android APK for My Bike ${TAG} (build ${{ steps.ver.outputs.version_code }}). Includes GPS ride tracking, Google Maps two-wheeler route comparison with Places search, paid ride profit math, Apple-style English UI, live data refresh, encrypted API vault, Claude AI settings, offline SQLite sync, and verified in-app updates. ${MAPS_NOTE}"
 
           # Verify all 3 required assets exist and are non-empty before publishing
           ASSET_COUNT=$(gh release view "$TAG" --json assets --jq '.assets | length')

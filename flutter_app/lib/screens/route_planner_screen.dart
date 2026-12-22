@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import '../api_client.dart';
@@ -8,7 +9,7 @@ import '../l10n/strings.dart';
 import '../services/maps_service.dart';
 import '../theme.dart';
 import '../utils.dart';
-import 'modals.dart';
+import '../widgets/ios_ui.dart';
 
 class RoutePlannerResult {
   final String? destinationLabel;
@@ -32,7 +33,6 @@ class RoutePlannerResult {
 /// Planning alone never starts the GPS recorder.
 class RoutePlannerScreen extends StatefulWidget {
   final BikeApi api;
-  final AppStrings s;
   final double? mileageKmpl;
   final int? fuelPricePaise;
   final ValueChanged<RoutePlannerResult>? onStartWithRoute;
@@ -40,7 +40,6 @@ class RoutePlannerScreen extends StatefulWidget {
   const RoutePlannerScreen({
     super.key,
     required this.api,
-    required this.s,
     this.mileageKmpl,
     this.fuelPricePaise,
     this.onStartWithRoute,
@@ -83,11 +82,32 @@ class _RoutePlannerScreenState extends State<RoutePlannerScreen> {
   @override
   void dispose() {
     _debounce?.cancel();
+    for (final c in [
+      _origSearchCtrl,
+      _origLatCtrl,
+      _origLngCtrl,
+      _destLatCtrl,
+      _destLngCtrl,
+      _viaSearchCtrl,
+      _viaLatCtrl,
+      _viaLngCtrl,
+      _destLabelCtrl,
+    ]) {
+      c.dispose();
+    }
     super.dispose();
   }
 
   void _onSearchChanged(String field, String value) {
     _debounce?.cancel();
+    // Edited text no longer belongs to the place picked before.
+    final (lat, lng) = switch (field) {
+      'origin' => (_origLatCtrl, _origLngCtrl),
+      'via' => (_viaLatCtrl, _viaLngCtrl),
+      _ => (_destLatCtrl, _destLngCtrl),
+    };
+    lat.clear();
+    lng.clear();
     setState(() => _activeSearchField = field);
     if (value.trim().length < 2) {
       setState(() {
@@ -170,13 +190,14 @@ class _RoutePlannerScreenState extends State<RoutePlannerScreen> {
       final pos = await Geolocator.getCurrentPosition(
           locationSettings:
               const LocationSettings(accuracy: LocationAccuracy.high));
-      _origSearchCtrl.text =
-          l.localeName == 'mr' ? 'सध्याचे ठिकाण (GPS)' : 'Current GPS location';
+      if (!mounted) return;
+      _origSearchCtrl.text = 'Current GPS location';
       _origLatCtrl.text = pos.latitude.toStringAsFixed(6);
       _origLngCtrl.text = pos.longitude.toStringAsFixed(6);
       setState(() {});
     } catch (e) {
-      if (mounted) showSnack(context, '$e', error: true);
+      if (mounted)
+        showSnack(context, 'Could not get your location.', error: true);
     }
   }
 
@@ -194,13 +215,13 @@ class _RoutePlannerScreenState extends State<RoutePlannerScreen> {
   }
 
   Future<void> _compareRoutes() async {
-    final l = AppLocalizations.of(context);
     final oLat = AppStrings.parseNum(_origLatCtrl.text);
     final oLng = AppStrings.parseNum(_origLngCtrl.text);
     final dLat = AppStrings.parseNum(_destLatCtrl.text);
     final dLng = AppStrings.parseNum(_destLngCtrl.text);
     if ([oLat, oLng, dLat, dLng].any((v) => v == null)) {
-      showSnack(context, l.invalidCoords, error: true);
+      showSnack(context, 'Pick a start and a destination from the list.',
+          error: true);
       return;
     }
     final via = <({double lat, double lng})>[];
@@ -222,7 +243,7 @@ class _RoutePlannerScreenState extends State<RoutePlannerScreen> {
       destLat: dLat!,
       destLng: dLng!,
       intermediates: via,
-      lang: widget.s.lang,
+      lang: 'en',
     );
     final hist = await MapsService.fetchRiderHistory(
       widget.api,
@@ -262,6 +283,7 @@ class _RoutePlannerScreenState extends State<RoutePlannerScreen> {
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
+    final p = context.palette;
     final routes = _plan?.routes ?? [];
     final selected = routes.isNotEmpty && _selectedIdx < routes.length
         ? routes[_selectedIdx]
@@ -271,448 +293,261 @@ class _RoutePlannerScreenState extends State<RoutePlannerScreen> {
     final dLat = AppStrings.parseNum(_destLatCtrl.text);
     final dLng = AppStrings.parseNum(_destLngCtrl.text);
 
-    return Scaffold(
-      appBar: AppBar(
-          title: Text(widget.s.planRoute,
-              style: const TextStyle(fontWeight: FontWeight.w800))),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
+    return AppPage(
+      title: l.planRoute,
+      children: [
+        Section(
+          separatorIndent: 48,
+          children: [
+            _placeField('origin', _origSearchCtrl, 'From',
+                CupertinoIcons.smallcircle_fill_circle, BikeColors.activeGreen,
+                action: IconButton(
+                    tooltip: l.useCurrentGps,
+                    onPressed: _useCurrentLocation,
+                    icon: Icon(CupertinoIcons.location_fill,
+                        size: 19, color: p.accent))),
+            if (_showVia)
+              _placeField('via', _viaSearchCtrl, 'Via',
+                  CupertinoIcons.circle_fill, BikeColors.orange),
+            _placeField('dest', _destLabelCtrl, 'To',
+                CupertinoIcons.location_solid, BikeColors.red,
+                action: IconButton(
+                    tooltip: l.swapPoints,
+                    onPressed: _swapPoints,
+                    icon: Icon(CupertinoIcons.arrow_up_arrow_down,
+                        size: 19, color: p.accent))),
+            for (final s in _suggestions.take(5))
+              RowTile(
+                icon: CupertinoIcons.location_solid,
+                color: BikeColors.gray,
+                title: '${s['name'] ?? s['address'] ?? ''}',
+                subtitle:
+                    s['address'] != s['name'] ? s['address']?.toString() : null,
+                onTap: () => _pickSuggestion(s),
+              ),
+          ],
+        ),
+        Transform.translate(
+          offset: const Offset(0, -14),
+          child: Wrap(
+            children: [
+              TextButton(
+                  onPressed: () => setState(() => _showVia = !_showVia),
+                  child: Text(_showVia ? 'Remove via stop' : 'Add via stop')),
+              TextButton(
+                  onPressed: () => setState(() => _showCoords = !_showCoords),
+                  child: Text(
+                      _showCoords ? 'Hide coordinates' : 'Enter coordinates')),
+              if (dLat != null && dLng != null)
+                TextButton(
+                    onPressed: _saveDestinationPlace,
+                    child: Text(l.saveDestination)),
+            ],
+          ),
+        ),
+        if (_showCoords) ...[
+          _coordRow('From', _origLatCtrl, _origLngCtrl),
+          if (_showVia) _coordRow('Via', _viaLatCtrl, _viaLngCtrl),
+          _coordRow('To', _destLatCtrl, _destLngCtrl),
+          const SizedBox(height: 6),
+        ],
+        FilledButton(
+          onPressed: _busy ? null : _compareRoutes,
+          child: Text(_busy ? l.comparingDots : l.compareRoutes),
+        ),
+        const SizedBox(height: 24),
+        if (_places.isNotEmpty && routes.isEmpty)
+          Section(header: l.savedPlaces, children: [
+            for (final pl in _places)
+              RowTile(
+                icon: CupertinoIcons.bookmark_fill,
+                color: BikeColors.orange,
+                title: '${pl['label']}',
+                onTap: () => setState(() {
+                  _destLabelCtrl.text = '${pl['label']}';
+                  _destLatCtrl.text = '${pl['lat']}';
+                  _destLngCtrl.text = '${pl['lng']}';
+                }),
+              ),
+          ]),
+        if (_plan != null && !_plan!.ok) ...[
+          Callout(
+            color: p.warning,
+            icon: CupertinoIcons.exclamationmark_triangle_fill,
+            child: Text(_plan!.error ?? l.routingUnavailable,
+                style: const TextStyle(fontSize: 14.5, height: 1.35)),
+          ),
+          const SizedBox(height: 12),
+          if (dLat != null && dLng != null)
+            OutlinedButton(
+              onPressed: () => MapsService.openGoogleMapsTwoWheeler(
+                  originLat: oLat,
+                  originLng: oLng,
+                  destLat: dLat,
+                  destLng: dLng),
+              child: Text(l.navigateInMaps),
+            ),
+          const SizedBox(height: 16),
+        ],
+        if (routes.isNotEmpty)
+          Section(
+            header: 'Routes',
+            footer: '${_plan!.betaWarning} (${_plan!.attribution})',
+            separatorIndent: 16,
+            children: [
+              for (int i = 0; i < routes.length; i++)
+                _routeRow(l, i, routes[i], selected),
+            ],
+          ),
+        if (selected != null && dLat != null && dLng != null) ...[
+          if (widget.onStartWithRoute != null) ...[
+            FilledButton.icon(
+              onPressed: () {
+                Navigator.pop(context);
+                widget.onStartWithRoute!(RoutePlannerResult(
+                  destinationLabel: _destLabelCtrl.text.trim().isEmpty
+                      ? null
+                      : _destLabelCtrl.text.trim(),
+                  destLat: dLat,
+                  destLng: dLng,
+                  plannedDistanceM: selected.distanceM,
+                  plannedDurationSec: selected.durationSec,
+                  plannedPolyline: selected.encodedPolyline,
+                ));
+              },
+              icon: const Icon(CupertinoIcons.play_fill, size: 19),
+              label: Text(l.startRide),
+            ),
+            const SizedBox(height: 10),
+          ],
+          OutlinedButton(
+            onPressed: () => MapsService.openGoogleMapsTwoWheeler(
+                originLat: oLat, originLng: oLng, destLat: dLat, destLng: dLng),
+            child: Text(l.navigateInMaps),
+          ),
+          const SizedBox(height: 24),
+        ],
+        if (_history != null)
+          Section(
+            header: l.yourHistory,
+            separatorIndent: 16,
+            children: _history!['enough_history'] == true
+                ? [
+                    RowTile(
+                        title: 'Trips on this route',
+                        value: '${_history!['sample_count']}'),
+                    RowTile(
+                        title: 'Usual distance',
+                        value:
+                            '${Fmt.km(_history!['typical_distance_m'] as num?)} km'),
+                    RowTile(
+                        title: 'Usual time',
+                        value: Fmt.duration(
+                            (_history!['median_duration_sec'] as num?)
+                                ?.toInt())),
+                    RowTile(
+                        title: 'Usual petrol cost',
+                        value: Fmt.rs(
+                            _history!['median_fuel_cost_paise'] as num?)),
+                  ]
+                : [
+                    RowTile(
+                        title: 'Not enough trips yet',
+                        subtitle: l.moreHistoryNeeded)
+                  ],
+          ),
+      ],
+    );
+  }
+
+  Widget _placeField(String field, TextEditingController ctrl, String hint,
+      IconData icon, Color color,
+      {Widget? action}) {
+    final searching = _searching && _activeSearchField == field;
+    return Padding(
+      padding: const EdgeInsets.only(left: 16, right: 4),
+      child: Row(
         children: [
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(l.originLabel,
-                          style: const TextStyle(fontWeight: FontWeight.w700)),
-                      TextButton.icon(
-                        onPressed: _useCurrentLocation,
-                        icon: const Icon(Icons.my_location_rounded, size: 17),
-                        label: Text(l.useCurrentGps),
-                      ),
-                    ],
-                  ),
-                  TextField(
-                    controller: _origSearchCtrl,
-                    onChanged: (v) => _onSearchChanged('origin', v),
-                    decoration: InputDecoration(
-                      labelText: l.localeName == 'mr'
-                          ? 'सुरुवातीचे ठिकाण शोधा'
-                          : 'Search origin address / place',
-                      prefixIcon: const Icon(Icons.search_rounded),
-                      suffixIcon: _searching && _activeSearchField == 'origin'
-                          ? const Padding(
-                              padding: EdgeInsets.all(12),
-                              child: SizedBox(
-                                  width: 16,
-                                  height: 16,
-                                  child: CircularProgressIndicator(
-                                      strokeWidth: 2)))
-                          : null,
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(l.destinationLabel,
-                          style: const TextStyle(fontWeight: FontWeight.w700)),
-                      Row(children: [
-                        IconButton(
-                            tooltip: l.swapPoints,
-                            onPressed: _swapPoints,
-                            icon: const Icon(Icons.swap_vert_rounded)),
-                        TextButton(
-                            onPressed: () =>
-                                setState(() => _showVia = !_showVia),
-                            child: Text(
-                                _showVia ? l.hideViaPoint : l.addViaPoint)),
-                      ]),
-                    ],
-                  ),
-                  TextField(
-                    controller: _destLabelCtrl,
-                    onChanged: (v) => _onSearchChanged('dest', v),
-                    decoration: InputDecoration(
-                      labelText: l.localeName == 'mr'
-                          ? 'पत्ता किंवा ठिकाण शोधा'
-                          : 'Search destination address / place',
-                      prefixIcon: const Icon(Icons.place_outlined),
-                      suffixIcon: _searching && _activeSearchField == 'dest'
-                          ? const Padding(
-                              padding: EdgeInsets.all(12),
-                              child: SizedBox(
-                                  width: 16,
-                                  height: 16,
-                                  child: CircularProgressIndicator(
-                                      strokeWidth: 2)))
-                          : null,
-                    ),
-                  ),
-                  if (_showVia) ...[
-                    const SizedBox(height: 10),
-                    Text(l.viaPointNote,
-                        style: const TextStyle(
-                            fontWeight: FontWeight.w600, fontSize: 12.5)),
-                    const SizedBox(height: 6),
-                    TextField(
-                      controller: _viaSearchCtrl,
-                      onChanged: (v) => _onSearchChanged('via', v),
-                      decoration: InputDecoration(
-                        labelText: l.localeName == 'mr'
-                            ? 'Via ठिकाण शोधा'
-                            : 'Search via / bypass place',
-                        prefixIcon: const Icon(Icons.add_location_alt_outlined),
-                      ),
-                    ),
-                  ],
-                  if (_suggestions.isNotEmpty) ...[
-                    const SizedBox(height: 8),
-                    Container(
-                      decoration: BoxDecoration(
-                        border: Border.all(
-                            color: BikeColors.primary.withValues(alpha: 0.25)),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Column(
-                        children: _suggestions.take(5).map((p) {
-                          return ListTile(
-                            dense: true,
-                            leading: const Icon(Icons.location_on_outlined,
-                                color: BikeColors.primary, size: 20),
-                            title: Text('${p['name'] ?? p['address'] ?? ''}',
-                                style: const TextStyle(
-                                    fontWeight: FontWeight.w700,
-                                    fontSize: 13.5)),
-                            subtitle: p['address'] != null &&
-                                    p['address'] != p['name']
-                                ? Text('${p['address']}',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(fontSize: 12))
-                                : null,
-                            onTap: () => _pickSuggestion(p),
-                          );
-                        }).toList(),
-                      ),
-                    ),
-                  ],
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: TextButton.icon(
-                      onPressed: () =>
-                          setState(() => _showCoords = !_showCoords),
-                      icon: Icon(
-                          _showCoords
-                              ? Icons.expand_less_rounded
-                              : Icons.tune_rounded,
-                          size: 16),
-                      label: Text(
-                        l.localeName == 'mr'
-                            ? 'निर्देशांक (Lat/Lng — ऐच्छिक)'
-                            : 'Advanced coordinates (optional)',
-                        style: const TextStyle(fontSize: 12),
-                      ),
-                    ),
-                  ),
-                  if (_showCoords) ...[
-                    Row(children: [
-                      Expanded(
-                          child: TextField(
-                              controller: _origLatCtrl,
-                              keyboardType:
-                                  const TextInputType.numberWithOptions(
-                                      decimal: true, signed: true),
-                              decoration: const InputDecoration(
-                                  labelText: 'Orig Lat'))),
-                      const SizedBox(width: 8),
-                      Expanded(
-                          child: TextField(
-                              controller: _origLngCtrl,
-                              keyboardType:
-                                  const TextInputType.numberWithOptions(
-                                      decimal: true, signed: true),
-                              decoration: const InputDecoration(
-                                  labelText: 'Orig Lng'))),
-                    ]),
-                    const SizedBox(height: 8),
-                    Row(children: [
-                      Expanded(
-                          child: TextField(
-                              controller: _destLatCtrl,
-                              keyboardType:
-                                  const TextInputType.numberWithOptions(
-                                      decimal: true, signed: true),
-                              decoration: const InputDecoration(
-                                  labelText: 'Dest Lat'))),
-                      const SizedBox(width: 8),
-                      Expanded(
-                          child: TextField(
-                              controller: _destLngCtrl,
-                              keyboardType:
-                                  const TextInputType.numberWithOptions(
-                                      decimal: true, signed: true),
-                              decoration: const InputDecoration(
-                                  labelText: 'Dest Lng'))),
-                    ]),
-                    if (_showVia) ...[
-                      const SizedBox(height: 8),
-                      Row(children: [
-                        Expanded(
-                            child: TextField(
-                                controller: _viaLatCtrl,
-                                keyboardType:
-                                    const TextInputType.numberWithOptions(
-                                        decimal: true, signed: true),
-                                decoration: const InputDecoration(
-                                    labelText: 'Via Lat'))),
-                        const SizedBox(width: 8),
-                        Expanded(
-                            child: TextField(
-                                controller: _viaLngCtrl,
-                                keyboardType:
-                                    const TextInputType.numberWithOptions(
-                                        decimal: true, signed: true),
-                                decoration: const InputDecoration(
-                                    labelText: 'Via Lng'))),
-                      ]),
-                    ],
-                  ],
-                  const SizedBox(height: 12),
-                  Row(children: [
-                    Expanded(
-                      child: FilledButton.icon(
-                        onPressed: _busy ? null : _compareRoutes,
-                        icon: _busy
-                            ? const SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: CircularProgressIndicator(
-                                    strokeWidth: 2, color: Colors.white))
-                            : const Icon(Icons.alt_route_rounded),
-                        label: Text(_busy ? l.comparingDots : l.compareRoutes),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    IconButton.outlined(
-                        tooltip: l.saveDestination,
-                        onPressed: _saveDestinationPlace,
-                        icon: const Icon(Icons.bookmark_add_outlined)),
-                  ]),
-                ],
+          Icon(icon, size: 19, color: color),
+          const SizedBox(width: 13),
+          Expanded(
+            child: TextField(
+              controller: ctrl,
+              onChanged: (v) => _onSearchChanged(field, v),
+              style: const TextStyle(fontSize: 16, letterSpacing: -0.3),
+              decoration: InputDecoration(
+                hintText: hint,
+                filled: false,
+                border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+                contentPadding: const EdgeInsets.symmetric(vertical: 15),
               ),
             ),
           ),
-          if (_places.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            Text(l.savedPlaces,
-                style: const TextStyle(fontWeight: FontWeight.w800)),
-            const SizedBox(height: 6),
-            Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              children: _places.map((p) {
-                return ActionChip(
-                  avatar: const Icon(Icons.place_outlined, size: 16),
-                  label: Text('${p['label']}'),
-                  onPressed: () {
-                    _destLabelCtrl.text = '${p['label']}';
-                    _destLatCtrl.text = '${p['lat']}';
-                    _destLngCtrl.text = '${p['lng']}';
-                    setState(() {});
-                  },
-                );
-              }).toList(),
-            ),
-          ],
-          const SizedBox(height: 14),
-          if (_plan != null && !_plan!.ok)
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(_plan!.error ?? l.routingUnavailable,
-                        style: const TextStyle(
-                            color: BikeColors.warning,
-                            fontWeight: FontWeight.w600)),
-                    if (dLat != null && dLng != null) ...[
-                      const SizedBox(height: 10),
-                      OutlinedButton.icon(
-                        onPressed: () => MapsService.openGoogleMapsTwoWheeler(
-                            originLat: oLat,
-                            originLng: oLng,
-                            destLat: dLat,
-                            destLng: dLng),
-                        icon: const Icon(Icons.open_in_new_rounded),
-                        label: Text(widget.s.navigateInMaps),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-          if (routes.isNotEmpty) ...[
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                  color: BikeColors.warningSoft,
-                  borderRadius: BorderRadius.circular(12)),
-              child: Text('${_plan!.betaWarning} (${_plan!.attribution})',
-                  style: const TextStyle(
-                      fontSize: 12,
-                      color: BikeColors.warning,
-                      fontWeight: FontWeight.w600)),
-            ),
-            const SizedBox(height: 10),
-            ...routes.asMap().entries.map((entry) {
-              final i = entry.key;
-              final rt = entry.value;
-              final isSel = i == _selectedIdx;
-              final fuel = BikeCalc.estimateFuelForDistance(
-                distanceM: rt.distanceM,
-                mileageKmpl: widget.mileageKmpl,
-                fuelPricePaisePerL: widget.fuelPricePaise,
-              );
-              final deltaM = selected != null && !isSel
-                  ? (rt.distanceM - selected.distanceM)
-                  : 0;
-              final deltaMin = selected != null && !isSel
-                  ? ((rt.durationSec - selected.durationSec) / 60).round()
-                  : 0;
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: Card(
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16),
-                    side: BorderSide(
-                        color: isSel ? BikeColors.primary : Colors.transparent,
-                        width: 2),
-                  ),
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(16),
-                    onTap: () => setState(() => _selectedIdx = i),
-                    child: Padding(
-                      padding: const EdgeInsets.all(14),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Wrap(
-                            spacing: 6,
-                            children: [
-                              if (rt.badges.contains('shortest'))
-                                Chip(
-                                    label: Text(widget.s.shortest),
-                                    visualDensity: VisualDensity.compact),
-                              if (rt.badges.contains('fastest'))
-                                Chip(
-                                    label: Text(widget.s.fastest),
-                                    visualDensity: VisualDensity.compact),
-                              if (rt.kind == 'via')
-                                const Chip(
-                                    label: Text('Via'),
-                                    visualDensity: VisualDensity.compact),
-                            ],
-                          ),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Text('${Fmt.km2(rt.distanceM)} km',
-                                  style: const TextStyle(
-                                      fontSize: 22,
-                                      fontWeight: FontWeight.w800,
-                                      fontFeatures: [
-                                        FontFeature.tabularFigures()
-                                      ])),
-                              Text('${(rt.durationSec / 60).round()} min',
-                                  style: const TextStyle(
-                                      fontSize: 18,
-                                      fontWeight: FontWeight.w700)),
-                            ],
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            '${l.estPetrol}: ${fuel.fuelMl != null ? '${Fmt.litres(fuel.fuelMl)} L' : widget.s.setMileage} · '
-                            '${l.estCost}: ${fuel.fuelCostPaise != null ? Fmt.rs(fuel.fuelCostPaise) : widget.s.setFuelPrice}',
-                            style: const TextStyle(fontSize: 12.5),
-                          ),
-                          if (!isSel)
-                            Text(
-                              '${deltaM >= 0 ? '+' : ''}${Fmt.km2(deltaM)} km · ${deltaMin >= 0 ? '+' : ''}$deltaMin min',
-                              style: const TextStyle(
-                                  fontSize: 12,
-                                  color: BikeColors.primary,
-                                  fontWeight: FontWeight.w600),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              );
-            }),
-            if (selected != null && dLat != null && dLng != null) ...[
-              FilledButton.icon(
-                onPressed: () {
-                  Navigator.pop(context);
-                  widget.onStartWithRoute?.call(RoutePlannerResult(
-                    destinationLabel: _destLabelCtrl.text.trim().isEmpty
-                        ? null
-                        : _destLabelCtrl.text.trim(),
-                    destLat: dLat,
-                    destLng: dLng,
-                    plannedDistanceM: selected.distanceM,
-                    plannedDurationSec: selected.durationSec,
-                    plannedPolyline: selected.encodedPolyline,
-                  ));
-                },
-                icon: const Icon(Icons.play_arrow_rounded),
-                label: Text(
-                    '${widget.s.startRide} (${Fmt.km(selected.distanceM)} km)'),
-              ),
-              const SizedBox(height: 8),
-              OutlinedButton.icon(
-                onPressed: () => MapsService.openGoogleMapsTwoWheeler(
-                    originLat: oLat,
-                    originLng: oLng,
-                    destLat: dLat,
-                    destLng: dLng),
-                icon: const Icon(Icons.navigation_outlined),
-                label: Text(widget.s.navigateInMaps),
-              ),
-            ],
-          ],
-          if (_history != null) ...[
-            const SizedBox(height: 14),
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: _history!['enough_history'] == true
-                    ? Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                              '${l.yourHistory} (${_history!['sample_count']} ${l.tripsLabel})',
-                              style:
-                                  const TextStyle(fontWeight: FontWeight.w800)),
-                          const SizedBox(height: 4),
-                          Text(
-                              '${l.typicalLabel}: ${Fmt.km(_history!['typical_distance_m'])} km · ${l.medianLabel}: ${Fmt.duration((_history!['median_duration_sec'] as num?)?.toInt())} · ${l.estPetrol}: ${Fmt.rs(_history!['median_fuel_cost_paise'])}'),
-                        ],
-                      )
-                    : Text(
-                        '${l.yourHistory}: ${_history!['message'] ?? l.moreHistoryNeeded}',
-                        style: const TextStyle(fontSize: 12.5)),
-              ),
-            ),
-          ],
+          if (searching)
+            const Padding(
+                padding: EdgeInsets.all(14),
+                child: CupertinoActivityIndicator())
+          else if (action != null)
+            action,
         ],
       ),
+    );
+  }
+
+  Widget _coordRow(
+      String label, TextEditingController lat, TextEditingController lng) {
+    Widget field(TextEditingController c, String name) => Expanded(
+        child: TextField(
+            controller: c,
+            keyboardType: const TextInputType.numberWithOptions(
+                decimal: true, signed: true),
+            decoration: InputDecoration(labelText: '$label $name')));
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Row(children: [
+        field(lat, 'latitude'),
+        const SizedBox(width: 10),
+        field(lng, 'longitude'),
+      ]),
+    );
+  }
+
+  Widget _routeRow(
+      AppLocalizations l, int i, RouteOption rt, RouteOption? selected) {
+    final p = context.palette;
+    final on = i == _selectedIdx;
+    final fuel = BikeCalc.estimateFuelForDistance(
+      distanceM: rt.distanceM,
+      mileageKmpl: widget.mileageKmpl,
+      fuelPricePaisePerL: widget.fuelPricePaise,
+    );
+    final dM = selected == null ? 0 : rt.distanceM - selected.distanceM;
+    final dMin = selected == null
+        ? 0
+        : ((rt.durationSec - selected.durationSec) / 60).round();
+    final tags = [
+      if (rt.badges.contains('fastest')) l.fastest,
+      if (rt.badges.contains('shortest')) l.shortest,
+      if (rt.kind == 'via') 'Via',
+    ];
+    return RowTile(
+      title:
+          '${(rt.durationSec / 60).round()} min · ${Fmt.km2(rt.distanceM)} km',
+      subtitle: [
+        if (tags.isNotEmpty) tags.join(' · '),
+        fuel.fuelMl == null
+            ? l.setMileage
+            : 'About ${Fmt.litres(fuel.fuelMl)} L petrol${fuel.fuelCostPaise == null ? '' : ', ${Fmt.rs(fuel.fuelCostPaise)}'}',
+        if (!on && selected != null)
+          '${dMin >= 0 ? '+' : ''}$dMin min, ${dM >= 0 ? '+' : ''}${Fmt.km2(dM)} km',
+      ].join('\n'),
+      trailing: Icon(
+          on ? CupertinoIcons.checkmark_circle_fill : CupertinoIcons.circle,
+          semanticLabel: on ? 'Selected' : null,
+          color: on ? p.accent : p.muted.withValues(alpha: 0.5)),
+      onTap: () => setState(() => _selectedIdx = i),
     );
   }
 }

@@ -1,35 +1,6 @@
 import 'package:flutter/material.dart';
 import '../theme.dart';
 
-/// Rounded Royal-Blue brand monogram icon (matches "R" badge in header).
-class BrandMonogram extends StatelessWidget {
-  final String letter;
-  const BrandMonogram({super.key, this.letter = 'R'});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 34,
-      height: 34,
-      decoration: BoxDecoration(
-        color: BikeColors.primary,
-        borderRadius: BorderRadius.circular(10),
-      ),
-      alignment: Alignment.center,
-      child: Text(
-        letter.isEmpty ? 'R' : letter[0].toUpperCase(),
-        style: const TextStyle(
-          color: Colors.white,
-          fontSize: 19,
-          fontWeight: FontWeight.w900,
-          fontStyle: FontStyle.italic,
-          height: 1.0,
-        ),
-      ),
-    );
-  }
-}
-
 /// 12-segment horizontal pill fuel gauge matching the Home card reference.
 class SegmentedFuelBar extends StatelessWidget {
   final double? percent; // 0..100
@@ -44,17 +15,15 @@ class SegmentedFuelBar extends StatelessWidget {
         ? 0
         : ((p / 100.0) * segments).round().clamp(0, segments);
     final isLow = percent != null && percent! <= 20;
-    final fillColor = isLow ? BikeColors.danger : BikeColors.primary;
-    final emptyColor = Theme.of(context).brightness == Brightness.dark
-        ? const Color(0xFF23324D)
-        : const Color(0xFFDCE7FB);
+    final fillColor = isLow ? context.palette.danger : BikeColors.activeGreen;
+    final emptyColor = context.palette.fill;
 
     return Row(
       children: List.generate(segments, (i) {
         final filled = i < filledCount;
         return Expanded(
           child: Container(
-            height: 11,
+            height: 8,
             margin: EdgeInsets.only(right: i == segments - 1 ? 0 : 4),
             decoration: BoxDecoration(
               color: filled ? fillColor : emptyColor,
@@ -67,89 +36,71 @@ class SegmentedFuelBar extends StatelessWidget {
   }
 }
 
-/// Clean rounded bar chart matching the Reports screen reference.
-class WeeklyDistanceChart extends StatelessWidget {
-  final List<double> values; // 5 buckets (1-7, 8-14, 15-21, 22-28, 29-31)
+/// Bar chart of kilometres. The tallest bar is highlighted.
+class DistanceChart extends StatelessWidget {
+  final List<double> values;
   final List<String> labels;
-  const WeeklyDistanceChart(
-      {super.key, required this.values, required this.labels});
+  const DistanceChart({super.key, required this.values, required this.labels});
 
   @override
   Widget build(BuildContext context) {
-    final maxVal = values.fold<double>(1.0, (a, b) => b > a ? b : a);
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final peakIdx = values.indexOf(values.reduce((a, b) => a >= b ? a : b));
-
+    final p = context.palette;
+    final maxVal = values.fold<double>(0, (a, b) => b > a ? b : a);
+    final peak = values.indexOf(maxVal);
     return SizedBox(
-      height: 158,
+      height: 160,
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.end,
-        children: List.generate(values.length, (i) {
-          final v = values[i];
-          final hFrac = maxVal <= 0 ? 0.0 : (v / maxVal).clamp(0.0, 1.0);
-          final isPeak = v > 0 && i == peakIdx;
-          return Expanded(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 6),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  Text(
-                    v == 0 ? '0' : v.round().toString(),
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: isPeak ? FontWeight.w800 : FontWeight.w600,
-                      color: isPeak
-                          ? (isDark
-                              ? BikeColors.darkEndRideBg
-                              : BikeColors.primary)
-                          : (isDark
-                              ? BikeColors.darkMuted
-                              : BikeColors.lightMuted),
-                      fontFeatures: const [FontFeature.tabularFigures()],
+        children: [
+          for (int i = 0; i < values.length; i++)
+            Expanded(
+              child: Semantics(
+                label: '${labels[i]}: ${values[i].round()} km',
+                excludeSemantics: true,
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    FittedBox(
+                      child: Text(values[i].round().toString(),
+                          style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color:
+                                  i == peak && maxVal > 0 ? p.accent : p.muted,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures()
+                              ])),
                     ),
-                  ),
-                  const SizedBox(height: 6),
-                  Expanded(
-                    child: Align(
-                      alignment: Alignment.bottomCenter,
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 450),
-                        curve: Curves.easeOutCubic,
-                        height: mathMax(8, hFrac * 100),
-                        width: 28,
+                    const SizedBox(height: 6),
+                    TweenAnimationBuilder<double>(
+                      tween: Tween(end: maxVal <= 0 ? 0 : values[i] / maxVal),
+                      duration: const Duration(milliseconds: 450),
+                      curve: Curves.easeOutCubic,
+                      builder: (_, v, __) => Container(
+                        height: 4 + 104 * v,
+                        margin: EdgeInsets.symmetric(
+                            horizontal: values.length > 7 ? 3 : 9),
                         decoration: BoxDecoration(
-                          color: isPeak
-                              ? BikeColors.primary
-                              : (isDark
-                                  ? const Color(0xFF2B4478)
-                                  : BikeColors.primaryLightBar),
-                          borderRadius: const BorderRadius.vertical(
-                              top: Radius.circular(8)),
+                          color: i == peak && maxVal > 0
+                              ? p.accent
+                              : p.accent.withValues(alpha: 0.32),
+                          borderRadius: BorderRadius.circular(6),
                         ),
                       ),
                     ),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    labels[i],
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w500,
-                      color:
-                          isDark ? BikeColors.darkMuted : BikeColors.lightMuted,
+                    const SizedBox(height: 8),
+                    FittedBox(
+                      child: Text(labels[i],
+                          style: TextStyle(fontSize: 12, color: p.muted)),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
-          );
-        }),
+        ],
       ),
     );
   }
-
-  double mathMax(double a, double b) => a > b ? a : b;
 }
 
 class StatusBadge extends StatelessWidget {
@@ -190,22 +141,24 @@ class StatusBadge extends StatelessWidget {
   }
 }
 
-Color severityColor(String sev) {
+Color severityColor(BuildContext context, String sev) {
+  final p = context.palette;
   switch (sev) {
     case 'error':
     case 'overdue':
-      return BikeColors.danger;
+    case 'expired':
+      return p.danger;
     case 'warning':
     case 'due':
     case 'urgent':
     case 'soon':
-      return BikeColors.warning;
+      return p.warning;
     case 'ok':
     case 'completed':
     case 'success':
-      return BikeColors.success;
+      return p.success;
     default:
-      return BikeColors.primary;
+      return p.accent;
   }
 }
 

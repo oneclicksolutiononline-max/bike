@@ -353,16 +353,5 @@ void main() {
       expect(xml.split('<trkseg>').length - 1, 2);
       expect(xml.contains('lat="19.0" lon="72.8"'), isTrue);
     });
-
-    test('Marathi and English AppStrings remain completely independent', () {
-      const mr = AppStrings('mr');
-      const en = AppStrings('en');
-      expect(mr.tabHome, 'आज');
-      expect(en.tabHome, 'Home');
-      expect(mr.meterUnavailable, 'मीटर बंद आहे');
-      expect(en.meterUnavailable, 'Meter unavailable');
-      expect(mr.startRide, isNot(en.startRide));
-      expect(mr.appUpdates, isNot(en.appUpdates));
-    });
   });
 }

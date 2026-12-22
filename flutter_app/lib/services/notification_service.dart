@@ -16,8 +16,7 @@ class NotificationService {
     _ready = true;
   }
 
-  static Future<void> syncAlertSummary(List alerts,
-      {String lang = 'mr'}) async {
+  static Future<void> syncAlertSummary(List alerts) async {
     if (!_ready) return;
     final urgent = alerts
         .where((a) => a['severity'] == 'error' || a['severity'] == 'warning')
@@ -27,21 +26,17 @@ class NotificationService {
       return;
     }
     final top = urgent.first as Map;
-    final isMr = lang == 'mr';
-    final title = isMr
-        ? '${urgent.length} बाईक सूचना लक्ष आवश्यक'
-        : '${urgent.length} bike alert${urgent.length > 1 ? 's' : ''} need attention';
     await _plugin.show(
       1001,
-      title,
+      urgent.length == 1
+          ? '1 bike alert needs attention'
+          : '${urgent.length} bike alerts need attention',
       '${top['title']} — ${top['subtitle']}',
-      NotificationDetails(
+      const NotificationDetails(
         android: AndroidNotificationDetails(
           'bike_alerts',
-          isMr ? 'बाईक सूचना' : 'Bike Alerts',
-          channelDescription: isMr
-              ? 'सर्व्हिस आणि कागदपत्रे मुदत स्मरणपत्रे'
-              : 'Service due and document expiry reminders',
+          'Bike Alerts',
+          channelDescription: 'Service due and document expiry reminders',
           importance: Importance.high,
           priority: Priority.high,
         ),

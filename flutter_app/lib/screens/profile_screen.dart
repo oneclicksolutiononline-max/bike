@@ -7,6 +7,7 @@ import '../utils.dart';
 import '../widgets/cockpit.dart';
 import '../widgets/ios_ui.dart';
 import 'camera_screen.dart';
+import 'crop_screen.dart';
 import 'modals.dart' show showBikeSheet;
 import 'profile_fields.dart';
 
@@ -58,10 +59,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Future<void> _photo() async {
     final f = await takePhoto(context, hint: 'Take a photo or pick one');
     if (f == null || !mounted) return;
+    final cut = await cropPhoto(context, f, circle: true);
+    if (cut == null || !mounted) return;
     setState(() => _uploading = true);
     String? error;
     try {
-      final key = await a.api.uploadFile(f, 'profile');
+      final key = await a.api.uploadFile(cut, 'profile');
       error = await a.save({'photo_key': key});
     } catch (_) {
       error = 'The photo could not be uploaded.';
@@ -201,7 +204,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
             const SizedBox(height: 24),
             if (done < 100)
               Section(
-                grouped: true,
                 children: [
                   RowTile(
                     title: 'Profile $done% complete',
@@ -212,7 +214,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   ),
                 ],
               ),
-            Section(grouped: true, header: 'Personal', children: [
+            Section(header: 'Personal', children: [
               row('first_name', _basics),
               row('surname', _basics),
               row('birth_date', _basics,
@@ -224,7 +226,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
               row('city', () => _text('city')),
             ]),
             Section(
-              grouped: true,
               header: 'For an emergency',
               children: [
                 row('blood_group', _blood),

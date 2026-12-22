@@ -1,0 +1,241 @@
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart';
+import '../core/calc.dart';
+import '../l10n/app_localizations.dart';
+import '../services/gps_tracker.dart';
+import '../state/bike_store.dart';
+import '../theme.dart';
+import '../utils.dart';
+import '../widgets/ios_ui.dart';
+import '../widgets/motion.dart';
+import '../widgets/ride_map.dart';
+import 'ride_actions.dart';
+
+/// A trip in progress: the map fills the screen, the figures lie on it.
+class RidingView extends StatelessWidget {
+  final BikeStore store;
+  final GpsTracker gps;
+  final RideActions actions;
+  const RidingView(
+      {super.key,
+      required this.store,
+      required this.gps,
+      required this.actions});
+
+  @override
+  Widget build(BuildContext context) {
+    final pad = MediaQuery.paddingOf(context);
+    final here = actions.recordingHere;
+    final plan = store.openRide?['planned_polyline']?.toString() ?? '';
+    final at = gps.lastLat != null && gps.lastLng != null
+        ? (lat: gps.lastLat!, lng: gps.lastLng!)
+        : null;
+    return Stack(fit: StackFit.expand, children: [
+      if (here)
+        RideMap(
+          segments: gps.segments,
+          planned: plan.isEmpty ? const [] : BikeCalc.decodePolyline(plan),
+          here: at,
+          bearing: gps.lastBearing,
+          padding: EdgeInsets.only(top: pad.top + 60, bottom: pad.bottom + 226),
+        )
+      else
+        ColoredBox(color: context.palette.bg),
+      Positioned(
+        left: 12,
+        right: 12,
+        top: pad.top + 8,
+        child: Row(children: [
+          Flexible(child: _status(context, here)),
+          const Spacer(),
+          if (here) const MapLookPicker(),
+        ]),
+      ),
+      Positioned(
+        left: 10,
+        right: 10,
+        bottom: pad.bottom + 2,
+        child: Reveal(child: _panel(context, here)),
+      ),
+    ]);
+  }
+
+  Widget _status(BuildContext context, bool here) {
+    final p = context.palette;
+    final l = AppLocalizations.of(context);
+    final paused = gps.state == RideTrackState.paused;
+    final (text, color) = !here
+        ? ('Not recorded here', p.warning)
+        : paused
+            ? ('Paused', p.muted)
+            : gps.state == RideTrackState.interrupted
+                ? (l.rideInterrupted, p.warning)
+                : switch (gps.gpsQuality) {
+                    'good' => (l.gpsGood, p.success),
+                    'denied' => (l.gpsDenied, p.danger),
+                    'acquiring' => (l.gpsAcquiring, p.muted),
+                    'approximate' => ('Not precise', p.warning),
+                    _ => (l.gpsWeak, p.warning),
+                  };
+    return Semantics(
+      liveRegion: true,
+      child: Container(
+        height: 44,
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        decoration: BoxDecoration(
+            color: p.glass, borderRadius: BorderRadius.circular(22)),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Container(
+              width: 9,
+              height: 9,
+              decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
+          const SizedBox(width: 8),
+          Text('Trip ${store.todaysTrips.length + 1}',
+              style:
+                  const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+          const SizedBox(width: 8),
+          Flexible(
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 250),
+              child: Text(text,
+                  key: ValueKey(text),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                      color: color)),
+            ),
+          ),
+        ]),
+      ),
+    );
+  }
+
+  Widget _panel(BuildContext context, bool here) {
+    final p = context.palette;
+    final l = AppLocalizations.of(context);
+    final stopped = gps.state == RideTrackState.paused ||
+        gps.state == RideTrackState.interrupted;
+    final speed = stopped ? 0 : ((gps.lastSpeedMps ?? 0) * 3.6).round();
+    final kmpl = store.mileageKmpl;
+    final rate = store.fuelPricePaise;
+    final cost = kmpl == null || kmpl <= 0 || rate == null
+        ? null
+        : gps.distanceM / 1000 / kmpl * rate;
+    Widget pair(String value, String label) => Text.rich(
+        TextSpan(children: [
+          TextSpan(
+              text: value,
+              style: TextStyle(
+                  fontSize: 17, fontWeight: FontWeight.w700, color: p.text)),
+          TextSpan(text: ' $label'),
+        ]),
+        style: TextStyle(
+            fontSize: 15,
+            color: p.muted,
+            fontFeatures: const [FontFeature.tabularFigures()]));
+
+    return Material(
+      color: p.surface.withValues(alpha: .97),
+      elevation: p.isDark ? 0 : 6,
+      shadowColor: Colors.black26,
+      borderRadius: BorderRadius.circular(28),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          if (here) ...[
+            MediaQuery.withNoTextScaling(
+              child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.baseline,
+                  textBaseline: TextBaseline.alphabetic,
+                  children: [
+                    Semantics(
+                      label: '$speed kilometres per hour',
+                      excludeSemantics: true,
+                      child: TweenAnimationBuilder<double>(
+                        tween: Tween(end: speed.toDouble()),
+                        duration: const Duration(milliseconds: 600),
+                        curve: Curves.easeOut,
+                        builder: (_, v, __) => Text('${v.round()}',
+                            style: const TextStyle(
+                                fontSize: 80,
+                                height: 1,
+                                letterSpacing: -4.4,
+                                fontWeight: FontWeight.w800,
+                                fontFeatures: [FontFeature.tabularFigures()])),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Text('km/h',
+                        style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                            color: p.muted)),
+                    const Spacer(),
+                    Text(Fmt.km2(gps.distanceM),
+                        style: const TextStyle(
+                            fontSize: 38,
+                            letterSpacing: -1.6,
+                            fontWeight: FontWeight.w700,
+                            fontFeatures: [FontFeature.tabularFigures()])),
+                    const SizedBox(width: 5),
+                    Text('km',
+                        style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                            color: p.muted)),
+                  ]),
+            ),
+            const SizedBox(height: 6),
+            Row(children: [
+              Expanded(
+                  child: pair(Fmt.duration(gps.elapsedSec),
+                      stopped ? 'since the start' : 'riding')),
+              if (cost != null) pair(Fmt.rsWhole(cost), 'petrol'),
+            ]),
+            const SizedBox(height: 14),
+          ] else
+            Padding(
+              padding: const EdgeInsets.only(bottom: 14),
+              child: Callout(
+                color: p.warning,
+                icon: CupertinoIcons.exclamationmark_triangle_fill,
+                child: const Text(
+                    'A trip is open, but this phone is not recording it. End it to start a new one.',
+                    style: TextStyle(fontSize: 14.5, height: 1.4)),
+              ),
+            ),
+          Row(children: [
+            if (here) ...[
+              Expanded(
+                child: OutlinedButton.icon(
+                  style:
+                      OutlinedButton.styleFrom(minimumSize: const Size(64, 58)),
+                  onPressed: stopped ? gps.resume : gps.pause,
+                  icon: Icon(
+                      stopped
+                          ? CupertinoIcons.play_fill
+                          : CupertinoIcons.pause_fill,
+                      size: 19),
+                  label: Text(stopped ? l.resume : l.pauseRide),
+                ),
+              ),
+              const SizedBox(width: 10),
+            ],
+            Expanded(
+              child: FilledButton.icon(
+                style: FilledButton.styleFrom(
+                    backgroundColor: BikeColors.danger,
+                    minimumSize: const Size(64, 58)),
+                onPressed: () => actions.endTrip(context),
+                icon: const Icon(CupertinoIcons.stop_fill, size: 19),
+                label: const Text('End trip'),
+              ),
+            ),
+          ]),
+        ]),
+      ),
+    );
+  }
+}

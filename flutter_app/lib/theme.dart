@@ -4,12 +4,12 @@ import 'package:flutter/material.dart';
 /// Instrument-cluster palette. Surfaces and text switch with brightness through
 /// [BikePalette]; accents here stay readable on both.
 class BikeColors {
-  static const lightBg = Color(0xFFF4F5F7);
+  static const lightBg = Color(0xFFE9ECEF);
   static const lightSurface = Color(0xFFFFFFFF);
   static const lightText = Color(0xFF111315);
-  static const lightMuted = Color(0xFF5F636B);
+  static const lightMuted = Color(0xFF565C65);
 
-  static const darkBg = Color(0xFF0B0C0E);
+  static const darkBg = Color(0xFF07090B);
   static const darkSurface = Color(0xFF17191C);
   static const darkText = Color(0xFFFFFFFF);
   static const darkMuted = Color(0xFF9A9DA5);
@@ -45,12 +45,15 @@ class BikePalette {
   Color get bg => isDark ? BikeColors.darkBg : BikeColors.lightBg;
   Color get surface =>
       isDark ? BikeColors.darkSurface : BikeColors.lightSurface;
+
+  /// Panels lying on a photo or a map.
+  Color get glass => surface.withValues(alpha: isDark ? .9 : .93);
   Color get text => isDark ? BikeColors.darkText : BikeColors.lightText;
   Color get muted => isDark ? BikeColors.darkMuted : BikeColors.lightMuted;
   Color get separator =>
       isDark ? const Color(0xFF26282C) : const Color(0xFFDFE1E5);
-  Color get fill => isDark ? const Color(0xFF1F2125) : const Color(0xFFE7E9ED);
-  Color get track => isDark ? const Color(0xFF1D1F23) : const Color(0xFFDDE0E5);
+  Color get fill => isDark ? const Color(0xFF22262B) : const Color(0xFFDFE3E7);
+  Color get track => isDark ? const Color(0xFF2A2F36) : const Color(0xFFD5D9DE);
   Color get accent =>
       isDark ? const Color(0xFFFF6A33) : const Color(0xFFC93C08);
   Color get success => isDark ? const Color(0xFF30D158) : BikeColors.success;
@@ -155,7 +158,7 @@ class BikeTheme {
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: p.fill,
+        fillColor: p.surface,
         labelStyle: TextStyle(fontSize: 14.5, color: p.muted),
         floatingLabelStyle: TextStyle(color: p.muted),
         // An underline shape keeps the floating label inside the field.

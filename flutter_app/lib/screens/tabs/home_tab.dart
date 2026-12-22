@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:geolocator/geolocator.dart';
 import '../../core/calc.dart';
 import '../../l10n/app_localizations.dart';
 import '../../services/gps_tracker.dart';
@@ -8,17 +10,20 @@ import '../../state/account.dart';
 import '../../state/bike_store.dart';
 import '../../theme.dart';
 import '../../utils.dart';
+import '../../widgets/bike_hero.dart';
 import '../../widgets/cockpit.dart';
 import '../../widgets/ios_ui.dart';
-import '../../widgets/live_ride_map.dart';
+import '../../widgets/motion.dart';
+import '../../widgets/ride_map.dart';
 import '../garage_screens.dart';
+import '../garage_sheets.dart';
 import '../modals.dart';
 import '../ride_actions.dart';
+import '../riding_view.dart';
 import '../search_screen.dart';
-import 'trips_tab.dart' show tripTile;
 
-/// The bike's instrument cluster: range while parked, speed while riding.
-class HomeTab extends StatelessWidget {
+/// The bike while parked; the live map while riding.
+class HomeTab extends StatefulWidget {
   final BikeStore store;
   final GpsTracker gps;
   final RideActions actions;
@@ -36,455 +41,564 @@ class HomeTab extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) {
-    return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: context.palette.isDark
-          ? SystemUiOverlayStyle.light
-          : SystemUiOverlayStyle.dark,
-      child: Scaffold(
-        body: ListenableBuilder(
-          listenable: Listenable.merge([store, gps]),
-          builder: (context, _) => CustomScrollView(
-            controller: scroll,
-            physics: const BouncingScrollPhysics(
-                parent: AlwaysScrollableScrollPhysics()),
-            slivers: [
-              SliverToBoxAdapter(
-                  child: SizedBox(height: MediaQuery.paddingOf(context).top)),
-              CupertinoSliverRefreshControl(onRefresh: store.refresh),
-              SliverPadding(
-                padding: EdgeInsets.fromLTRB(
-                    16, 6, 16, MediaQuery.paddingOf(context).bottom + 16),
-                sliver: SliverList.list(
-                    children: [_header(context), ..._body(context)]),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
+  State<HomeTab> createState() => _HomeTabState();
+}
+
+class _HomeTabState extends State<HomeTab> {
+  BikeStore get store => widget.store;
+
+  /// Route of the newest trip, for the map card.
+  String? _routeOf;
+  List<List<GeoPoint>> _route = const [];
+  GeoPoint? _here;
+  bool _soFar = false;
+
+  @override
+  void initState() {
+    super.initState();
+    store.addListener(_loadRoute);
+    _loadRoute();
+    unawaited(_findPhone());
   }
 
-  Widget _header(BuildContext context) {
-    final p = context.palette;
-    final name = store.bike?['name']?.toString() ?? 'My Bike';
-    return Row(
-      children: [
-        Expanded(
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: Semantics(
-              button: store.bike != null,
-              label: '$name. Switch bike',
-              excludeSemantics: true,
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: store.bike == null
-                    ? null
-                    : () => pushPage(
-                        context, 'Vehicles', VehiclesScreen(store: store)),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 10),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Flexible(
-                        child: Text(name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                                fontSize: 21,
-                                letterSpacing: -0.6,
-                                fontWeight: FontWeight.w700)),
-                      ),
-                      const SizedBox(width: 6),
-                      Icon(CupertinoIcons.chevron_down,
-                          size: 15, color: p.muted),
-                    ],
+  @override
+  void dispose() {
+    store.removeListener(_loadRoute);
+    super.dispose();
+  }
+
+  Map<String, dynamic>? get _lastTrip {
+    for (final g in store.history) {
+      for (final i in ((g as Map)['items'] as List?) ?? const []) {
+        if ((i as Map)['kind'] == 'ride' && i['status'] != 'open') {
+          return Map<String, dynamic>.from(i);
+        }
+      }
+    }
+    return null;
+  }
+
+  void _loadRoute() {
+    final id = _lastTrip?['id']?.toString();
+    if (id == null || id == _routeOf) return;
+    _routeOf = id;
+    unawaited(() async {
+      final r = await store.api.get('/api/rides/$id', cacheKey: 'ride_$id');
+      final line = '${(r.data['ride'] as Map?)?['track_polyline'] ?? ''}';
+      if (!mounted || _routeOf != id) return;
+      setState(() => _route = [
+            for (final s in line.split(' '))
+              if (s.isNotEmpty) BikeCalc.decodePolyline(s)
+          ]);
+    }());
+  }
+
+  /// Only when location is already allowed; Home itself never asks.
+  Future<void> _findPhone() async {
+    try {
+      final ok = await Geolocator.checkPermission();
+      if (ok != LocationPermission.whileInUse &&
+          ok != LocationPermission.always) {
+        return;
+      }
+      final at = await Geolocator.getLastKnownPosition();
+      if (at != null && mounted) {
+        setState(() => _here = (lat: at.latitude, lng: at.longitude));
+      }
+    } catch (_) {}
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: Listenable.merge([store, widget.gps]),
+        builder: (context, _) {
+          final riding = store.dash != null &&
+              store.bike != null &&
+              widget.actions.rideInProgress;
+          return AnnotatedRegion<SystemUiOverlayStyle>(
+            value: context.palette.isDark || store.bike?['photo_key'] != null
+                ? SystemUiOverlayStyle.light
+                : SystemUiOverlayStyle.dark,
+            child: Scaffold(
+              body: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 520),
+                switchInCurve: Curves.easeOutCubic,
+                transitionBuilder: (child, t) => FadeTransition(
+                    opacity: t,
+                    child: ScaleTransition(
+                        scale: Tween(begin: 1.06, end: 1.0).animate(t),
+                        child: child)),
+                child: riding
+                    ? RidingView(
+                        key: const ValueKey('riding'),
+                        store: store,
+                        gps: widget.gps,
+                        actions: widget.actions)
+                    : _page(context),
+              ),
+            ),
+          );
+        },
+      );
+
+  Widget _page(BuildContext context) => CustomScrollView(
+        key: const ValueKey('parked'),
+        controller: widget.scroll,
+        physics: const BouncingScrollPhysics(
+            parent: AlwaysScrollableScrollPhysics()),
+        slivers: [
+          CupertinoSliverRefreshControl(onRefresh: store.refresh),
+          SliverPadding(
+            padding: EdgeInsets.only(
+                bottom: MediaQuery.paddingOf(context).bottom + 8),
+            sliver: SliverList.list(children: _body(context)),
+          ),
+        ],
+      );
+
+  Widget _header(BuildContext context) => Builder(builder: (context) {
+        final p = context.palette;
+        final name = store.bike?['name']?.toString() ?? 'My Bike';
+        return SizedBox(
+          height: 56,
+          child: Row(children: [
+            Expanded(
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Semantics(
+                  button: store.bike != null,
+                  label: '$name. Switch bike',
+                  excludeSemantics: true,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: store.bike == null
+                        ? null
+                        : () => pushPage(
+                            context, 'Vehicles', VehiclesScreen(store: store)),
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(4, 10, 0, 10),
+                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                        Flexible(
+                          child: Text(name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                  fontSize: 23,
+                                  letterSpacing: -0.7,
+                                  fontWeight: FontWeight.w700,
+                                  color: p.text)),
+                        ),
+                        const SizedBox(width: 5),
+                        Icon(CupertinoIcons.chevron_down,
+                            size: 16, color: p.text),
+                      ]),
+                    ),
                   ),
                 ),
               ),
             ),
-          ),
-        ),
-        _LiveStatus(store: store),
-        IconButton(
-          tooltip: 'Search',
-          onPressed: () => openSearch(context,
-              store: store, actions: actions, account: account, goTo: goTo),
-          icon: Icon(CupertinoIcons.search, color: p.text, size: 23),
-        ),
-        IconButton(
-          tooltip: 'Alerts',
-          onPressed: () =>
-              pushPage(context, 'Alerts', AlertsScreen(store: store)),
-          icon: Badge(
-            isLabelVisible: store.alerts.isNotEmpty,
-            backgroundColor: BikeColors.reserve,
-            textColor: Colors.white,
-            label: Text('${store.alerts.length}'),
-            child: Icon(CupertinoIcons.bell, color: p.text, size: 24),
-          ),
-        ),
-      ],
-    );
-  }
+            _LiveStatus(store: store),
+            const SizedBox(width: 4),
+            _round(
+                context,
+                CupertinoIcons.search,
+                'Search',
+                () => openSearch(context,
+                    store: store,
+                    actions: widget.actions,
+                    account: widget.account,
+                    goTo: widget.goTo)),
+            const SizedBox(width: 8),
+            Badge(
+              isLabelVisible: store.alerts.isNotEmpty,
+              backgroundColor: BikeColors.danger,
+              textColor: Colors.white,
+              offset: const Offset(-1, 0),
+              label: Text('${store.alerts.length}'),
+              child: _round(
+                  context,
+                  CupertinoIcons.bell,
+                  'Alerts',
+                  () =>
+                      pushPage(context, 'Alerts', AlertsScreen(store: store))),
+            ),
+          ]),
+        );
+      });
+
+  Widget _round(
+          BuildContext context, IconData icon, String label, VoidCallback go) =>
+      Material(
+        color: context.palette.glass,
+        shape: const CircleBorder(),
+        clipBehavior: Clip.antiAlias,
+        child: IconButton(
+            tooltip: label,
+            constraints: const BoxConstraints.tightFor(width: 44, height: 44),
+            onPressed: go,
+            icon: Icon(icon, size: 21, color: context.palette.text)),
+      );
 
   List<Widget> _body(BuildContext context) {
     final l = AppLocalizations.of(context);
+    Widget inset(List<Widget> children) => Padding(
+          padding:
+              EdgeInsets.fromLTRB(12, MediaQuery.paddingOf(context).top, 12, 0),
+          child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [_header(context), ...children]),
+        );
     if (store.dash == null) {
-      return store.hasFailed(DataSection.home)
-          ? [
-              const EmptyState(
-                icon: CupertinoIcons.wifi_slash,
-                title: 'Cannot load your bike',
-                message: 'Check the internet connection and try again.',
-              ),
-              FilledButton(onPressed: store.refresh, child: Text(l.retry)),
-            ]
-          : const [LoadingBlock()];
-    }
-    if (store.bike == null) {
       return [
-        const SizedBox(height: 16),
-        CockpitGauge(
-          value: null,
-          labels: const ['E', '¼', '½', '¾', 'F'],
-          semanticLabel: 'No bike yet',
-          child: Icon(Icons.two_wheeler_rounded,
-              size: 120, color: context.palette.muted),
+        inset(store.hasFailed(DataSection.home)
+            ? [
+                const EmptyState(
+                  icon: CupertinoIcons.wifi_slash,
+                  title: 'Cannot load your bike',
+                  message: 'Check the internet connection and try again.',
+                ),
+                FilledButton(onPressed: store.refresh, child: Text(l.retry)),
+              ]
+            : const [LoadingBlock()])
+      ];
+    }
+    final bike = store.bike;
+    final dash = store.dash!;
+    if (bike == null) {
+      return [
+        BikeHero(
+          api: store.api,
+          header: _header(context),
+          todayM: 0,
+          action: FilledButton(
+            onPressed: () =>
+                openBikeSheet(context, store.api, onSaved: store.refresh),
+            child: Text(l.addBikeBtn),
+          ),
         ),
-        EmptyState(
-            icon: CupertinoIcons.add_circled,
-            title: l.addBikeTitle,
-            message: l.addBikeSub),
-        FilledButton(
-          onPressed: () =>
-              openBikeSheet(context, store.api, onSaved: store.refresh),
-          child: Text(l.addBikeBtn),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+          child: Panel(
+              child: Text(l.addBikeSub,
+                  style: TextStyle(
+                      fontSize: 16,
+                      height: 1.4,
+                      color: context.palette.muted))),
         ),
       ];
     }
-    return actions.rideInProgress ? _riding(context, l) : _parked(context, l);
-  }
-
-  Widget _dial(BuildContext context, String value, String unit, String note) {
-    final p = context.palette;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(value,
-            textScaler: TextScaler.noScaling,
-            style: TextStyle(
-                fontSize: 80,
-                height: 1.05,
-                letterSpacing: -4,
-                fontWeight: FontWeight.w700,
-                color: p.text,
-                fontFeatures: const [FontFeature.tabularFigures()])),
-        Text(unit,
-            textScaler: TextScaler.noScaling,
-            style: TextStyle(fontSize: 16, color: p.muted)),
-        const SizedBox(height: 6),
-        Text(note,
-            textScaler: TextScaler.noScaling,
-            style:
-                TextStyle(fontSize: 14, color: p.text.withValues(alpha: .75))),
-      ],
-    );
-  }
-
-  // ---------- Parked ----------
-  List<Widget> _parked(BuildContext context, AppLocalizations l) {
-    final p = context.palette;
-    final bike = store.bike!;
-    final dash = store.dash!;
     final fa = store.fuelAnalytics;
-    final meterOff = bike['distance_mode'] == 'gps_only' ||
-        bike['meter_working'] == 0 ||
-        store.latestOdoM == null;
-    final odo = store.currentOdoM;
-    final range = store.rangeKm;
     final pct = (fa['estimated_fuel_percent'] as num?)?.toDouble();
-    final due = store.bikeAlerts.firstOrNull as Map?;
-
+    final cards = [
+      _map(context),
+      _next(context, l),
+      _money(context),
+    ];
     return [
+      BikeHero(
+        api: store.api,
+        photoKey: bike['photo_key']?.toString(),
+        rangeKm: store.rangeKm,
+        fuelMl: fa['estimated_fuel_ml'] as num?,
+        fuelFraction: pct == null ? null : pct / 100,
+        odoM: store.currentOdoM,
+        todayM: dash['today_completed_m'] as num?,
+        header: _header(context),
+        onTapBike: () => openBikeSheet(context, store.api,
+            existing: bike, onSaved: store.refresh),
+        action: SlideAction(
+            label: 'Slide to start trip',
+            onDone: () => widget.actions.startTrip(context)),
+      ),
       const SizedBox(height: 10),
-      CockpitGauge(
-        value: pct == null ? null : pct / 100,
-        labels: const ['E', '¼', '½', '¾', 'F'],
-        reserve: 0.12,
-        semanticLabel: range == null
-            ? 'Fuel range not known yet'
-            : 'About ${range.round()} kilometres of petrol left',
-        child: range != null
-            ? _dial(context, '${range.round()}', 'km left in the tank',
-                '${Fmt.litresShort(fa['estimated_fuel_ml'] as num?)} L at ${store.mileageKmpl!.toStringAsFixed(1)} km/L')
-            : _dial(context, Fmt.km(dash['today_completed_m'] as num?),
-                'km today', ''),
-      ),
-      if (odo != null) ...[
-        const SizedBox(height: 4),
-        Center(child: OdometerDrums(meters: odo)),
-        if (meterOff)
-          Padding(
-            padding: const EdgeInsets.only(top: 6),
-            child: Text('GPS odometer',
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 13, color: p.muted)),
-          ),
-      ],
-      const SizedBox(height: 28),
-      SlideAction(
-          label: 'Slide to start trip',
-          onDone: () => actions.startTrip(context)),
-      const SizedBox(height: 28),
-      FigureRow([
-        (
-          value: '${Fmt.km(dash['today_completed_m'] as num?)} km',
-          label: 'Today',
-          color: null
-        ),
-        (
-          value: Fmt.rsWhole(dash['today_income_paise'] as num?),
-          label: 'Income today',
-          color: p.money(dash['today_income_paise'] as num?)
-        ),
-        (
-          value: Fmt.rsWhole(dash['today_est_fuel_paise'] as num?),
-          label: 'Petrol used',
-          color: null
-        ),
-      ]),
-      const SizedBox(height: 32),
-      _today(context),
-      Section(
-        header: l.comingUp,
-        children: [
-          if (due == null)
-            RowTile(
-              icon: CupertinoIcons.checkmark_alt,
-              title: l.allCaughtUp,
-              subtitle: 'No service or document is due',
-            )
-          else
-            for (final a in store.bikeAlerts.take(3))
-              alertTile(context, store, a as Map),
-        ],
-      ),
-      _soFar(context),
+      for (final (i, c) in cards.indexed)
+        Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Reveal(index: i + 3, child: c)),
     ];
   }
 
-  Widget _today(BuildContext context) {
-    final trips = store.todaysTrips;
-    return Section(
-      header: 'Today\'s trips',
-      headerAction: TextButton(
-          style: TextButton.styleFrom(
-              minimumSize: const Size(44, 32), padding: EdgeInsets.zero),
-          onPressed: () => goTo(1),
-          child: const Text('All trips')),
-      children: trips.isEmpty
-          ? const [
-              RowTile(
-                  title: 'No trips yet today',
-                  subtitle: 'Each trip appears here when you end it.')
-            ]
-          : [for (final r in trips) tripTile(context, store, r)],
+  // ---------- Map ----------
+  Widget _map(BuildContext context) {
+    final p = context.palette;
+    final today = store.todaysTrips;
+    final last = _lastTrip;
+    final m = store.dash!['today_completed_m'] as num?;
+    final n = today.length;
+    final to = last == null ? null : '${last['end_place'] ?? ''}'.trim();
+    final info = Row(children: [
+      Expanded(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          CountText('${Fmt.km(m ?? 0)} km today',
+              style: const TextStyle(
+                  fontSize: 18,
+                  letterSpacing: -.4,
+                  fontWeight: FontWeight.w700)),
+          const SizedBox(height: 2),
+          Text(
+              [
+                if (n > 0) '$n ${n == 1 ? 'trip' : 'trips'}',
+                if (last == null)
+                  'Your first trip will show here'
+                else if (to!.isNotEmpty)
+                  'last one to $to'
+                else
+                  'last one ${Fmt.dayTitle(last['business_date']?.toString()).toLowerCase()}',
+              ].join(', ').replaceFirstMapped(
+                  RegExp('^[a-z]'), (x) => x[0]!.toUpperCase()),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 13.5, color: p.muted)),
+        ]),
+      ),
+      const SizedBox(width: 10),
+      Container(
+        width: 42,
+        height: 42,
+        decoration: BoxDecoration(color: p.text, shape: BoxShape.circle),
+        child: Icon(CupertinoIcons.chevron_forward, size: 18, color: p.bg),
+      ),
+    ]);
+    final shown = _route.any((s) => s.length > 1);
+    void open() => shown && last != null && n > 0
+        ? widget.actions.openTrip(context, last)
+        : widget.goTo(1);
+    if (!shown && _here == null) {
+      return Pressable(onTap: open, child: Panel(child: info));
+    }
+    return Pressable(
+      onTap: open,
+      child: Panel(
+        padding: EdgeInsets.zero,
+        child: SizedBox(
+          height: 286,
+          child: Stack(fit: StackFit.expand, children: [
+            RideMap(
+                segments: shown ? _route : const [],
+                here: shown ? null : _here,
+                still: true,
+                padding: const EdgeInsets.only(bottom: 80)),
+            const Positioned(left: 12, top: 12, child: MapLookPicker()),
+            Positioned(
+              left: 10,
+              right: 10,
+              bottom: 10,
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(14, 9, 9, 9),
+                decoration: BoxDecoration(
+                    color: p.glass, borderRadius: BorderRadius.circular(18)),
+                child: info,
+              ),
+            ),
+          ]),
+        ),
+      ),
     );
   }
 
-  /// Everything the bike has cost and earned since it was added.
-  Widget _soFar(BuildContext context) {
+  // ---------- Next for the bike ----------
+  Widget _next(BuildContext context, AppLocalizations l) {
     final p = context.palette;
-    final t = store.lifetime;
-    if (t.isEmpty) return const SizedBox.shrink();
-    num n(String k) => (t[k] as num?) ?? 0;
-    final balance = n('balance_paise');
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      HeroFigure(
-          label: 'Spent on this bike so far',
-          value: Fmt.rsWhole(n('spent_paise')),
-          note: t['since'] == null
-              ? 'Nothing recorded yet'
-              : 'Since ${Fmt.date('${t['since']}')}, over ${Fmt.km(n('distance_m'))} km'),
-      const SizedBox(height: 14),
-      if (n('spent_paise') > 0) ...[
-        SplitBar([
-          (n('fuel_paise'), p.text),
-          (n('maint_paise'), BikeColors.primary),
-          (n('other_paise'), p.muted),
-        ]),
-        const SizedBox(height: 14),
-      ],
-      Section(children: [
-        RowTile(
-            title: 'Petrol',
-            subtitle: '${Fmt.litres(n('fuel_ml'))} L',
-            value: Fmt.rs(n('fuel_paise')),
-            onTap: () => goTo(2)),
-        RowTile(
-            title: 'Maintenance',
-            value: Fmt.rs(n('maint_paise')),
-            onTap: () => goTo(2)),
-        if (n('other_paise') > 0)
-          RowTile(
-              title: 'Other',
-              subtitle: 'Parking, toll, documents and more',
-              value: Fmt.rs(n('other_paise')),
-              onTap: () => goTo(2)),
-        RowTile(
-            title: 'Income',
-            value: Fmt.rs(n('income_paise')),
-            onTap: () => goTo(2)),
-        RowTile(
-            title: balance >= 0
-                ? 'Earned more than spent'
-                : 'Spent more than earned',
-            trailing: Text(Fmt.rs(balance.abs()),
-                style: TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w700,
-                    color: p.money(balance)))),
-      ]),
+    final due = store.bikeAlerts.cast<Map>();
+    final title = Padding(
+      padding: const EdgeInsets.fromLTRB(4, 4, 4, 8),
+      child: Semantics(
+        header: true,
+        child: const Text('Next for your bike',
+            style: TextStyle(
+                fontSize: 18.5,
+                letterSpacing: -.5,
+                fontWeight: FontWeight.w700)),
+      ),
+    );
+    if (due.isEmpty) {
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        title,
+        Panel(
+          child: Row(children: [
+            _tile(CupertinoIcons.checkmark_alt, p.success),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(l.allCaughtUp,
+                        style: const TextStyle(
+                            fontSize: 16.5, fontWeight: FontWeight.w600)),
+                    Text('No service or document is due',
+                        style: TextStyle(fontSize: 14, color: p.muted)),
+                  ]),
+            ),
+          ]),
+        ),
+      ]);
+    }
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      title,
+      LayoutBuilder(builder: (context, box) {
+        final width = due.length == 1 ? box.maxWidth : 222.0;
+        return SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          clipBehavior: Clip.none,
+          child: IntrinsicHeight(
+            child:
+                Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              for (final (i, a) in due.indexed)
+                Padding(
+                  padding: EdgeInsets.only(left: i == 0 ? 0 : 10),
+                  child: SizedBox(width: width, child: _dueCard(context, a)),
+                ),
+            ]),
+          ),
+        );
+      }),
     ]);
   }
 
-  // ---------- Riding ----------
-  List<Widget> _riding(BuildContext context, AppLocalizations l) {
-    final p = context.palette;
-    final paused = gps.state == RideTrackState.paused;
-    final interrupted = gps.state == RideTrackState.interrupted;
-    final here = actions.recordingHere;
-    final stopped = paused || interrupted;
-    final poly = store.openRide?['planned_polyline']?.toString() ?? '';
-    final speed = stopped ? 0 : ((gps.lastSpeedMps ?? 0) * 3.6).round();
-    final (gpsLabel, gpsColor) = switch (gps.gpsQuality) {
-      'good' => (l.gpsGood, p.success),
-      'denied' => (l.gpsDenied, p.danger),
-      'acquiring' => (l.gpsAcquiring, p.muted),
-      'approximate' => ('Not precise', p.warning),
-      _ => (l.gpsWeak, p.warning),
-    };
+  Widget _tile(IconData icon, Color color) => Container(
+        width: 44,
+        height: 44,
+        decoration: BoxDecoration(
+            color: color, borderRadius: BorderRadius.circular(14)),
+        child: Icon(icon, size: 22, color: Colors.white),
+      );
 
-    return [
-      const SizedBox(height: 10),
-      if (here) ...[
-        CockpitGauge(
-          value: (speed / 120).clamp(0, 1).toDouble(),
-          labels: const ['0', '30', '60', '90', '120'],
-          semanticLabel: stopped ? 'Trip paused' : '$speed kilometres per hour',
-          child: _dial(
-              context,
-              '$speed',
-              'km/h',
-              interrupted
-                  ? 'Interrupted'
-                  : paused
-                      ? 'Paused'
-                      : 'Tracking'),
-        ),
-        const SizedBox(height: 4),
-        Center(child: OdometerDrums(meters: gps.distanceM, minDigits: 3)),
-        const SizedBox(height: 28),
-      ],
-      if (interrupted || !here) ...[
-        Callout(
-          color: p.warning,
-          icon: CupertinoIcons.exclamationmark_triangle_fill,
-          child: Text(
-            interrupted
-                ? '${l.rideInterrupted}. ${Fmt.km2(gps.distanceM)} km is saved on this phone.'
-                : 'A trip is open, but this phone is not recording it. End it to start a new one.',
-            style: const TextStyle(fontSize: 14.5, height: 1.4),
-          ),
-        ),
-        const SizedBox(height: 18),
-      ],
-      Row(children: [
-        if (here) ...[
-          Expanded(
-            child: OutlinedButton.icon(
-              style: OutlinedButton.styleFrom(minimumSize: const Size(64, 64)),
-              onPressed: stopped ? gps.resume : gps.pause,
-              icon: Icon(
-                  stopped
-                      ? CupertinoIcons.play_fill
-                      : CupertinoIcons.pause_fill,
-                  size: 19),
-              label: Text(stopped ? l.resume : l.pauseRide),
-            ),
-          ),
+  Widget _dueCard(BuildContext context, Map a) {
+    final p = context.palette;
+    final doc = a['kind'] == 'document';
+    final late = a['severity'] == 'error';
+    final color = late
+        ? BikeColors.danger
+        : doc
+            ? const Color(0xFF2F6F8F)
+            : const Color(0xFFE04710);
+    final life = (a['life'] as num?)?.toDouble();
+    return Panel(
+      padding: const EdgeInsets.all(14),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          _tile(doc ? CupertinoIcons.doc_fill : CupertinoIcons.wrench_fill,
+              color),
           const SizedBox(width: 12),
-        ],
-        Expanded(
-          child: FilledButton.icon(
-            style: FilledButton.styleFrom(
-                backgroundColor: BikeColors.danger,
-                minimumSize: const Size(64, 64)),
-            onPressed: () => actions.endTrip(context),
-            icon: const Icon(CupertinoIcons.stop_fill, size: 19),
-            label: const Text('End trip'),
-          ),
-        ),
-      ]),
-      const SizedBox(height: 28),
-      if (here) ...[
-        FigureRow([
-          (
-            value: Fmt.duration(gps.elapsedSec),
-            label: l.elapsedTime,
-            color: null
-          ),
-          (
-            value: Fmt.duration(gps.movingSec),
-            label: l.movingTime,
-            color: null
-          ),
-          (
-            value: gpsLabel,
-            label:
-                gps.gapCount > 0 ? '${l.gpsGaps}: ${gps.gapCount}' : 'Signal',
-            color: gpsColor
+          Expanded(
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('${a['title']}'.replaceFirst(RegExp(r' \([A-Z_]+\)$'), ''),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                      fontSize: 16,
+                      letterSpacing: -.3,
+                      fontWeight: FontWeight.w700)),
+              const SizedBox(height: 1),
+              Text('${a['subtitle']}'.split(' · ').first,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: late ? FontWeight.w600 : null,
+                      color: late ? p.danger : p.muted)),
+            ]),
           ),
         ]),
-        const SizedBox(height: 24),
-        LiveRideMapCard(
-          recordedSegments: gps.segments,
-          plannedPath: poly.isEmpty ? const [] : BikeCalc.decodePolyline(poly),
-          currentLat: gps.lastLat,
-          currentLng: gps.lastLng,
-          height: 320,
-        ),
-        const SizedBox(height: 32),
-      ],
-      Section(
-        header: 'Add to this trip',
-        children: [
-          RowTile(
-              icon: CupertinoIcons.location_solid,
-              title: l.addStop,
-              chevron: true,
-              onTap: () => actions.addStop(context)),
-          RowTile(
-              icon: CupertinoIcons.briefcase_fill,
-              title: l.addJob,
-              chevron: true,
-              onTap: () => actions.addJob(context)),
-          RowTile(
-              icon: Icons.local_gas_station_rounded,
-              title: l.addFuel,
-              chevron: true,
-              onTap: () => actions.addFuel(context)),
-          RowTile(
-              icon: CupertinoIcons.doc_text_fill,
-              title: 'Add expense',
-              chevron: true,
-              onTap: () => actions.addExpense(context)),
+        const SizedBox(height: 14),
+        if (life != null) ...[
+          GrowBar(
+              fraction: (1 - life).clamp(0.04, 1.0),
+              height: 7,
+              color: color,
+              track: p.track),
+          const SizedBox(height: 12),
         ],
-      ),
+        const Spacer(),
+        OutlinedButton(
+          style: OutlinedButton.styleFrom(minimumSize: const Size(64, 44)),
+          onPressed: () => doc
+              ? openDocumentSheet(context, store)
+              : completeService(
+                  context, store, '${a['ref_id']}', '${a['title']}'),
+          child: Text(doc ? 'Add new one' : 'Mark as done'),
+        ),
+      ]),
+    );
+  }
+
+  // ---------- Money ----------
+  Widget _money(BuildContext context) {
+    final p = context.palette;
+    final month = (store.dash!['month_summary'] as Map?) ?? const {};
+    final all = store.lifetime;
+    final d = _soFar ? all : month;
+    num n(String k) => (d[k] as num?) ?? 0;
+    final rows = [
+      ('Earned', n('income_paise'), p.success),
+      ('Petrol', n('fuel_paise'), BikeColors.primary),
+      ('Service', n('maint_paise'), const Color(0xFF2F8FB3)),
+      if (n('other_paise') > 0) ('Other', n('other_paise'), BikeColors.gray),
     ];
+    final most = rows.map((r) => r.$2).fold<num>(1, (a, b) => a > b ? a : b);
+    final spent = n('fuel_paise') + n('maint_paise') + n('other_paise');
+    final now = Fmt.monthTitle(Fmt.thisMonth()).split(' ').first;
+    return Panel(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        AppSegmented<bool>(
+          options: {false: now, true: 'Since the start'},
+          value: _soFar,
+          onChanged: (v) => setState(() => _soFar = v),
+        ),
+        const SizedBox(height: 14),
+        Pressable(
+          onTap: () => widget.goTo(2),
+          child: Column(children: [
+            Row(children: [
+              Expanded(
+                child: Text('Spent',
+                    style: TextStyle(fontSize: 16, color: p.muted)),
+              ),
+              CountText(Fmt.rsWhole(spent),
+                  key: ValueKey(_soFar),
+                  style: const TextStyle(
+                      fontSize: 28,
+                      letterSpacing: -1.1,
+                      fontWeight: FontWeight.w700)),
+            ]),
+            const SizedBox(height: 6),
+            for (final (name, paise, color) in rows)
+              Padding(
+                padding: const EdgeInsets.only(top: 9),
+                child: Row(children: [
+                  SizedBox(
+                      width: 66,
+                      child: Text(name,
+                          style: TextStyle(fontSize: 15, color: p.muted))),
+                  Expanded(
+                    child: GrowBar(
+                        fraction: paise / most,
+                        height: 20,
+                        radius: 7,
+                        color: color),
+                  ),
+                  SizedBox(
+                    width: 92,
+                    child: Text(Fmt.rsWhole(paise),
+                        textAlign: TextAlign.end,
+                        style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                            fontFeatures: [FontFeature.tabularFigures()])),
+                  ),
+                ]),
+              ),
+          ]),
+        ),
+        if (_soFar && all['since'] != null) ...[
+          const SizedBox(height: 12),
+          Text(
+              'Since ${Fmt.date('${all['since']}')}, over ${Fmt.km(all['distance_m'] as num?)} km',
+              style: TextStyle(fontSize: 13.5, color: p.muted)),
+        ],
+      ]),
+    );
   }
 }
 
@@ -527,7 +641,8 @@ class _LiveStatus extends StatelessWidget {
               behavior: HitTestBehavior.opaque,
               onTap: () => showSnack(context, detail),
               child: Padding(
-                padding: const EdgeInsets.all(10),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
                 child: Row(children: [
                   Container(
                       width: 8,

@@ -658,6 +658,12 @@ function evaluateServiceStatus(svc, currentOdoM, today) {
   return { status, days_left: daysLeft, km_left: kmLeft, label };
 }
 
+/** Smallest share (0 to 1) of its period that something has left, or null when no period is known. */
+function shareLeft(pairs) {
+  const known = pairs.filter(([left, every]) => left != null && every > 0).map(([left, every]) => Math.min(1, Math.max(0, left / every)));
+  return known.length ? Math.min(...known) : null;
+}
+
 async function buildAlerts(env, filterBikeId = null) {
   const today = todayIst();
   const bikesRes = await env.DB.prepare(
@@ -710,6 +716,7 @@ async function buildAlerts(env, filterBikeId = null) {
           section: "documents",
           ref_id: d.id,
           days_left: ev.days_left,
+          life: shareLeft([[ev.days_left, d.issue_date && d.expiry_date ? (Date.parse(d.expiry_date) - Date.parse(d.issue_date)) / 864e5 : null]]),
         });
       }
     }
@@ -734,6 +741,7 @@ async function buildAlerts(env, filterBikeId = null) {
           ref_id: s.id,
           days_left: ev.days_left,
           km_left: ev.km_left,
+          life: shareLeft([[ev.days_left, s.interval_days], [ev.km_left, s.interval_km]]),
         });
       }
     }

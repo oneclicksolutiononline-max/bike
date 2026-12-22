@@ -2,7 +2,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../api_client.dart';
-import '../services/code_catcher.dart';
+import '../services/google_auth.dart';
 import '../theme.dart';
 import '../widgets/ios_ui.dart';
 import 'modals.dart' show showBikeSheet;
@@ -68,16 +68,32 @@ class _ApiIntegrationsScreenState extends State<ApiIntegrationsScreen> {
     await _load();
   }
 
-  /// A code by email confirms every change to a key.
+  /// The same Google account confirms every change to a key.
   Future<String?> _confirm() async {
     if (_token != null && _tokenUntil.isAfter(DateTime.now())) return _token;
-    final t = await showBikeSheet<String>(context, 'Confirm it is you',
-        _CodeSheet(api: widget.api, email: widget.email));
-    if (t != null) {
-      _token = t;
-      _tokenUntil = DateTime.now().add(const Duration(minutes: 4));
+    if (!await confirmDialog(context,
+        title: 'Confirm it is you',
+        message:
+            'Keys can cost money, so choose your Google account once more.',
+        action: 'Continue')) {
+      return null;
     }
-    return t;
+    String? error;
+    try {
+      final id = await googleIdToken();
+      if (id == null) return null;
+      final r = await widget.api
+          .send('POST', '/api/auth/step-up/verify', body: {'id_token': id});
+      if (r.ok) {
+        _tokenUntil = DateTime.now().add(const Duration(minutes: 4));
+        return _token = '${r.data['step_up_token']}';
+      }
+      error = r.isOffline ? 'No internet connection. Try again.' : r.error;
+    } catch (_) {
+      error = 'Google could not confirm it is you. Try again.';
+    }
+    if (mounted) showSnack(context, error, error: true);
+    return null;
   }
 
   Future<void> _edit({required bool google}) async {
@@ -222,7 +238,6 @@ class _ApiIntegrationsScreenState extends State<ApiIntegrationsScreen> {
     ];
     final claude = google ? null : list.firstOrNull;
     return Section(
-      grouped: true,
       header: google ? 'Google' : 'Claude',
       footer: google
           ? 'Only the route planner needs this. Trip tracking and maps work without any key.'
@@ -267,105 +282,3 @@ class _ApiIntegrationsScreenState extends State<ApiIntegrationsScreen> {
 }
 
 /// Sends a code to the account's email and exchanges it for a short permit.
-class _CodeSheet extends StatefulWidget {
-  final BikeApi api;
-  final String email;
-  const _CodeSheet({required this.api, required this.email});
-  @override
-  State<_CodeSheet> createState() => _CodeSheetState();
-}
-
-class _CodeSheetState extends State<_CodeSheet> {
-  final _code = TextEditingController();
-  String? _error;
-  bool _busy = false;
-  bool _sent = false;
-  late final _catcher = CodeCatcher(
-    purpose: 'step_up',
-    wantsCopied: () => mounted && _sent && _code.text.isEmpty,
-    onCode: (code, _) {
-      if (!mounted || _busy) return;
-      _code.text = code;
-      _check();
-    },
-  );
-
-  @override
-  void initState() {
-    super.initState();
-    _catcher.start();
-    _send();
-  }
-
-  @override
-  void dispose() {
-    _catcher.stop();
-    _code.dispose();
-    super.dispose();
-  }
-
-  Future<void> _send() async {
-    setState(() => _error = null);
-    final r = await widget.api.send('POST', '/api/auth/step-up/code', body: {});
-    if (!mounted) return;
-    setState(() {
-      _sent = r.ok;
-      _error = r.ok ? null : r.error;
-    });
-  }
-
-  Future<void> _check() async {
-    if (_busy) return;
-    setState(() => _busy = true);
-    final r = await widget.api.send('POST', '/api/auth/step-up/verify',
-        body: {'code': _code.text.trim()});
-    if (!mounted) return;
-    if (r.ok) {
-      Navigator.pop(context, '${r.data['step_up_token']}');
-      return;
-    }
-    _code.clear();
-    setState(() {
-      _busy = false;
-      _error = r.error;
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-              _sent
-                  ? 'Tap Open My Bike in the email sent to ${widget.email}, or type its 6 digits.'
-                  : 'Sending a code to ${widget.email}.',
-              style: TextStyle(
-                  fontSize: 16, height: 1.4, color: context.palette.muted)),
-          const SizedBox(height: 18),
-          TextField(
-            controller: _code,
-            autofocus: true,
-            keyboardType: TextInputType.number,
-            autofillHints: const [AutofillHints.oneTimeCode],
-            inputFormatters: [
-              FilteringTextInputFormatter.digitsOnly,
-              LengthLimitingTextInputFormatter(6),
-            ],
-            onChanged: (v) {
-              if (v.length == 6) _check();
-            },
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-                fontSize: 32, letterSpacing: 10, fontWeight: FontWeight.w700),
-            decoration: InputDecoration(
-                hintText: '······', errorText: _error, errorMaxLines: 3),
-          ),
-          const SizedBox(height: 20),
-          FilledButton(
-              onPressed: _busy ? null : _check,
-              child: Text(_busy ? 'Checking' : 'Confirm')),
-          const SizedBox(height: 6),
-          TextButton(onPressed: _send, child: const Text('Send a new code')),
-        ],
-      );
-}

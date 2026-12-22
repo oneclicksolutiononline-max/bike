@@ -3,222 +3,9 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../theme.dart';
+import 'motion.dart';
 
 const _tabular = [FontFeature.tabularFigures()];
-
-/// Round instrument with tick marks and a needle. Shows fuel while parked and
-/// speed while riding.
-class CockpitGauge extends StatelessWidget {
-  /// 0 to 1, or null when the reading is not known.
-  final double? value;
-
-  /// Evenly spaced from the start to the end of the scale.
-  final List<String> labels;
-
-  /// Part of the scale, from the start, drawn as reserve.
-  final double reserve;
-  final String semanticLabel;
-  final Widget child;
-
-  const CockpitGauge({
-    super.key,
-    required this.value,
-    required this.labels,
-    this.reserve = 0,
-    required this.semanticLabel,
-    required this.child,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.palette;
-    return Semantics(
-      label: semanticLabel,
-      excludeSemantics: true,
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 344),
-          child: AspectRatio(
-            aspectRatio: 1.2,
-            child: LayoutBuilder(
-              builder: (context, box) => TweenAnimationBuilder<double>(
-                tween: Tween(end: (value ?? 0).clamp(0.0, 1.0)),
-                duration: const Duration(milliseconds: 700),
-                curve: Curves.easeOutCubic,
-                builder: (_, v, child) => CustomPaint(
-                  painter: _GaugePainter(
-                    value: value == null ? null : v,
-                    labels: labels,
-                    reserve: reserve,
-                    p: p,
-                  ),
-                  child: child,
-                ),
-                child: Padding(
-                  padding: EdgeInsets.fromLTRB(
-                      box.maxWidth * 0.25,
-                      box.maxWidth * 0.27,
-                      box.maxWidth * 0.25,
-                      box.maxWidth * 0.07),
-                  child: FittedBox(fit: BoxFit.scaleDown, child: child),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _GaugePainter extends CustomPainter {
-  final double? value;
-  final List<String> labels;
-  final double reserve;
-  final BikePalette p;
-  _GaugePainter(
-      {required this.value,
-      required this.labels,
-      required this.reserve,
-      required this.p});
-
-  static const _start = math.pi * 0.80;
-  static const _sweep = math.pi * 1.40;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final k = size.width / 344;
-    final o = Offset(size.width / 2, size.width / 2);
-    final r = size.width / 2 - 5 * k;
-    Offset at(double t, double radius) {
-      final a = _start + _sweep * t;
-      return o + Offset(math.cos(a), math.sin(a)) * radius;
-    }
-
-    final band = Rect.fromCircle(center: o, radius: r - 8 * k);
-    void arc(double to, Color color) => canvas.drawArc(
-        band,
-        _start,
-        _sweep * to,
-        false,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 16 * k
-          ..color = color);
-
-    arc(1, p.track);
-    final v = value;
-    if (v != null) {
-      arc(v, p.text);
-      if (reserve > 0) arc(math.min(reserve, v), BikeColors.reserve);
-    }
-
-    final step = 10 * (labels.length - 1) ~/ 1;
-    for (int i = 0; i <= step; i++) {
-      final t = i / step;
-      final major = i % 10 == 0;
-      if (step > 40 && i.isOdd) continue;
-      canvas.drawLine(
-          at(t, r - 26 * k),
-          at(t, r - (major ? 42 : 33) * k),
-          Paint()
-            ..strokeWidth = (major ? 3 : 1.5) * k
-            ..color = p.text.withValues(alpha: v != null && t <= v ? .7 : .24));
-    }
-    for (int i = 0; i < labels.length; i++) {
-      final low = i == 0 && reserve > 0;
-      final tp = TextPainter(
-        text: TextSpan(
-            text: labels[i],
-            style: TextStyle(
-                fontFamily: BikeTheme.fontFamily,
-                fontSize: 15 * k,
-                fontWeight: FontWeight.w600,
-                color: low ? p.danger : p.muted)),
-        textDirection: TextDirection.ltr,
-      )..layout();
-      tp.paint(
-          canvas,
-          at(i / (labels.length - 1), r - 58 * k) -
-              Offset(tp.width / 2, tp.height / 2));
-    }
-    if (v != null) {
-      canvas.drawLine(
-          at(v, r - 48 * k),
-          at(v, r + 4 * k),
-          Paint()
-            ..strokeWidth = 5 * k
-            ..strokeCap = StrokeCap.round
-            ..color = BikeColors.primary);
-    }
-  }
-
-  @override
-  bool shouldRepaint(_GaugePainter old) =>
-      old.value != value || old.p.isDark != p.isDark || old.labels != labels;
-}
-
-/// Mechanical odometer. The last drum is tenths of a kilometre.
-class OdometerDrums extends StatelessWidget {
-  final num meters;
-  final int minDigits;
-  const OdometerDrums({super.key, required this.meters, this.minDigits = 5});
-
-  @override
-  Widget build(BuildContext context) {
-    final tenths = (meters / 100).floor();
-    final digits = '$tenths'.padLeft(minDigits + 1, '0').split('');
-    return Semantics(
-      label: '${(tenths / 10).toStringAsFixed(1)} kilometres',
-      excludeSemantics: true,
-      child: FittedBox(
-        fit: BoxFit.scaleDown,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (int i = 0; i < digits.length; i++)
-              _drum(digits[i], last: i == digits.length - 1),
-            const SizedBox(width: 4),
-            Text('km',
-                style: TextStyle(fontSize: 14, color: context.palette.muted)),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _drum(String d, {required bool last}) => Container(
-        width: 27,
-        height: 38,
-        alignment: Alignment.center,
-        margin: EdgeInsets.only(left: last ? 3 : 0, right: 3),
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: last
-                ? const [
-                    Color(0xFFB03A10),
-                    Color(0xFFE34E17),
-                    Color(0xFFB03A10)
-                  ]
-                : const [
-                    Color(0xFF17191C),
-                    Color(0xFF35383E),
-                    Color(0xFF17191C)
-                  ],
-          ),
-          borderRadius: BorderRadius.circular(5),
-        ),
-        child: Text(d,
-            textScaler: TextScaler.noScaling,
-            style: const TextStyle(
-                fontSize: 22,
-                fontWeight: FontWeight.w600,
-                color: Colors.white,
-                fontFeatures: _tabular)),
-      );
-}
 
 /// Drag the knob to the end to act, so a tap in a pocket does nothing.
 /// Screen readers get a normal button.
@@ -232,14 +19,25 @@ class SlideAction extends StatefulWidget {
 }
 
 class _SlideActionState extends State<SlideAction>
-    with SingleTickerProviderStateMixin {
-  static const _height = 70.0;
-  static const _inset = 6.0;
+    with TickerProviderStateMixin {
+  static const _height = 66.0;
+  static const _inset = 5.0;
   late final _c = AnimationController(
       vsync: this, duration: const Duration(milliseconds: 260));
 
+  /// Light that passes over the slider when it appears.
+  late final _shine = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: 1500));
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!stillness(context) && _shine.isDismissed) _shine.forward();
+  }
+
   @override
   void dispose() {
+    _shine.dispose();
     _c.dispose();
     super.dispose();
   }
@@ -265,14 +63,29 @@ class _SlideActionState extends State<SlideAction>
             onHorizontalDragEnd: _end,
             onHorizontalDragCancel: () => _c.animateBack(0),
             child: AnimatedBuilder(
-              animation: _c,
+              animation: Listenable.merge([_c, _shine]),
               builder: (_, __) => Container(
                 height: _height,
+                clipBehavior: Clip.antiAlias,
                 decoration: BoxDecoration(
                     color: BikeColors.primary,
                     borderRadius: BorderRadius.circular(_height / 2)),
                 child: Stack(
                   children: [
+                    if (_shine.isAnimating)
+                      Positioned(
+                        left: -110 + (box.maxWidth + 110) * _shine.value,
+                        top: 0,
+                        bottom: 0,
+                        width: 110,
+                        child: const DecoratedBox(
+                            decoration: BoxDecoration(
+                                gradient: LinearGradient(colors: [
+                          Color(0x00FFFFFF),
+                          Color(0x59FFFFFF),
+                          Color(0x00FFFFFF),
+                        ]))),
+                      ),
                     Positioned.fill(
                       left: _height,
                       right: 24,
@@ -285,7 +98,7 @@ class _SlideActionState extends State<SlideAction>
                                     fontSize: 19,
                                     letterSpacing: -0.4,
                                     fontWeight: FontWeight.w700,
-                                    color: Colors.white)),
+                                    color: Color(0xFF1F0800))),
                           ),
                         ),
                       ),
@@ -334,18 +147,17 @@ class HeroFigure extends StatelessWidget {
         FittedBox(
           fit: BoxFit.scaleDown,
           alignment: Alignment.centerLeft,
-          child: Text.rich(
-            TextSpan(children: [
-              TextSpan(text: value),
-              if (unit.isNotEmpty)
-                TextSpan(
+          child: CountText(
+            value,
+            suffix: unit.isEmpty
+                ? null
+                : TextSpan(
                     text: ' $unit',
                     style: TextStyle(
                         fontSize: 22,
                         letterSpacing: -0.4,
                         fontWeight: FontWeight.w500,
                         color: p.muted)),
-            ]),
             style: const TextStyle(
                 fontSize: 60,
                 height: 1.15,
@@ -379,7 +191,7 @@ class FigureRow extends StatelessWidget {
                   children: [
                     FittedBox(
                       fit: BoxFit.scaleDown,
-                      child: Text(f.value,
+                      child: CountText(f.value,
                           style: TextStyle(
                               fontSize: 22,
                               letterSpacing: -0.7,
@@ -414,8 +226,13 @@ class DayStrip extends StatelessWidget {
             SizedBox(
               height: 72,
               width: double.infinity,
-              child: CustomPaint(
-                  painter: _DayStripPainter(values, context.palette)),
+              child: TweenAnimationBuilder<double>(
+                tween: Tween(begin: stillness(context) ? null : 0, end: 1),
+                duration: const Duration(milliseconds: 900),
+                curve: Curves.easeOutCubic,
+                builder: (context, v, _) => CustomPaint(
+                    painter: _DayStripPainter(values, context.palette, v)),
+              ),
             ),
             const SizedBox(height: 6),
             Row(
@@ -437,7 +254,8 @@ class DayStrip extends StatelessWidget {
 class _DayStripPainter extends CustomPainter {
   final List<double> values;
   final BikePalette p;
-  _DayStripPainter(this.values, this.p);
+  final double grown;
+  _DayStripPainter(this.values, this.p, this.grown);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -446,7 +264,8 @@ class _DayStripPainter extends CustomPainter {
     final slot = size.width / values.length;
     final peak = values.indexOf(top);
     for (int i = 0; i < values.length; i++) {
-      final h = top <= 0 ? 4.0 : math.max(4.0, size.height * values[i] / top);
+      final h =
+          top <= 0 ? 4.0 : math.max(4.0, size.height * values[i] / top * grown);
       canvas.drawRRect(
         RRect.fromRectAndRadius(
             Rect.fromLTWH(i * slot + slot * .2, size.height - h, slot * .6, h),
@@ -463,7 +282,7 @@ class _DayStripPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_DayStripPainter old) =>
-      old.values != values || old.p.isDark != p.isDark;
+      old.values != values || old.grown != grown || old.p.isDark != p.isDark;
 }
 
 /// How much of a due period is left, as a thin scale.
@@ -473,15 +292,11 @@ class LifeBar extends StatelessWidget {
   const LifeBar({super.key, required this.fraction, required this.color});
 
   @override
-  Widget build(BuildContext context) => ClipRRect(
-        borderRadius: BorderRadius.circular(2),
-        child: LinearProgressIndicator(
-          minHeight: 4,
-          value: fraction.clamp(0.02, 1.0),
-          color: color,
-          backgroundColor: context.palette.track,
-        ),
-      );
+  Widget build(BuildContext context) => GrowBar(
+      fraction: fraction.clamp(0.02, 1.0),
+      height: 6,
+      color: color,
+      track: context.palette.track);
 }
 
 /// Parts of a whole, to scale.
@@ -492,8 +307,14 @@ class SplitBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final shown = parts.where((x) => x.$1 > 0).toList();
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(4),
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: stillness(context) ? null : 0, end: 1),
+      duration: const Duration(milliseconds: 900),
+      curve: Curves.easeOutCubic,
+      builder: (_, v, child) => ClipRRect(
+          borderRadius: BorderRadius.circular(4),
+          child: Align(
+              alignment: Alignment.centerLeft, widthFactor: v, child: child)),
       child: Row(children: [
         for (final (i, (n, c)) in shown.indexed) ...[
           if (i > 0) const SizedBox(width: 3),

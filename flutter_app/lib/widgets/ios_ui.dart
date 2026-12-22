@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import '../theme.dart';
+import 'motion.dart';
 
 /// Pushes [page] on the current tab's own stack with the iOS slide and
 /// edge-swipe-back transition. [title] labels the back button of whatever is
@@ -51,7 +52,9 @@ class AppPage extends StatelessWidget {
             CupertinoSliverRefreshControl(onRefresh: onRefresh),
           SliverPadding(
             padding: EdgeInsets.fromLTRB(16, 8, 16, bottom + 24),
-            sliver: SliverList.list(children: children),
+            sliver: SliverList.list(children: [
+              for (final (i, c) in children.indexed) Reveal(index: i, child: c)
+            ]),
           ),
         ],
       ),
@@ -59,23 +62,43 @@ class AppPage extends StatelessWidget {
   }
 }
 
-/// A titled list. Rows are separated by hairlines on the page itself, so the
-/// data carries the page instead of boxes.
+/// A raised card.
+class Panel extends StatelessWidget {
+  final Widget child;
+  final EdgeInsets padding;
+  final EdgeInsets margin;
+  final Color? color;
+  const Panel(
+      {super.key,
+      required this.child,
+      this.padding = const EdgeInsets.all(16),
+      this.margin = const EdgeInsets.only(bottom: 10),
+      this.color});
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: margin,
+        child: Material(
+          color: color ?? context.palette.surface,
+          borderRadius: BorderRadius.circular(24),
+          clipBehavior: Clip.antiAlias,
+          child: Padding(padding: padding, child: child),
+        ),
+      );
+}
+
+/// A titled list of rows on a card.
 class Section extends StatelessWidget {
   final String? header;
   final String? footer;
   final Widget? headerAction;
   final List<Widget> children;
 
-  /// Settings style: rows on a rounded surface instead of the page.
-  final bool grouped;
-
   const Section({
     super.key,
     this.header,
     this.footer,
     this.headerAction,
-    this.grouped = false,
     required this.children,
   });
 
@@ -83,13 +106,13 @@ class Section extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.palette;
     return Padding(
-      padding: const EdgeInsets.only(bottom: 30),
+      padding: const EdgeInsets.only(bottom: 14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (header != null || headerAction != null)
             Padding(
-              padding: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.fromLTRB(4, 4, 4, 8),
               child: Row(
                 children: [
                   Expanded(
@@ -97,7 +120,7 @@ class Section extends StatelessWidget {
                       header: true,
                       child: Text(header ?? '',
                           style: TextStyle(
-                              fontSize: 19,
+                              fontSize: 18.5,
                               fontWeight: FontWeight.w700,
                               letterSpacing: -0.5,
                               color: p.text)),
@@ -107,31 +130,24 @@ class Section extends StatelessWidget {
                 ],
               ),
             ),
-          if (grouped)
-            _GroupedRows(
-              child: Material(
-                color: p.surface,
-                borderRadius: BorderRadius.circular(16),
-                clipBehavior: Clip.antiAlias,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    for (int i = 0; i < children.length; i++) ...[
-                      if (i > 0) const Divider(indent: 16),
-                      children[i],
-                    ],
+          _GroupedRows(
+            child: Panel(
+              padding: EdgeInsets.zero,
+              margin: EdgeInsets.zero,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (int i = 0; i < children.length; i++) ...[
+                    if (i > 0) const Divider(indent: 16),
+                    children[i],
                   ],
-                ),
+                ],
               ),
-            )
-          else ...[
-            const Divider(),
-            for (final c in children) ...[c, const Divider()],
-          ],
+            ),
+          ),
           if (footer != null)
             Padding(
-              padding: EdgeInsets.fromLTRB(
-                  grouped ? 16 : 0, 10, grouped ? 16 : 0, 0),
+              padding: const EdgeInsets.fromLTRB(16, 9, 16, 0),
               child: Text(footer!,
                   style: TextStyle(fontSize: 13, height: 1.4, color: p.muted)),
             ),
@@ -640,7 +656,6 @@ class _ChoicePageState<T> extends State<ChoicePage<T>> {
         title: widget.title,
         children: [
           Section(
-            grouped: true,
             footer: widget.footer,
             children: [
               for (final o in widget.options.entries)

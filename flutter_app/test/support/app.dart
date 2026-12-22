@@ -41,7 +41,6 @@ void mockPlugins() {
       'placeName' => (call.arguments as Map)['lat'] < 18.51 ? 'Baner' : 'Wakad',
       'batteryUnrestricted' => true,
       'takeEndRequest' => false,
-      'takeCodeLink' => _takeLink(),
       _ => true,
     };
   });
@@ -113,13 +112,6 @@ class TestApp {
           ),
         ),
       );
-}
-
-String? codeLink;
-String? _takeLink() {
-  final l = codeLink;
-  codeLink = null;
-  return l;
 }
 
 /// The rider switched precise location off.

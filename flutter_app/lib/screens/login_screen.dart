@@ -1,70 +1,37 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:google_sign_in/google_sign_in.dart';
 import '../api_client.dart';
-import '../services/code_catcher.dart';
+import '../services/google_auth.dart';
 import '../theme.dart';
-import '../widgets/cockpit.dart';
+import '../widgets/bike_hero.dart' show RollIn;
+import '../widgets/motion.dart';
 import 'profile_fields.dart';
 
-/// Sign in or create an account, with a code by email or with Google.
+/// Sign in with Google. A new person then fills in their details once.
 class LoginScreen extends StatefulWidget {
   final BikeApi api;
 
-  /// Null hides the Google button.
-  final String? googleClientId;
   final void Function(Map<String, dynamic> user) onSignedIn;
-  const LoginScreen(
-      {super.key,
-      required this.api,
-      required this.googleClientId,
-      required this.onSignedIn});
+  const LoginScreen({super.key, required this.api, required this.onSignedIn});
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
 }
 
-enum _Step { start, code, details }
-
 class _LoginScreenState extends State<LoginScreen> {
-  _Step _step = _Step.start;
-  bool _creating = false;
+  /// Google confirmed someone who has no account yet.
+  bool _details = false;
   bool _busy = false;
   String? _error;
   final _email = TextEditingController();
-  final _code = TextEditingController();
   final _form = ProfileForm();
   String? _signupToken;
-  int _wait = 0;
-  Timer? _timer;
-  late final _catcher = CodeCatcher(
-    purpose: 'login',
-    wantsCopied: () => mounted && _step == _Step.code && _code.text.isEmpty,
-    onCode: (code, email) {
-      if (!mounted || _busy || _step == _Step.details) return;
-      setState(() {
-        if (email != null) _email.text = email;
-        _code.text = code;
-        _step = _Step.code;
-      });
-      unawaited(_verify());
-    },
-  );
-
-  @override
-  void initState() {
-    super.initState();
-    _catcher.start();
-  }
-
   @override
   void dispose() {
-    _catcher.stop();
-    _timer?.cancel();
     _email.dispose();
-    _code.dispose();
     _form.dispose();
     super.dispose();
   }
@@ -86,39 +53,13 @@ class _LoginScreenState extends State<LoginScreen> {
     return r.ok ? r : null;
   }
 
-  Future<void> _sendCode() async {
-    FocusScope.of(context).unfocus();
-    final r = await _call('/api/auth/code', {'email': _email.text.trim()});
-    if (r == null) return;
-    _code.clear();
-    setState(() {
-      _step = _Step.code;
-      _wait = 30;
-    });
-    _timer?.cancel();
-    _timer = Timer.periodic(const Duration(seconds: 1), (t) {
-      if (_wait <= 1) t.cancel();
-      if (mounted) setState(() => _wait--);
-    });
-  }
-
-  Future<void> _verify() async {
-    final r = await _call('/api/auth/code/verify',
-        {'email': _email.text.trim(), 'code': _code.text.trim()});
-    if (r != null) {
-      _continue(r.data);
-    } else {
-      _code.clear();
-    }
-  }
-
   void _continue(Map<String, dynamic> d) {
     if (d['new_user'] == true) {
       _form.fill(d);
       setState(() {
         _signupToken = '${d['signup_token']}';
         _email.text = '${d['email']}';
-        _step = _Step.details;
+        _details = true;
       });
       return;
     }
@@ -127,22 +68,17 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _google() async {
+    if (_busy) return;
     setState(() => _error = null);
     try {
-      await GoogleSignIn.instance
-          .initialize(serverClientId: widget.googleClientId);
-      final a = await GoogleSignIn.instance.authenticate();
-      final r = await _call(
-          '/api/auth/google', {'id_token': a.authentication.idToken});
+      final token = await googleIdToken();
+      if (token == null || !mounted) return;
+      final r = await _call('/api/auth/google', {'id_token': token});
       if (r != null) _continue(r.data);
-    } on GoogleSignInException catch (e) {
-      if (e.code == GoogleSignInExceptionCode.canceled || !mounted) return;
-      setState(() =>
-          _error = 'Google sign-in did not work. Use your email instead.');
     } catch (_) {
       if (mounted) {
-        setState(() =>
-            _error = 'Google sign-in did not work. Use your email instead.');
+        setState(() => _error =
+            'Google sign-in did not work. Check the internet connection and that this phone has a Google account.');
       }
     }
   }
@@ -159,7 +95,7 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   void _toStart() => setState(() {
-        _step = _Step.start;
+        _details = false;
         _error = null;
       });
 
@@ -167,7 +103,7 @@ class _LoginScreenState extends State<LoginScreen> {
   Widget build(BuildContext context) {
     final p = context.palette;
     return PopScope(
-      canPop: _step == _Step.start,
+      canPop: !_details,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _toStart();
       },
@@ -185,14 +121,10 @@ class _LoginScreenState extends State<LoginScreen> {
                   constraints: BoxConstraints(minHeight: box.maxHeight),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
-                    mainAxisAlignment: _step == _Step.start
-                        ? MainAxisAlignment.center
-                        : MainAxisAlignment.start,
-                    children: switch (_step) {
-                      _Step.start => _start(p),
-                      _Step.code => _codeStep(p),
-                      _Step.details => _details(p),
-                    },
+                    mainAxisAlignment: _details
+                        ? MainAxisAlignment.start
+                        : MainAxisAlignment.center,
+                    children: _details ? _detailsForm(p) : _start(p),
                   ),
                 ),
               ),
@@ -251,119 +183,39 @@ class _LoginScreenState extends State<LoginScreen> {
       );
 
   List<Widget> _start(BikePalette p) => [
-        const SizedBox(height: 20),
-        SizedBox(
-          height: 176,
-          child: CockpitGauge(
-            value: 0.64,
-            labels: const ['', '', '', '', ''],
-            semanticLabel: 'My Bike',
-            child: Icon(Icons.two_wheeler_rounded, size: 120, color: p.text),
-          ),
+        const SizedBox(height: 24),
+        RollIn(child: Image.asset('assets/bike/bike.webp', semanticLabel: '')),
+        const SizedBox(height: 40),
+        Reveal(
+          index: 2,
+          child: _title('My Bike',
+              'Trips, petrol, service and income of your bike in one place.'),
         ),
-        const SizedBox(height: 14),
-        _title(
-            _creating ? 'Create your account' : 'Welcome to My Bike',
-            _creating
-                ? 'Your trips, bills and income stay in your own private space.'
-                : 'Trips, petrol, service and income of your bike in one place.'),
-        const SizedBox(height: 26),
-        if (widget.googleClientId != null) ...[
-          OutlinedButton.icon(
-            style: OutlinedButton.styleFrom(minimumSize: const Size(64, 58)),
+        const SizedBox(height: 30),
+        Reveal(
+          index: 4,
+          child: FilledButton.icon(
             onPressed: _busy ? null : _google,
-            icon: const Icon(Icons.g_mobiledata_rounded, size: 32),
-            label: Text(
-                _creating ? 'Sign up with Google' : 'Continue with Google'),
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 14),
-            child: Row(children: [
-              const Expanded(child: Divider()),
-              Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  child: Text('or', style: TextStyle(color: p.muted))),
-              const Expanded(child: Divider()),
-            ]),
-          ),
-        ],
-        AutofillGroup(
-          child: TextField(
-            controller: _email,
-            keyboardType: TextInputType.emailAddress,
-            autofillHints: const [AutofillHints.email],
-            autocorrect: false,
-            textInputAction: TextInputAction.go,
-            onSubmitted: (_) => _sendCode(),
-            decoration: const InputDecoration(labelText: 'Email'),
+            icon: const _GoogleMark(),
+            label: Text(_busy ? 'Signing in' : 'Continue with Google'),
           ),
         ),
         _errorLine(p),
         const SizedBox(height: 14),
-        FilledButton(
-          onPressed: _busy ? null : _sendCode,
-          child: Text(_busy ? 'Sending code' : 'Continue with email'),
+        Reveal(
+          index: 5,
+          child: Text(
+              'New here? The same button creates your account. Your records stay in your own private space.',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 14, height: 1.4, color: p.muted)),
         ),
-        const SizedBox(height: 8),
-        TextButton(
-          onPressed: () => setState(() {
-            _creating = !_creating;
-            _error = null;
-          }),
-          child: Text(_creating
-              ? 'I already have an account'
-              : 'New here? Create an account'),
-        ),
-        const SizedBox(height: 20),
+        const SizedBox(height: 24),
       ];
 
-  List<Widget> _codeStep(BikePalette p) => [
+  List<Widget> _detailsForm(BikePalette p) => [
         _back(),
-        _title('Enter the code',
-            'Tap Open My Bike in the email we sent to ${_email.text.trim()}, or type its 6 digits. Check spam if you do not see it.'),
-        const SizedBox(height: 28),
-        AutofillGroup(
-          child: TextField(
-            controller: _code,
-            autofocus: true,
-            keyboardType: TextInputType.number,
-            autofillHints: const [AutofillHints.oneTimeCode],
-            inputFormatters: [
-              FilteringTextInputFormatter.digitsOnly,
-              LengthLimitingTextInputFormatter(6),
-            ],
-            onChanged: (v) {
-              if (v.length == 6) _verify();
-            },
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-                fontSize: 36,
-                letterSpacing: 12,
-                fontWeight: FontWeight.w700,
-                fontFeatures: [FontFeature.tabularFigures()]),
-            decoration: const InputDecoration(hintText: '······'),
-          ),
-        ),
-        _errorLine(p),
-        const SizedBox(height: 18),
-        FilledButton(
-          onPressed: _busy ? null : _verify,
-          child: Text(_busy ? 'Checking' : 'Continue'),
-        ),
-        const SizedBox(height: 8),
-        TextButton(
-          onPressed: _wait > 0 || _busy ? null : _sendCode,
-          child: Text(_wait > 0 ? 'New code in $_wait s' : 'Send a new code'),
-        ),
-      ];
-
-  List<Widget> _details(BikePalette p) => [
-        _back(),
-        _title(
-            'About you',
-            _creating
-                ? 'You can add a photo and more later.'
-                : 'There is no account for ${_email.text} yet. Fill this in to create one.'),
+        _title('About you',
+            'There is no account for ${_email.text} yet. Fill this in to create one.'),
         const SizedBox(height: 24),
         ProfileFormFields(form: _form, email: _email.text),
         _errorLine(p),
@@ -374,4 +226,44 @@ class _LoginScreenState extends State<LoginScreen> {
         ),
         const SizedBox(height: 28),
       ];
+}
+
+/// Google's G on a white disc.
+class _GoogleMark extends StatelessWidget {
+  const _GoogleMark();
+
+  @override
+  Widget build(BuildContext context) => Container(
+      width: 30,
+      height: 30,
+      padding: const EdgeInsets.all(6),
+      decoration:
+          const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
+      child: CustomPaint(painter: _GPainter()));
+}
+
+class _GPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width, t = w * .2;
+    final r = Rect.fromLTWH(t / 2, t / 2, w - t, w - t);
+    void arc(double from, double sweep, Color c) => canvas.drawArc(
+        r,
+        from * math.pi / 180,
+        sweep * math.pi / 180,
+        false,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = t
+          ..color = c);
+    arc(-45, -100, const Color(0xFFEA4335));
+    arc(-145, -70, const Color(0xFFFBBC05));
+    arc(145, -100, const Color(0xFF34A853));
+    arc(45, -45, const Color(0xFF4285F4));
+    canvas.drawRect(Rect.fromLTRB(w * .5, w * .4, w, w * .6),
+        Paint()..color = const Color(0xFF4285F4));
+  }
+
+  @override
+  bool shouldRepaint(_GPainter old) => false;
 }

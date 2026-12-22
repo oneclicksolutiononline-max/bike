@@ -13,7 +13,9 @@ import 'services/notification_service.dart';
 import 'services/sync_engine.dart';
 import 'services/updater_service.dart';
 import 'state/account.dart';
+import 'services/google_auth.dart';
 import 'theme.dart';
+import 'widgets/ride_map.dart';
 import 'widgets/ios_ui.dart';
 
 void main() async {
@@ -39,7 +41,6 @@ class _MyBikeNativeAppState extends State<MyBikeNativeApp> {
 
   ThemeMode _themeMode = ThemeMode.dark;
   _Stage _stage = _Stage.starting;
-  String? _googleClientId;
 
   static String _setupKey(String userId) => 'mb_setup_done_$userId';
 
@@ -64,7 +65,8 @@ class _MyBikeNativeAppState extends State<MyBikeNativeApp> {
       'system' => ThemeMode.system,
       _ => ThemeMode.dark,
     };
-    await Future.wait([_api.init(), AppLock.init(), _updater.init()]);
+    await Future.wait(
+        [_api.init(), AppLock.init(), MapLooks.load(), _updater.init()]);
     await _gps.initAndRecover();
 
     final known = _api.hasSession && await _account.restore();
@@ -76,7 +78,7 @@ class _MyBikeNativeAppState extends State<MyBikeNativeApp> {
     }
     final res = await _api.get('/api/auth/status');
     if (!mounted) return;
-    _googleClientId = res.data['google_client_id']?.toString();
+    googleClientId = res.data['google_client_id']?.toString() ?? googleClientId;
     if (res.isOffline) {
       setState(() => _stage = _Stage.noConnection);
     } else if (res.ok && res.data['authenticated'] == true) {
@@ -90,7 +92,7 @@ class _MyBikeNativeAppState extends State<MyBikeNativeApp> {
   Future<void> _confirmSession() async {
     final res = await _api.get('/api/auth/status');
     if (!mounted || !res.ok) return;
-    _googleClientId = res.data['google_client_id']?.toString();
+    googleClientId = res.data['google_client_id']?.toString() ?? googleClientId;
     if (res.data['authenticated'] == true) {
       await _account.set(Map<String, dynamic>.from(res.data['user'] as Map));
     } else {
@@ -165,7 +167,6 @@ class _MyBikeNativeAppState extends State<MyBikeNativeApp> {
         _Stage.noConnection => _NoConnection(onRetry: _boot),
         _Stage.signedOut => LoginScreen(
             api: _api,
-            googleClientId: _googleClientId,
             onSignedIn: _signedIn,
           ),
         _Stage.setup => SetupGuide(api: _api, onDone: _setupDone),

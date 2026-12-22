@@ -34,7 +34,10 @@ void main() {
 
   testWidgets('every tab opens and shows its data', (t) async {
     await _open(t);
-    expect(find.bySemanticsLabel('24863.4 kilometres'), findsOneWidget);
+    expect(find.text('370'), findsOneWidget);
+    expect(find.textContaining('24,863 km run', findRichText: true),
+        findsOneWidget);
+    expect(find.text('Mark as done'), findsOneWidget);
     await _tapTab(t, 'Trips');
     expect(
         find.textContaining('Baner → Hinjawadi').hitTestable(), findsOneWidget);
@@ -115,7 +118,8 @@ void main() {
     expect(app.api.writes, contains('POST /api/rides/start'));
     expect(app.api.bodies['/api/rides/start']!['at'], isNotNull);
     expect(app.gps.serverRideId, 'srv_1');
-    expect(find.text('Tracking'), findsOneWidget);
+    expect(find.text('Finding GPS'), findsWidgets);
+    expect(find.text('km/h'), findsOneWidget);
 
     // The phone was locked: the service kept these fixes for the app.
     final now = DateTime.now().millisecondsSinceEpoch;
@@ -203,7 +207,8 @@ void main() {
     app.api.latestOdoM = 25000000;
     await t.pump(BikeStore.liveInterval);
     await t.pumpAndSettle();
-    expect(find.bySemanticsLabel('25000.0 kilometres'), findsOneWidget);
+    expect(find.textContaining('25,000 km run', findRichText: true),
+        findsOneWidget);
     await t.pumpWidget(const SizedBox());
   });
 

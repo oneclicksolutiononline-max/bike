@@ -75,6 +75,8 @@ class FakeApi extends BikeApi {
           'subtitle': '137 km left · 6 days left',
           'bike_name': 'Shine 125',
           'section': 'services',
+          'ref_id': 's1',
+          'life': 0.07,
         },
         {
           'id': 'a2',
@@ -84,6 +86,8 @@ class FakeApi extends BikeApi {
           'subtitle': 'Expires in 21 days',
           'bike_name': 'Shine 125',
           'section': 'documents',
+          'ref_id': 'dPUC',
+          'life': 0.12,
         },
       ];
 
@@ -250,6 +254,8 @@ class FakeApi extends BikeApi {
           'fuel_paise': 189700,
           'fuel_ml': 18000,
           'maint_paise': 84000,
+          'other_paise': 10000,
+          'income_paise': 145000,
         },
         'fuel_analytics': {
           'active_mileage_kmpl': 55.2,

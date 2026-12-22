@@ -143,21 +143,25 @@ class TripsTab extends StatelessWidget {
     }
     final total = km.fold<double>(0, (a, b) => a + b);
     return [
-      HeroFigure(
-          label: 'Distance this month',
-          value: Fmt.km(total * 1000),
-          unit: 'km'),
-      const SizedBox(height: 18),
-      DayStrip(
-          values: km,
-          semanticLabel: 'Distance for each day of ${Fmt.monthTitle(month)}'),
-      const SizedBox(height: 22),
-      FigureRow([
-        (value: '$trips', label: 'Trips', color: null),
-        (value: '${days.length}', label: 'Days ridden', color: null),
-        (value: Fmt.rsWhole(cost), label: 'Petrol cost', color: null),
-      ]),
-      const SizedBox(height: 32),
+      Panel(
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        HeroFigure(
+            label: 'Distance this month',
+            value: Fmt.km(total * 1000),
+            unit: 'km'),
+        const SizedBox(height: 18),
+        DayStrip(
+            values: km,
+            semanticLabel: 'Distance for each day of ${Fmt.monthTitle(month)}'),
+        const SizedBox(height: 22),
+        FigureRow([
+          (value: '$trips', label: 'Trips', color: null),
+          (value: '${days.length}', label: 'Days ridden', color: null),
+          (value: Fmt.rsWhole(cost), label: 'Petrol cost', color: null),
+        ]),
+      ])),
+      const SizedBox(height: 4),
     ];
   }
 

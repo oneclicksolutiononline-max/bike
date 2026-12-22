@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:my_bike/api_client.dart';
 import 'package:my_bike/core/calc.dart';
+import 'package:my_bike/screens/crop_screen.dart';
 import 'package:my_bike/screens/login_screen.dart';
 import 'package:my_bike/screens/setup_guide.dart';
 import 'package:my_bike/services/bill_reader.dart';
+import 'package:my_bike/services/google_auth.dart';
 import 'package:my_bike/state/account.dart';
 import 'package:my_bike/theme.dart';
 import 'support/app.dart';
@@ -26,30 +27,35 @@ void main() {
     await t.pumpAndSettle();
   }
 
-  testWidgets('a new person signs up with a code and their details', (t) async {
+  testWidgets('a new person signs up with Google and their details', (t) async {
     final api = FakeApi();
     Map<String, dynamic>? user;
-    await show(
-        t,
-        LoginScreen(
-            api: api, googleClientId: 'x', onSignedIn: (u) => user = u));
-    expect(find.text('Continue with Google'), findsOneWidget);
-    await t.enterText(find.byType(TextField), 'new@example.com');
-    await t.ensureVisible(find.text('Continue with email'));
-    await t.tap(find.text('Continue with email'));
-    await t.pumpAndSettle();
-    expect(api.bodies['/api/auth/code']!['email'], 'new@example.com');
+    String? answer;
+    final real = googleIdToken;
+    googleIdToken = () async => answer;
+    addTearDown(() => googleIdToken = real);
+    await show(t, LoginScreen(api: api, onSignedIn: (u) => user = u));
+    expect(find.byType(TextField), findsNothing);
 
-    api.replies['/api/auth/code/verify'] =
-        ApiResult(401, false, {'error': 'That code is wrong or has expired.'});
-    await t.enterText(find.byType(TextField), '111111');
+    // Closing Google's chooser changes nothing.
+    await t.ensureVisible(find.text('Continue with Google'));
+    await t.tap(find.text('Continue with Google'));
     await t.pumpAndSettle();
-    expect(find.text('That code is wrong or has expired.'), findsOneWidget);
+    expect(api.writes, isEmpty);
 
-    api.replies['/api/auth/code/verify'] = ApiResult(200, true,
+    answer = 'google-proof';
+    api.replies['/api/auth/google'] = ApiResult(
+        401, false, {'error': 'Google sign-in could not be confirmed.'});
+    await t.tap(find.text('Continue with Google'));
+    await t.pumpAndSettle();
+    expect(find.text('Google sign-in could not be confirmed.'), findsOneWidget);
+
+    api.replies['/api/auth/google'] = ApiResult(200, true,
         {'new_user': true, 'signup_token': 'tok', 'email': 'new@example.com'});
-    await t.enterText(find.byType(TextField), '222222');
+    await t.ensureVisible(find.text('Continue with Google'));
+    await t.tap(find.text('Continue with Google'));
     await t.pumpAndSettle();
+    expect(api.bodies['/api/auth/google'], {'id_token': 'google-proof'});
     expect(find.text('About you'), findsOneWidget);
     await t.ensureVisible(find.text('Create account'));
     await t.tap(find.text('Create account'));
@@ -81,67 +87,22 @@ void main() {
     expect(user!['id'], 'usr_1');
   });
 
-  testWidgets('the email button and a copied code sign in without typing',
+  testWidgets('a photo can be moved, zoomed and turned but never leaves a gap',
       (t) async {
-    final api = FakeApi();
-    var signedIn = 0;
-    String? copied;
-    t.binding.defaultBinaryMessenger
-        .setMockMethodCallHandler(SystemChannels.platform, (c) async {
-      return c.method == 'Clipboard.getData' && copied != null
-          ? {'text': copied}
-          : null;
-    });
-    addTearDown(() => t.binding.defaultBinaryMessenger
-        .setMockMethodCallHandler(SystemChannels.platform, null));
-    Future<void> comeBack() async {
-      for (final s in [
-        AppLifecycleState.inactive,
-        AppLifecycleState.hidden,
-        AppLifecycleState.paused,
-        AppLifecycleState.hidden,
-        AppLifecycleState.inactive,
-        AppLifecycleState.resumed
-      ]) {
-        t.binding.handleAppLifecycleStateChanged(s);
-      }
-      await t.pump(const Duration(milliseconds: 500));
-      await t.pumpAndSettle();
-    }
-
-    api.replies['/api/auth/code/verify'] =
-        ApiResult(200, true, {'user': sampleUser});
-    await show(
-        t,
-        LoginScreen(
-            api: api, googleClientId: null, onSignedIn: (_) => signedIn++));
-    copied = '654321';
-    await comeBack();
-    expect(signedIn, 0, reason: 'nothing was asked for yet');
-
-    codeLink = 'code=123456&for=login&email=o%2B1%40example.com';
-    await comeBack();
-    expect(signedIn, 1);
-    expect(api.bodies['/api/auth/code/verify'],
-        {'email': 'o+1@example.com', 'code': '123456'});
-
-    await t.pumpWidget(const SizedBox());
-    await show(
-        t,
-        LoginScreen(
-            api: api, googleClientId: null, onSignedIn: (_) => signedIn++));
-    await t.enterText(find.byType(TextField), 'a@example.com');
-    await t.ensureVisible(find.text('Continue with email'));
-    await t.tap(find.text('Continue with email'));
-    await t.pumpAndSettle();
-    codeLink = 'code=999999&for=step_up&email=a%40example.com';
-    copied = 'hello';
-    await comeBack();
-    expect(signedIn, 1);
-    copied = '654321';
-    await comeBack();
-    expect(signedIn, 2);
-    expect(api.bodies['/api/auth/code/verify']!['code'], '654321');
+    final v = CropView(const Size(1600, 900), const Size(300, 300));
+    expect(v.scale, closeTo(300 / 900, 1e-9));
+    v
+      ..shift = const Offset(900, 50)
+      ..settle();
+    expect(v.shift.dx, closeTo((1600 / 3 - 300) / 2, 1e-6));
+    expect(v.shift.dy, 0);
+    v.turn();
+    expect(v.shift.dx, 0, reason: 'the long side now runs up and down');
+    expect(v.shift.dy, closeTo((1600 / 3 - 300) / 2, 1e-6));
+    v
+      ..zoom = 99
+      ..settle();
+    expect(v.zoom, 6);
   });
 
   testWidgets('every setup step can be skipped', (t) async {

@@ -82,36 +82,41 @@ class _TransactionsTabState extends State<TransactionsTab> {
             else if (!store.isLoaded(DataSection.money))
               const LoadingBlock()
             else ...[
-              HeroFigure(
-                  label: 'Spent this month',
-                  value: Fmt.rsWhole(n('spent_paise'))),
-              const SizedBox(height: 14),
-              if (n('spent_paise') > 0) ...[
-                SplitBar([
-                  (n('fuel_paise'), p.text),
-                  (n('maint_paise'), BikeColors.primary),
-                  (n('other_paise'), p.muted),
-                ]),
-                const SizedBox(height: 16),
-              ],
-              FigureRow([
-                (
-                  value: Fmt.rsWhole(n('fuel_paise')),
-                  label: 'Petrol',
-                  color: null
-                ),
-                (
-                  value: Fmt.rsWhole(n('maint_paise')),
-                  label: 'Maintenance',
-                  color: n('maint_paise') > 0 ? p.accent : null
-                ),
-                (
-                  value: Fmt.rsWhole(n('income_paise')),
-                  label: 'Income',
-                  color: p.money(n('income_paise'))
-                ),
-              ]),
-              const SizedBox(height: 26),
+              Panel(
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                    HeroFigure(
+                        label: 'Spent this month',
+                        value: Fmt.rsWhole(n('spent_paise'))),
+                    const SizedBox(height: 14),
+                    if (n('spent_paise') > 0) ...[
+                      SplitBar([
+                        (n('fuel_paise'), p.text),
+                        (n('maint_paise'), BikeColors.primary),
+                        (n('other_paise'), p.muted),
+                      ]),
+                      const SizedBox(height: 16),
+                    ],
+                    FigureRow([
+                      (
+                        value: Fmt.rsWhole(n('fuel_paise')),
+                        label: 'Petrol',
+                        color: null
+                      ),
+                      (
+                        value: Fmt.rsWhole(n('maint_paise')),
+                        label: 'Maintenance',
+                        color: n('maint_paise') > 0 ? p.accent : null
+                      ),
+                      (
+                        value: Fmt.rsWhole(n('income_paise')),
+                        label: 'Income',
+                        color: p.money(n('income_paise'))
+                      ),
+                    ]),
+                  ])),
+              const SizedBox(height: 4),
               AppSegmented<_Filter>(
                 options: const {
                   _Filter.all: 'All',
@@ -123,7 +128,7 @@ class _TransactionsTabState extends State<TransactionsTab> {
                 value: _show,
                 onChanged: (v) => setState(() => _show = v),
               ),
-              const SizedBox(height: 22),
+              const SizedBox(height: 12),
               if (byDay.isEmpty) ...[
                 const EmptyState(
                   icon: CupertinoIcons.arrow_right_arrow_left,

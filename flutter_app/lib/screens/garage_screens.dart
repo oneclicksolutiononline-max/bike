@@ -32,6 +32,27 @@ Widget alertTile(BuildContext context, BikeStore store, Map a) {
   );
 }
 
+/// Asks, then records the service as done today.
+Future<void> completeService(
+    BuildContext context, BikeStore store, String id, String title) async {
+  if (!await confirmDialog(context,
+      title: 'Mark as done?',
+      message:
+          '$title will be recorded as done today. Repeating services are scheduled again.',
+      action: 'Done')) {
+    return;
+  }
+  final odo = store.latestOdoM;
+  final res = await store.api.send('POST', '/api/services/$id/complete', body: {
+    'completed_date': Fmt.todayYmd(),
+    if (odo != null) 'completed_odo_km': (odo / 1000).toStringAsFixed(1),
+  });
+  if (context.mounted) {
+    showSnack(context, res.ok ? 'Marked as done' : res.error, error: !res.ok);
+  }
+  if (res.ok) await store.refreshGarage();
+}
+
 class AlertsScreen extends StatelessWidget {
   final BikeStore store;
   const AlertsScreen({super.key, required this.store});
@@ -256,25 +277,6 @@ class _ServicesScreenState extends State<ServicesScreen> {
     unawaited(widget.store.load(DataSection.garage));
   }
 
-  Future<void> _complete(Map sv) async {
-    final store = widget.store;
-    final ok = await confirmDialog(context,
-        title: 'Mark as done?',
-        message:
-            '${sv['title']} will be recorded as done today. Repeating services are scheduled again.',
-        action: 'Done');
-    if (!ok) return;
-    final odo = store.latestOdoM;
-    final res = await store.api
-        .send('POST', '/api/services/${sv['id']}/complete', body: {
-      'completed_date': Fmt.todayYmd(),
-      if (odo != null) 'completed_odo_km': (odo / 1000).toStringAsFixed(1),
-    });
-    if (!mounted) return;
-    showSnack(context, res.ok ? 'Marked as done' : res.error, error: !res.ok);
-    if (res.ok) await store.refreshGarage();
-  }
-
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
@@ -347,8 +349,10 @@ class _ServicesScreenState extends State<ServicesScreen> {
               color: late
                   ? severityColor(context, '${comp['status']}')
                   : context.palette.text),
-      trailing:
-          TextButton(onPressed: () => _complete(sv), child: const Text('Done')),
+      trailing: TextButton(
+          onPressed: () => completeService(
+              context, widget.store, '${sv['id']}', '${sv['title']}'),
+          child: const Text('Done')),
     );
   }
 }

@@ -165,7 +165,7 @@ class MoreTab extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 22),
-            Section(grouped: true, children: [
+            Section(children: [
               InkWell(
                 onTap: () => pushPage(context, 'Profile',
                     ProfileScreen(account: account, store: store)),
@@ -202,7 +202,7 @@ class MoreTab extends StatelessWidget {
                 ),
               ),
             ]),
-            Section(grouped: true, children: [
+            Section(children: [
               RowTile(
                   icon: Icons.two_wheeler_rounded,
                   tile: BikeColors.blue,
@@ -236,7 +236,7 @@ class MoreTab extends StatelessWidget {
                   onTap: () => pushPage(
                       context, 'Saved', SavedListsScreen(store: store))),
             ]),
-            Section(grouped: true, children: [
+            Section(children: [
               RowTile(
                   icon: CupertinoIcons.moon_fill,
                   tile: BikeColors.indigo,
@@ -261,7 +261,7 @@ class MoreTab extends StatelessWidget {
                       activeTrackColor: BikeColors.activeGreen,
                       onChanged: (v) => _lock(context, v))),
             ]),
-            Section(grouped: true, children: [
+            Section(children: [
               RowTile(
                   icon: CupertinoIcons.mic_fill,
                   tile: BikeColors.red,
@@ -291,7 +291,7 @@ class MoreTab extends StatelessWidget {
                       ApiIntegrationsScreen(
                           api: store.api, email: account.email))),
             ]),
-            Section(grouped: true, children: [
+            Section(children: [
               RowTile(
                   icon: CupertinoIcons.arrow_down_circle_fill,
                   tile: BikeColors.green,
@@ -319,7 +319,6 @@ class MoreTab extends StatelessWidget {
                   onTap: () => _backup(context)),
             ]),
             Section(
-              grouped: true,
               footer: riding ? 'End the trip before you sign out.' : null,
               children: [
                 RowTile(

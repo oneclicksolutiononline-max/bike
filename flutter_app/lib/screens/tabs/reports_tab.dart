@@ -169,18 +169,22 @@ class ReportsTab extends StatelessWidget {
             (report['daily'] as List?) ?? const []);
 
     return [
-      HeroFigure(
-          label: 'Distance',
-          value: Fmt.km(n('total_distance_m')),
-          unit: 'km',
-          note:
-              '${n('total_rides') ?? 0} trips · Personal ${Fmt.km(n('personal_distance_m'))} · Work ${Fmt.km(n('work_distance_m'))} km'),
-      if (buckets != null) ...[
-        const SizedBox(height: 22),
-        DistanceChart(values: buckets.values, labels: buckets.labels),
-      ],
-      const SizedBox(height: 26),
-      FigureRow([
+      Panel(
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        HeroFigure(
+            label: 'Distance',
+            value: Fmt.km(n('total_distance_m')),
+            unit: 'km',
+            note:
+                '${n('total_rides') ?? 0} trips · Personal ${Fmt.km(n('personal_distance_m'))} · Work ${Fmt.km(n('work_distance_m'))} km'),
+        if (buckets != null) ...[
+          const SizedBox(height: 22),
+          DistanceChart(values: buckets.values, labels: buckets.labels),
+        ],
+      ])),
+      Panel(
+          child: FigureRow([
         (value: Fmt.rsWhole(income), label: 'Income', color: p.money(income)),
         (value: Fmt.rsWhole(spent), label: 'Spent', color: null),
         (
@@ -188,8 +192,8 @@ class ReportsTab extends StatelessWidget {
           label: 'Balance',
           color: p.money(income - spent)
         ),
-      ]),
-      const SizedBox(height: 32),
+      ])),
+      const SizedBox(height: 4),
       Section(header: 'Income', children: [
         if (jobs) ...[
           RowTile(

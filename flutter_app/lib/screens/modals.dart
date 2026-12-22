@@ -10,6 +10,8 @@ import '../l10n/strings.dart';
 import '../theme.dart';
 import '../utils.dart';
 import '../widgets/ios_ui.dart';
+import 'crop_screen.dart';
+import 'camera_screen.dart';
 
 export '../widgets/ios_ui.dart' show showSnack;
 
@@ -23,7 +25,7 @@ Future<T?> showBikeSheet<T>(BuildContext context, String title, Widget child) {
       fullscreenDialog: true,
       title: title,
       builder: (ctx) => Scaffold(
-        backgroundColor: ctx.palette.surface,
+        backgroundColor: ctx.palette.bg,
         body: SafeArea(
           bottom: false,
           child: Column(
@@ -110,6 +112,10 @@ Future<void> openBikeSheet(
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (isEdit) ...[
+            _BikePhoto(api: api, bike: existing, onSaved: onSaved),
+            const SizedBox(height: 14),
+          ],
           TextField(
               controller: nameCtrl,
               decoration: InputDecoration(labelText: l.bikeNameLabel)),
@@ -733,4 +739,82 @@ Future<void> openAddStopSheet(
       );
     }),
   );
+}
+
+/// The picture shown on Home: the standard one, or the owner's own bike.
+class _BikePhoto extends StatefulWidget {
+  final BikeApi api;
+  final Map<String, dynamic> bike;
+  final VoidCallback onSaved;
+  const _BikePhoto(
+      {required this.api, required this.bike, required this.onSaved});
+
+  @override
+  State<_BikePhoto> createState() => _BikePhotoState();
+}
+
+class _BikePhotoState extends State<_BikePhoto> {
+  late String? _key = widget.bike['photo_key']?.toString();
+  bool _busy = false;
+
+  Future<void> _save(Future<String?> Function() keyOf) async {
+    setState(() => _busy = true);
+    String? error;
+    try {
+      final key = await keyOf();
+      final r = await widget.api.send('PUT', '/api/bikes/${widget.bike['id']}',
+          body: {'photo_key': key});
+      r.ok ? _key = key : error = r.error;
+    } catch (_) {
+      error = 'The photo could not be uploaded.';
+    }
+    if (!mounted) return;
+    setState(() => _busy = false);
+    error == null ? widget.onSaved() : showSnack(context, error, error: true);
+  }
+
+  Future<void> _pick() async {
+    final f = await takePhoto(context, hint: 'Keep the whole bike in view');
+    if (f == null || !mounted) return;
+    final cut = await cropPhoto(context, f, ratio: 4 / 5, width: 1080);
+    if (cut == null || !mounted) return;
+    await _save(() =>
+        widget.api.uploadFile(cut, 'bike', bikeId: '${widget.bike['id']}'));
+  }
+
+  @override
+  Widget build(BuildContext context) => Row(children: [
+        ClipRRect(
+          borderRadius: BorderRadius.circular(18),
+          child: Container(
+            width: 104,
+            height: 80,
+            color: context.palette.surface,
+            child: _busy
+                ? const CupertinoActivityIndicator()
+                : _key == null
+                    ? Padding(
+                        padding: const EdgeInsets.all(6),
+                        child: Image.asset('assets/bike/bike.webp'))
+                    : Image.network(widget.api.mediaUrl(_key!),
+                        headers: widget.api.mediaHeaders(),
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) =>
+                            Image.asset('assets/bike/bike.webp')),
+          ),
+        ),
+        const SizedBox(width: 14),
+        Expanded(
+          child: Wrap(spacing: 4, children: [
+            TextButton(
+                onPressed: _busy ? null : _pick,
+                child: Text(
+                    _key == null ? 'Use my own bike photo' : 'Change photo')),
+            if (_key != null)
+              TextButton(
+                  onPressed: _busy ? null : () => _save(() async => null),
+                  child: const Text('Remove photo')),
+          ]),
+        ),
+      ]);
 }

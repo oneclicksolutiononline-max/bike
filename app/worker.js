@@ -305,6 +305,13 @@ async function handleAuth(request, env, path, method) {
   }
   if (path === "/api/auth/step-up/verify" || path === "/api/auth/verify-pin") {
     if (await tooManyWrong(request, env)) return errRes(TOO_MANY, 429);
+    if (body.id_token) {
+      const c = await checkGoogleToken(env, body.id_token);
+      const same = c && (user.google_sub ? c.sub === user.google_sub : cleanEmail(c.email) === user.email);
+      if (same) return stepUp();
+      await countWrong(request, env);
+      return errRes(c ? "That is a different Google account. Choose the one you use for My Bike." : "Google could not confirm it is you. Try again.", 401);
+    }
     const ok = path.endsWith("verify-pin")
       ? user.legacy === 1 && !user.email_proven && (await checkOwnerPin(env, body))
       : await useCode(env, user.email, "step_up", toAsciiDigits(String(body.code || "")).trim());

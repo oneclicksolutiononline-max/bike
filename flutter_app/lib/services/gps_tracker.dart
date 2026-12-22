@@ -53,6 +53,7 @@ class GpsTracker extends ChangeNotifier {
   double? lastLng;
   double? lastAccuracyM;
   double? lastSpeedMps;
+  double lastBearing = 0;
   DateTime? lastFixAt;
   // good | weak | acquiring | approximate | denied
   String gpsQuality = 'acquiring';
@@ -558,6 +559,7 @@ class GpsTracker extends ChangeNotifier {
         lastLat = lat;
         lastLng = lng;
         lastAccuracyM = acc;
+        if (brg != null && (spd ?? 0) > 1.5) lastBearing = brg;
         lastFixAt = fixAt;
         if (segments.isEmpty) segments.add([]);
         if (res.isNewGap) {

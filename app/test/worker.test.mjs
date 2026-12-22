@@ -979,6 +979,12 @@ test("Google sign-in accepts only a token signed by Google for this app", async 
     const owner = await go(token({ sub: "g2", email: "owner@example.com" }));
     assert.equal(owner.json.user.id, "usr_owner");
     assert.equal(accounts.prepare("SELECT google_sub FROM users WHERE legacy = 1").get().google_sub, "g2");
+    // The same Google account confirms a change of keys; another one does not.
+    const cookie = owner.setCookie.split(";")[0];
+    const confirm = async (t) => callApi(env, "POST", "/api/auth/step-up/verify", { cookie, body: { id_token: await t } });
+    assert.equal((await confirm(token({ sub: "g9", email: "x@example.com" }))).status, 401);
+    assert.equal((await confirm("nonsense")).status, 401);
+    assert.ok((await confirm(token({ sub: "g2", email: "owner@example.com" }))).json.step_up_token);
   } finally {
     globalThis.fetch = orig;
   }

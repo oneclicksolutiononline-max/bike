@@ -10,6 +10,7 @@ import '../services/updater_service.dart';
 import '../state/account.dart';
 import '../state/bike_store.dart';
 import '../theme.dart';
+import '../widgets/motion.dart';
 import '../widgets/update_banner.dart';
 import 'ride_actions.dart';
 import 'tabs/transactions_tab.dart';
@@ -50,7 +51,11 @@ class HomeShell extends StatefulWidget {
   State<HomeShell> createState() => _HomeShellState();
 }
 
-class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
+class _HomeShellState extends State<HomeShell>
+    with WidgetsBindingObserver, SingleTickerProviderStateMixin {
+  /// A tab settles into place when it is opened.
+  late final _arrive = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: 280), value: 1);
   static const _count = 5;
   static const _updateCheckEvery = Duration(minutes: 30);
 
@@ -103,6 +108,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     widget.gps.endRequested.removeListener(_endFromNotification);
     _store.dispose();
     _theme.dispose();
+    _arrive.dispose();
     for (final c in _scrolls) {
       c.dispose();
     }
@@ -154,6 +160,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       }
       return;
     }
+    if (!stillness(context)) _arrive.forward(from: 0);
     setState(() {
       _tab = i;
       _built.add(i);
@@ -219,25 +226,34 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       },
       child: Scaffold(
         extendBody: true,
-        body: IndexedStack(
-          index: _tab,
-          children: [
-            for (int i = 0; i < _count; i++)
-              TickerMode(
-                enabled: i == _tab,
-                child: !_built.contains(i)
-                    ? const SizedBox.shrink()
-                    : Navigator(
-                        key: _navKeys[i],
-                        observers: [_heroes[i]],
-                        onGenerateInitialRoutes: (_, __) => [
-                          CupertinoPageRoute(
-                              title: titles[i], builder: (_) => _root(i)),
-                        ],
-                      ),
-              ),
-          ],
-        ),
+        body: AnimatedBuilder(
+            animation: _arrive,
+            builder: (_, child) {
+              final v = Curves.easeOutCubic.transform(_arrive.value);
+              return Opacity(
+                  opacity: .3 + .7 * v,
+                  child: Transform.translate(
+                      offset: Offset(0, 14 * (1 - v)), child: child));
+            },
+            child: IndexedStack(
+              index: _tab,
+              children: [
+                for (int i = 0; i < _count; i++)
+                  TickerMode(
+                    enabled: i == _tab,
+                    child: !_built.contains(i)
+                        ? const SizedBox.shrink()
+                        : Navigator(
+                            key: _navKeys[i],
+                            observers: [_heroes[i]],
+                            onGenerateInitialRoutes: (_, __) => [
+                              CupertinoPageRoute(
+                                  title: titles[i], builder: (_) => _root(i)),
+                            ],
+                          ),
+                  ),
+              ],
+            )),
         bottomNavigationBar: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -308,26 +324,19 @@ class _TabBar extends StatelessWidget {
             children: [
               Expanded(child: _capsule(context.palette)),
               const SizedBox(width: 10),
-              Semantics(
-                button: true,
+              Pressable(
                 label: 'Add',
-                excludeSemantics: true,
-                child: Material(
-                  color: BikeColors.primary,
-                  shape: const CircleBorder(),
-                  child: InkWell(
-                    customBorder: const CircleBorder(),
-                    onTap: () {
-                      HapticFeedback.lightImpact();
-                      onAdd();
-                    },
-                    child: const SizedBox(
-                        width: 64,
-                        height: 64,
-                        child: Icon(CupertinoIcons.add,
-                            size: 29, color: Colors.white)),
-                  ),
-                ),
+                onTap: () {
+                  HapticFeedback.lightImpact();
+                  onAdd();
+                },
+                child: Container(
+                    width: 64,
+                    height: 64,
+                    decoration: const BoxDecoration(
+                        color: BikeColors.primary, shape: BoxShape.circle),
+                    child: const Icon(CupertinoIcons.add,
+                        size: 29, color: Colors.white)),
               ),
             ],
           ),

@@ -8,7 +8,7 @@ import '../theme.dart';
 import '../utils.dart';
 import '../widgets/cockpit.dart';
 import '../widgets/ios_ui.dart';
-import '../widgets/live_ride_map.dart';
+import '../widgets/ride_map.dart';
 import 'modals.dart' show showBikeSheet;
 import 'money_forms.dart';
 
@@ -221,12 +221,22 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
             value: Fmt.km2(m),
             unit: 'km',
             note: Fmt.route(ride) ?? Fmt.purpose(ride['ride_purpose'])),
-        const SizedBox(height: 18),
+        const SizedBox(height: 14),
         if (route.isNotEmpty) ...[
-          LiveRideMapCard(recordedSegments: route, height: 300),
-          const SizedBox(height: 22),
+          SizedBox(
+            height: 330,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(24),
+              child: Stack(children: [
+                Positioned.fill(child: RideMap(segments: route)),
+                const Positioned(left: 12, top: 12, child: MapLookPicker()),
+              ]),
+            ),
+          ),
+          const SizedBox(height: 10),
         ],
-        FigureRow([
+        Panel(
+            child: FigureRow([
           (value: Fmt.duration(sec), label: 'Time', color: null),
           (
             value: speed == null ? '—' : '${speed.round()} km/h',
@@ -238,8 +248,7 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
             label: 'Petrol cost',
             color: null
           ),
-        ]),
-        const SizedBox(height: 30),
+        ])),
         Section(
           header: 'Details',
           footer: route.isEmpty ? 'No route was recorded for this trip.' : null,

@@ -18,6 +18,15 @@ class BikeColors {
   static const primary = Color(0xFFFF5A1F);
   static const reserve = Color(0xFFE5342B);
   static const capsule = Color(0xFF24262A);
+  static const capsuleLight = Color(0xFFFFFFFF);
+
+  // Settings tiles
+  static const blue = Color(0xFF0A7AFF);
+  static const indigo = Color(0xFF5856D6);
+  static const green = Color(0xFF2FB457);
+  static const gray = Color(0xFF8A8D94);
+  static const teal = Color(0xFF2AA5BC);
+  static const purple = Color(0xFFA550DB);
   static const primaryLightBar = Color(0xFF9CCBFF);
   static const success = Color(0xFF248A3D);
   static const activeGreen = Color(0xFF34C759);

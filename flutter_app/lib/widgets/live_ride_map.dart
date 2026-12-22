@@ -159,12 +159,24 @@ class _LiveRideMapCardState extends State<LiveRideMapCard> {
                             height: 18,
                             child: _dot(BikeColors.reserve)),
                     ]),
-                    const SimpleAttributionWidget(
-                      source: Text('OpenStreetMap contributors',
-                          style: TextStyle(fontSize: 10, color: Colors.black)),
-                      backgroundColor: Color(0xB3FFFFFF),
-                    ),
                   ],
+                ),
+                // Credit required by the map's licence.
+                const Positioned(
+                  right: 0,
+                  bottom: 0,
+                  child: IgnorePointer(
+                    child: ColoredBox(
+                      color: Color(0xB3FFFFFF),
+                      child: Padding(
+                        padding: EdgeInsets.fromLTRB(6, 2, 10, 3),
+                        child: Text('© OpenStreetMap contributors',
+                            textScaler: TextScaler.noScaling,
+                            style:
+                                TextStyle(fontSize: 10, color: Colors.black)),
+                      ),
+                    ),
+                  ),
                 ),
                 Positioned(
                   right: 12,

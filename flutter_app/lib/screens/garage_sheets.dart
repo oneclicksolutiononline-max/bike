@@ -1,13 +1,12 @@
-import 'dart:io';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
-import 'package:image_picker/image_picker.dart';
 import '../l10n/app_localizations.dart';
 import '../l10n/strings.dart';
 import '../services/ocr_service.dart';
 import '../state/bike_store.dart';
 import '../theme.dart';
 import '../utils.dart';
+import 'camera_screen.dart';
 import 'modals.dart';
 
 const _docTypes = {
@@ -55,10 +54,8 @@ Future<void> openDocumentSheet(BuildContext context, BikeStore store,
     renew == null ? 'Add document' : 'Renew ${renew['title']}',
     StatefulBuilder(builder: (ctx, setS) {
       Future<void> scan() async {
-        final x = await ImagePicker().pickImage(
-            source: ImageSource.camera, maxWidth: 1400, imageQuality: 80);
-        if (x == null || !ctx.mounted) return;
-        final f = File(x.path);
+        final f = await takePhoto(ctx, hint: 'Keep the whole paper in view');
+        if (f == null || !ctx.mounted) return;
         setS(() => scanMsg = l.checkingDots);
         var uploaded = true;
         try {

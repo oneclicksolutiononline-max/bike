@@ -67,11 +67,15 @@ class Section extends StatelessWidget {
   final Widget? headerAction;
   final List<Widget> children;
 
+  /// Settings style: rows on a rounded surface instead of the page.
+  final bool grouped;
+
   const Section({
     super.key,
     this.header,
     this.footer,
     this.headerAction,
+    this.grouped = false,
     required this.children,
   });
 
@@ -103,11 +107,31 @@ class Section extends StatelessWidget {
                 ],
               ),
             ),
-          const Divider(),
-          for (final c in children) ...[c, const Divider()],
+          if (grouped)
+            _GroupedRows(
+              child: Material(
+                color: p.surface,
+                borderRadius: BorderRadius.circular(16),
+                clipBehavior: Clip.antiAlias,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (int i = 0; i < children.length; i++) ...[
+                      if (i > 0) const Divider(indent: 16),
+                      children[i],
+                    ],
+                  ],
+                ),
+              ),
+            )
+          else ...[
+            const Divider(),
+            for (final c in children) ...[c, const Divider()],
+          ],
           if (footer != null)
             Padding(
-              padding: const EdgeInsets.only(top: 10),
+              padding: EdgeInsets.fromLTRB(
+                  grouped ? 16 : 0, 10, grouped ? 16 : 0, 0),
               child: Text(footer!,
                   style: TextStyle(fontSize: 13, height: 1.4, color: p.muted)),
             ),
@@ -115,6 +139,14 @@ class Section extends StatelessWidget {
       ),
     );
   }
+}
+
+class _GroupedRows extends InheritedWidget {
+  const _GroupedRows({required super.child});
+  static bool of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_GroupedRows>() != null;
+  @override
+  bool updateShouldNotify(_GroupedRows old) => false;
 }
 
 /// Glyph at the start of a list row. Only a warning gets a colour.
@@ -138,6 +170,9 @@ class IconTile extends StatelessWidget {
 class RowTile extends StatelessWidget {
   final IconData? icon;
   final Color? color;
+
+  /// Settings style: white glyph on a coloured square.
+  final Color? tile;
   final String title;
   final String? subtitle;
   final Color? subtitleColor;
@@ -155,6 +190,7 @@ class RowTile extends StatelessWidget {
     super.key,
     this.icon,
     this.color,
+    this.tile,
     required this.title,
     this.subtitle,
     this.subtitleColor,
@@ -170,14 +206,25 @@ class RowTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final grouped = _GroupedRows.of(context);
     final row = ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 58),
+      constraints: BoxConstraints(minHeight: grouped ? 54 : 58),
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 12),
+        padding: EdgeInsets.symmetric(
+            vertical: grouped ? 10 : 12, horizontal: grouped ? 16 : 0),
         child: Row(
           children: [
             if (icon != null) ...[
-              IconTile(icon!, color: color),
+              if (tile != null)
+                Container(
+                  width: 30,
+                  height: 30,
+                  decoration: BoxDecoration(
+                      color: tile, borderRadius: BorderRadius.circular(7.5)),
+                  child: Icon(icon, size: 18, color: Colors.white),
+                )
+              else
+                IconTile(icon!, color: color),
               const SizedBox(width: 16),
             ],
             Expanded(
@@ -205,13 +252,24 @@ class RowTile extends StatelessWidget {
             ),
             if (value != null) ...[
               const SizedBox(width: 12),
-              Text(value!,
-                  style: TextStyle(
-                      fontSize: 16,
-                      letterSpacing: -0.3,
-                      color: chevron ? p.muted : p.text,
-                      fontWeight: chevron ? FontWeight.w500 : FontWeight.w600,
-                      fontFeatures: const [FontFeature.tabularFigures()])),
+              Flexible(
+                flex: 0,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                      maxWidth: MediaQuery.sizeOf(context).width * 0.46),
+                  child: Text(value!,
+                      textAlign: TextAlign.end,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                          fontSize: 16,
+                          letterSpacing: -0.3,
+                          color: chevron ? p.muted : p.text,
+                          fontWeight:
+                              chevron ? FontWeight.w500 : FontWeight.w600,
+                          fontFeatures: const [FontFeature.tabularFigures()])),
+                ),
+              ),
             ],
             if (trailing != null) ...[const SizedBox(width: 8), trailing!],
             if (badge) ...[
@@ -553,4 +611,55 @@ class LoadFailed extends StatelessWidget {
           : error,
     );
   }
+}
+
+/// A page with one choice to make, marked with a tick, as in phone settings.
+class ChoicePage<T> extends StatefulWidget {
+  final String title;
+  final Map<T, String> options;
+  final T? value;
+  final String? footer;
+  final ValueChanged<T> onChanged;
+  const ChoicePage(
+      {super.key,
+      required this.title,
+      required this.options,
+      required this.value,
+      this.footer,
+      required this.onChanged});
+
+  @override
+  State<ChoicePage<T>> createState() => _ChoicePageState<T>();
+}
+
+class _ChoicePageState<T> extends State<ChoicePage<T>> {
+  late T? _value = widget.value;
+
+  @override
+  Widget build(BuildContext context) => AppPage(
+        title: widget.title,
+        children: [
+          Section(
+            grouped: true,
+            footer: widget.footer,
+            children: [
+              for (final o in widget.options.entries)
+                Semantics(
+                  selected: o.key == _value,
+                  child: RowTile(
+                    title: o.value,
+                    trailing: o.key == _value
+                        ? Icon(CupertinoIcons.checkmark_alt,
+                            size: 21, color: context.palette.accent)
+                        : null,
+                    onTap: () {
+                      setState(() => _value = o.key);
+                      widget.onChanged(o.key);
+                    },
+                  ),
+                ),
+            ],
+          ),
+        ],
+      );
 }

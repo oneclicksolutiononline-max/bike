@@ -11,7 +11,7 @@ import '../utils.dart';
 typedef LiveStatus = ({bool online, DateTime? at});
 
 /// Groups of server data. Each tab shows one of them.
-enum DataSection { home, trips, costs, reports, garage }
+enum DataSection { home, trips, money, reports, garage }
 
 /// Single source of truth for everything the tabs show.
 ///
@@ -31,12 +31,11 @@ class BikeStore extends ChangeNotifier {
 
   String? bikeId;
   String lastPurpose = 'personal';
-  String lastMode = 'gps_only';
 
   Map<String, dynamic>? dash;
   List history = [];
-  List fuelLogs = [];
-  List bills = [];
+  List transactions = [];
+  Map<String, dynamic> totals = const {};
   List docs = [];
   List services = [];
   List items = [];
@@ -44,6 +43,7 @@ class BikeStore extends ChangeNotifier {
   Map<String, dynamic>? report;
 
   String tripsMonth = Fmt.thisMonth();
+  String moneyMonth = Fmt.thisMonth();
   String reportPeriod = 'monthly';
   DateTime reportAnchor = DateTime.now();
   DateTimeRange? reportRange;
@@ -68,20 +68,23 @@ class BikeStore extends ChangeNotifier {
       dash?['selected_bike'] as Map<String, dynamic>?;
   List get bikes => (dash?['bikes'] as List?) ?? [];
   num? get latestOdoM => dash?['latest_odo_m'] as num?;
+
+  /// Last meter reading plus the distance tracked since then.
+  num? get currentOdoM => (dash?['current_odo_m'] ?? latestOdoM) as num?;
+  Map get lifetime => (dash?['lifetime'] as Map?) ?? const {};
   Map<String, dynamic>? get openRide =>
       dash?['open_ride'] as Map<String, dynamic>?;
   List get alerts => (dash?['alerts'] as List?) ?? [];
   List get bikeAlerts => (dash?['bike_alerts'] as List?) ?? [];
 
-  /// Newest first; empty while another month is open in Trips.
-  List<Map<String, dynamic>> get latestRides => tripsMonth != Fmt.thisMonth()
-      ? const []
-      : [
-          for (final g in history)
-            for (final i in ((g as Map)['items'] as List?) ?? const [])
-              if ((i as Map)['kind'] == 'ride' && i['distance_m'] != null)
+  /// Newest first. Empty while another month is open in Trips.
+  List<Map<String, dynamic>> get todaysTrips => [
+        for (final g in history)
+          if ((g as Map)['date'] == Fmt.todayYmd())
+            for (final i in (g['items'] as List?) ?? const [])
+              if ((i as Map)['kind'] == 'ride' && i['status'] != 'open')
                 Map<String, dynamic>.from(i),
-        ];
+      ];
 
   /// How far the petrol left in the tank should last.
   double? get rangeKm {
@@ -101,7 +104,6 @@ class BikeStore extends ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     bikeId = prefs.getString('mb_selected_bike');
     lastPurpose = prefs.getString('mb_last_purpose') ?? 'personal';
-    lastMode = prefs.getString('mb_last_mode') ?? 'gps_only';
     await sync.refreshCounts();
     await refresh();
     startLive();
@@ -155,8 +157,8 @@ class BikeStore extends ChangeNotifier {
       _bump(s);
     }
     history = [];
-    fuelLogs = [];
-    bills = [];
+    transactions = [];
+    totals = const {};
     docs = [];
     services = [];
     report = null;
@@ -182,18 +184,23 @@ class BikeStore extends ChangeNotifier {
     await prefs.setString('mb_selected_bike', bikeId!);
   }
 
-  Future<void> rememberRideChoice(String purpose, String mode) async {
+  Future<void> rememberPurpose(String purpose) async {
     lastPurpose = purpose;
-    lastMode = mode;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('mb_last_purpose', purpose);
-    await prefs.setString('mb_last_mode', mode);
   }
 
   void setTripsMonth(String month) {
     tripsMonth = month;
     history = [];
     _reload(DataSection.trips);
+  }
+
+  void setMoneyMonth(String month) {
+    moneyMonth = month;
+    transactions = [];
+    totals = const {};
+    _reload(DataSection.money);
   }
 
   void setReport({String? period, DateTime? anchor, DateTimeRange? range}) {
@@ -285,13 +292,12 @@ class BikeStore extends ChangeNotifier {
           final m = tripsMonth;
           await fetch('/api/history$q&month=$m', 'history_${id}_$m',
               (d) => history = (d['groups'] as List?) ?? []);
-        case DataSection.costs:
-          await Future.wait([
-            fetch('/api/fuel$q', 'fuel_$id',
-                (d) => fuelLogs = (d['fuel_logs'] as List?) ?? []),
-            fetch('/api/maintenance$q', 'maint_$id',
-                (d) => bills = (d['bills'] as List?) ?? []),
-          ]);
+        case DataSection.money:
+          final m = moneyMonth;
+          await fetch('/api/transactions$q&month=$m', 'money_${id}_$m', (d) {
+            transactions = (d['entries'] as List?) ?? [];
+            totals = Map<String, dynamic>.from((d['totals'] as Map?) ?? {});
+          });
         case DataSection.reports:
           final rq = _reportQuery;
           await fetch(

@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../../core/calc.dart';
 import '../../l10n/app_localizations.dart';
 import '../../services/gps_tracker.dart';
+import '../../state/account.dart';
 import '../../state/bike_store.dart';
 import '../../theme.dart';
 import '../../utils.dart';
@@ -13,19 +14,24 @@ import '../../widgets/live_ride_map.dart';
 import '../garage_screens.dart';
 import '../modals.dart';
 import '../ride_actions.dart';
-import '../trip_detail_screen.dart';
+import '../search_screen.dart';
+import 'trips_tab.dart' show tripTile;
 
 /// The bike's instrument cluster: range while parked, speed while riding.
 class HomeTab extends StatelessWidget {
   final BikeStore store;
   final GpsTracker gps;
   final RideActions actions;
+  final Account account;
+  final ValueChanged<int> goTo;
   final ScrollController scroll;
   const HomeTab({
     super.key,
     required this.store,
     required this.gps,
     required this.actions,
+    required this.account,
+    required this.goTo,
     required this.scroll,
   });
 
@@ -102,6 +108,12 @@ class HomeTab extends StatelessWidget {
           ),
         ),
         _LiveStatus(store: store),
+        IconButton(
+          tooltip: 'Search',
+          onPressed: () => openSearch(context,
+              store: store, actions: actions, account: account, goTo: goTo),
+          icon: Icon(CupertinoIcons.search, color: p.text, size: 23),
+        ),
         IconButton(
           tooltip: 'Alerts',
           onPressed: () =>
@@ -191,7 +203,7 @@ class HomeTab extends StatelessWidget {
     final meterOff = bike['distance_mode'] == 'gps_only' ||
         bike['meter_working'] == 0 ||
         store.latestOdoM == null;
-    final odo = meterOff ? dash['virtual_odo_m'] as num? : store.latestOdoM;
+    final odo = store.currentOdoM;
     final range = store.rangeKm;
     final pct = (fa['estimated_fuel_percent'] as num?)?.toDouble();
     final due = store.bikeAlerts.firstOrNull as Map?;
@@ -209,7 +221,7 @@ class HomeTab extends StatelessWidget {
             ? _dial(context, '${range.round()}', 'km left in the tank',
                 '${Fmt.litresShort(fa['estimated_fuel_ml'] as num?)} L at ${store.mileageKmpl!.toStringAsFixed(1)} km/L')
             : _dial(context, Fmt.km(dash['today_completed_m'] as num?),
-                'km today', 'Add a full tank to see range'),
+                'km today', ''),
       ),
       if (odo != null) ...[
         const SizedBox(height: 4),
@@ -224,8 +236,8 @@ class HomeTab extends StatelessWidget {
       ],
       const SizedBox(height: 28),
       SlideAction(
-          label: 'Slide to start ride',
-          onDone: () => actions.startRide(context)),
+          label: 'Slide to start trip',
+          onDone: () => actions.startTrip(context)),
       const SizedBox(height: 28),
       FigureRow([
         (
@@ -234,9 +246,9 @@ class HomeTab extends StatelessWidget {
           color: null
         ),
         (
-          value: Fmt.rsWhole(dash['today_net_earnings_paise'] as num?),
-          label: 'Earned today',
-          color: p.money(dash['today_net_earnings_paise'] as num?)
+          value: Fmt.rsWhole(dash['today_income_paise'] as num?),
+          label: 'Income today',
+          color: p.money(dash['today_income_paise'] as num?)
         ),
         (
           value: Fmt.rsWhole(dash['today_est_fuel_paise'] as num?),
@@ -245,6 +257,7 @@ class HomeTab extends StatelessWidget {
         ),
       ]),
       const SizedBox(height: 32),
+      _today(context),
       Section(
         header: l.comingUp,
         children: [
@@ -259,37 +272,83 @@ class HomeTab extends StatelessWidget {
               alertTile(context, store, a as Map),
         ],
       ),
-      if (store.latestRides.isNotEmpty)
-        Section(
-          header: 'Latest rides',
-          children: [
-            for (final r in store.latestRides.take(3)) _ride(context, r),
-          ],
-        ),
+      _soFar(context),
     ];
   }
 
-  Widget _ride(BuildContext context, Map<String, dynamic> r) {
-    final places = [r['start_place'], r['end_place']]
-        .map((x) => '${x ?? ''}')
-        .where((x) => x.isNotEmpty);
-    return RowTile(
-      icon: Icons.two_wheeler_rounded,
-      title: places.isEmpty ? 'Ride' : places.join(' → '),
-      subtitle:
-          '${Fmt.purpose(r['ride_purpose'])} · ${Fmt.todayRelativeTime(r['start_at']?.toString())}',
-      value: '${Fmt.km(r['distance_m'] as num?)} km',
-      chevron: true,
-      onTap: () => pushPage(
-        context,
-        'Trip',
-        TripDetailScreen(
-            api: store.api,
-            rideId: '${r['id']}',
-            initialRide: r,
-            onChanged: store.refresh),
-      ),
+  Widget _today(BuildContext context) {
+    final trips = store.todaysTrips;
+    return Section(
+      header: 'Today\'s trips',
+      headerAction: TextButton(
+          style: TextButton.styleFrom(
+              minimumSize: const Size(44, 32), padding: EdgeInsets.zero),
+          onPressed: () => goTo(1),
+          child: const Text('All trips')),
+      children: trips.isEmpty
+          ? const [
+              RowTile(
+                  title: 'No trips yet today',
+                  subtitle: 'Each trip appears here when you end it.')
+            ]
+          : [for (final r in trips) tripTile(context, store, r)],
     );
+  }
+
+  /// Everything the bike has cost and earned since it was added.
+  Widget _soFar(BuildContext context) {
+    final p = context.palette;
+    final t = store.lifetime;
+    if (t.isEmpty) return const SizedBox.shrink();
+    num n(String k) => (t[k] as num?) ?? 0;
+    final balance = n('balance_paise');
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      HeroFigure(
+          label: 'Spent on this bike so far',
+          value: Fmt.rsWhole(n('spent_paise')),
+          note: t['since'] == null
+              ? 'Nothing recorded yet'
+              : 'Since ${Fmt.date('${t['since']}')}, over ${Fmt.km(n('distance_m'))} km'),
+      const SizedBox(height: 14),
+      if (n('spent_paise') > 0) ...[
+        SplitBar([
+          (n('fuel_paise'), p.text),
+          (n('maint_paise'), BikeColors.primary),
+          (n('other_paise'), p.muted),
+        ]),
+        const SizedBox(height: 14),
+      ],
+      Section(children: [
+        RowTile(
+            title: 'Petrol',
+            subtitle: '${Fmt.litres(n('fuel_ml'))} L',
+            value: Fmt.rs(n('fuel_paise')),
+            onTap: () => goTo(2)),
+        RowTile(
+            title: 'Maintenance',
+            value: Fmt.rs(n('maint_paise')),
+            onTap: () => goTo(2)),
+        if (n('other_paise') > 0)
+          RowTile(
+              title: 'Other',
+              subtitle: 'Parking, toll, documents and more',
+              value: Fmt.rs(n('other_paise')),
+              onTap: () => goTo(2)),
+        RowTile(
+            title: 'Income',
+            value: Fmt.rs(n('income_paise')),
+            onTap: () => goTo(2)),
+        RowTile(
+            title: balance >= 0
+                ? 'Earned more than spent'
+                : 'Spent more than earned',
+            trailing: Text(Fmt.rs(balance.abs()),
+                style: TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                    color: p.money(balance)))),
+      ]),
+    ]);
   }
 
   // ---------- Riding ----------
@@ -314,7 +373,7 @@ class HomeTab extends StatelessWidget {
         CockpitGauge(
           value: (speed / 120).clamp(0, 1).toDouble(),
           labels: const ['0', '30', '60', '90', '120'],
-          semanticLabel: stopped ? 'Ride paused' : '$speed kilometres per hour',
+          semanticLabel: stopped ? 'Trip paused' : '$speed kilometres per hour',
           child: _dial(
               context,
               '$speed',
@@ -322,8 +381,8 @@ class HomeTab extends StatelessWidget {
               interrupted
                   ? 'Interrupted'
                   : paused
-                      ? l.ridePaused
-                      : l.rideActive),
+                      ? 'Paused'
+                      : 'Tracking'),
         ),
         const SizedBox(height: 4),
         Center(child: OdometerDrums(meters: gps.distanceM, minDigits: 3)),
@@ -336,7 +395,7 @@ class HomeTab extends StatelessWidget {
           child: Text(
             interrupted
                 ? '${l.rideInterrupted}. ${Fmt.km2(gps.distanceM)} km is saved on this phone.'
-                : 'This ride is open but this phone is not recording it. End it when you are done.',
+                : 'A trip is open, but this phone is not recording it. End it to start a new one.',
             style: const TextStyle(fontSize: 14.5, height: 1.4),
           ),
         ),
@@ -363,9 +422,9 @@ class HomeTab extends StatelessWidget {
             style: FilledButton.styleFrom(
                 backgroundColor: BikeColors.danger,
                 minimumSize: const Size(64, 64)),
-            onPressed: () => actions.endRide(context),
+            onPressed: () => actions.endTrip(context),
             icon: const Icon(CupertinoIcons.stop_fill, size: 19),
-            label: Text(l.endRide),
+            label: const Text('End trip'),
           ),
         ),
       ]),
@@ -395,14 +454,12 @@ class HomeTab extends StatelessWidget {
           plannedPath: poly.isEmpty ? const [] : BikeCalc.decodePolyline(poly),
           currentLat: gps.lastLat,
           currentLng: gps.lastLng,
-          badgeLabel: paused ? l.ridePaused : l.rideActive,
-          isPaused: stopped,
-          height: 260,
+          height: 320,
         ),
         const SizedBox(height: 32),
       ],
       Section(
-        header: 'Add to this ride',
+        header: 'Add to this trip',
         children: [
           RowTile(
               icon: CupertinoIcons.location_solid,

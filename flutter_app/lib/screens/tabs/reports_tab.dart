@@ -158,6 +158,9 @@ class ReportsTab extends StatelessWidget {
     final s = (report['summary'] as Map?) ?? {};
     num? n(String k) => s[k] as num?;
     String perUnit(String k) => n(k) == null ? '—' : Fmt.rs(n(k));
+    final income = n('total_income_paise') ?? 0;
+    final spent = n('total_spend_paise') ?? 0;
+    final jobs = (n('gross_receipts_paise') ?? 0) > 0;
     final from = DateTime.tryParse('${report['from']}');
     final to = DateTime.tryParse('${report['to']}');
     final buckets = from == null || to == null || store.reportPeriod == 'daily'
@@ -171,43 +174,43 @@ class ReportsTab extends StatelessWidget {
           value: Fmt.km(n('total_distance_m')),
           unit: 'km',
           note:
-              '${n('total_rides') ?? 0} rides · Personal ${Fmt.km(n('personal_distance_m'))} · Work ${Fmt.km(n('work_distance_m'))} km'),
+              '${n('total_rides') ?? 0} trips · Personal ${Fmt.km(n('personal_distance_m'))} · Work ${Fmt.km(n('work_distance_m'))} km'),
       if (buckets != null) ...[
         const SizedBox(height: 22),
         DistanceChart(values: buckets.values, labels: buckets.labels),
       ],
       const SizedBox(height: 26),
       FigureRow([
+        (value: Fmt.rsWhole(income), label: 'Income', color: p.money(income)),
+        (value: Fmt.rsWhole(spent), label: 'Spent', color: null),
         (
-          value: Fmt.rsWhole(n('net_earnings_paise')),
-          label: 'Net earned',
-          color: p.money(n('net_earnings_paise'))
-        ),
-        (
-          value: Fmt.rsWhole(n('total_spend_paise')),
-          label: 'Total spent',
-          color: null
-        ),
-        (
-          value: perUnit('earn_per_work_km_paise'),
-          label: 'Per work km',
-          color: null
+          value: Fmt.rsWhole(income - spent),
+          label: 'Balance',
+          color: p.money(income - spent)
         ),
       ]),
       const SizedBox(height: 32),
-      Section(header: 'Work earnings', children: [
+      Section(header: 'Income', children: [
+        if (jobs) ...[
+          RowTile(
+              title: 'Paid jobs, before fees',
+              value: Fmt.rs(n('gross_receipts_paise'))),
+          RowTile(title: 'Platform fees', value: Fmt.rs(n('deductions_paise'))),
+        ],
         RowTile(
-            title: 'Gross receipts', value: Fmt.rs(n('gross_receipts_paise'))),
-        RowTile(
-            title: 'Platform deductions', value: Fmt.rs(n('deductions_paise'))),
-        RowTile(
-            title: 'Net earnings',
-            subtitle: 'After fuel and direct costs',
-            value: Fmt.rs(n('net_earnings_paise'))),
-        RowTile(title: 'Per work km', value: perUnit('earn_per_work_km_paise')),
-        RowTile(title: 'Per paid km', value: perUnit('earn_per_paid_km_paise')),
-        RowTile(
-            title: 'Per work hour', value: perUnit('earn_per_work_hour_paise')),
+            title: jobs ? 'Other income' : 'Received',
+            value: Fmt.rs(n('other_income_paise'))),
+        RowTile(title: 'Total income', value: Fmt.rs(income)),
+        if (jobs) ...[
+          RowTile(
+              title: 'Kept after petrol and costs',
+              value: Fmt.rs(n('net_earnings_paise'))),
+          RowTile(
+              title: 'Per km worked', value: perUnit('earn_per_work_km_paise')),
+          RowTile(
+              title: 'Per hour worked',
+              value: perUnit('earn_per_work_hour_paise')),
+        ],
       ]),
       Section(header: 'Spending', children: [
         RowTile(
@@ -215,12 +218,12 @@ class ReportsTab extends StatelessWidget {
             subtitle: '${Fmt.litres(n('total_fuel_ml'))} L',
             value: Fmt.rs(n('total_fuel_paise'))),
         RowTile(
-            title: 'Petrol used on rides',
+            title: 'Petrol used on trips',
             subtitle: 'Estimate, not added to the total',
             value: Fmt.rs(n('est_fuel_used_paise'))),
         RowTile(title: 'Maintenance', value: Fmt.rs(n('total_maint_paise'))),
         RowTile(
-            title: 'Ride expenses', value: Fmt.rs(n('total_ride_exp_paise'))),
+            title: 'Other expenses', value: Fmt.rs(n('total_ride_exp_paise'))),
         if ((n('total_doc_paise') ?? 0) > 0)
           RowTile(title: 'Documents', value: Fmt.rs(n('total_doc_paise'))),
         RowTile(title: 'Total spent', value: Fmt.rs(n('total_spend_paise'))),

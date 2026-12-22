@@ -48,7 +48,10 @@ class _CameraScreenState extends State<CameraScreen>
           orElse: () => all.first);
       c = CameraController(back, ResolutionPreset.veryHigh, enableAudio: false);
       await c.initialize();
-      if (!mounted) return c.dispose();
+      if (!mounted) {
+        await c.dispose();
+        return;
+      }
       setState(() {
         _camera = c;
         _failed = false;

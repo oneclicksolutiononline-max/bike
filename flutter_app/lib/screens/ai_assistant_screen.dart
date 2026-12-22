@@ -9,8 +9,10 @@ import 'api_integrations_screen.dart';
 /// Claude AI Settings & Smart Analysis screen (`Settings > AI Assistant`).
 class AiAssistantScreen extends StatefulWidget {
   final BikeApi api;
+  final String email;
   final String? bikeId;
-  const AiAssistantScreen({super.key, required this.api, this.bikeId});
+  const AiAssistantScreen(
+      {super.key, required this.api, required this.email, this.bikeId});
 
   @override
   State<AiAssistantScreen> createState() => _AiAssistantScreenState();
@@ -184,8 +186,11 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
                       title: 'API key',
                       value: configured ? l.apiConnected : 'Not added',
                       chevron: true,
-                      onTap: () => pushPage(context, 'API keys',
-                              ApiIntegrationsScreen(api: widget.api))
+                      onTap: () => pushPage(
+                              context,
+                              'API keys',
+                              ApiIntegrationsScreen(
+                                  api: widget.api, email: widget.email))
                           .then((_) => _load()),
                     ),
                     if (models.isNotEmpty)

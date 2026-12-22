@@ -483,3 +483,25 @@ class LifeBar extends StatelessWidget {
         ),
       );
 }
+
+/// Parts of a whole, to scale.
+class SplitBar extends StatelessWidget {
+  final List<(num, Color)> parts;
+  const SplitBar(this.parts, {super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final shown = parts.where((x) => x.$1 > 0).toList();
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(4),
+      child: Row(children: [
+        for (final (i, (n, c)) in shown.indexed) ...[
+          if (i > 0) const SizedBox(width: 3),
+          Expanded(
+              flex: n.round().clamp(1, 1 << 30),
+              child: Container(height: 12, color: c)),
+        ],
+      ]),
+    );
+  }
+}

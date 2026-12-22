@@ -131,6 +131,24 @@ class Fmt {
     return t.isEmpty ? t : t[0].toUpperCase() + t.substring(1);
   }
 
+  static String trip(Map ride) =>
+      ride['trip_no'] == null ? 'Trip' : 'Trip ${ride['trip_no']}';
+
+  /// "Baner → Wakad", or null when neither end is known.
+  static String? route(Map ride) {
+    final ends = [ride['start_place'], ride['end_place']]
+        .map((x) => '${x ?? ''}'.trim())
+        .where((x) => x.isNotEmpty);
+    return ends.isEmpty ? null : ends.join(' → ');
+  }
+
+  /// "9:10 AM – 9:57 AM", or just the start while a trip is open.
+  static String timeSpan(Object? from, Object? to) => [from, to]
+      .whereType<String>()
+      .where((x) => x.isNotEmpty)
+      .map(time)
+      .join(' – ');
+
   static String thisMonth() => DateFormat('yyyy-MM').format(DateTime.now());
 
   static String maskDoc(String? s) {

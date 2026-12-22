@@ -11,6 +11,7 @@ Future<TestApp> _open(WidgetTester t, [FakeApi? api]) async {
   t.view.devicePixelRatio = 3;
   addTearDown(t.view.reset);
   final app = TestApp(api);
+  await app.signIn();
   await t.pumpWidget(app.widget);
   await t.pumpAndSettle();
   return app;
@@ -35,13 +36,15 @@ void main() {
     await _open(t);
     expect(find.bySemanticsLabel('24863.4 kilometres'), findsOneWidget);
     await _tapTab(t, 'Trips');
-    expect(find.text('Baner → Hinjawadi'), findsOneWidget);
-    await _tapTab(t, 'Costs');
+    expect(
+        find.textContaining('Baner → Hinjawadi').hitTestable(), findsOneWidget);
+    expect(find.text('Trip 2').hitTestable(), findsOneWidget);
+    await _tapTab(t, 'Transactions');
     expect(find.text('Spent this month'), findsOneWidget);
     await _tapTab(t, 'Reports');
-    expect(find.text('Work earnings'), findsOneWidget);
+    expect(find.text('Balance'), findsOneWidget);
     await _tapTab(t, 'More');
-    expect(find.text('Documents'), findsOneWidget);
+    expect(find.text('Asha Patil'), findsOneWidget);
     await t.pumpWidget(const SizedBox());
   });
 
@@ -62,7 +65,7 @@ void main() {
     expect(find.text('Insurance policy').hitTestable(), findsNothing);
     expect(find.text('Vehicles').hitTestable(), findsOneWidget);
     await _back(t);
-    expect(find.text('Slide to start ride').hitTestable(), findsOneWidget);
+    expect(find.text('Slide to start trip').hitTestable(), findsOneWidget);
     expect(exits, 0);
     await _back(t);
     expect(exits, 1);
@@ -89,25 +92,109 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text('Petrol'));
     await t.pumpAndSettle();
-    expect(find.text('Save fuel'), findsOneWidget);
+    expect(find.text('Scan bill to fill in'), findsOneWidget);
     await _back(t);
-    expect(find.text('Save fuel'), findsNothing);
-    expect(find.text('Slide to start ride').hitTestable(), findsOneWidget);
+    expect(find.text('Scan bill to fill in'), findsNothing);
+    expect(find.text('Slide to start trip').hitTestable(), findsOneWidget);
     await t.pumpWidget(const SizedBox());
   });
 
-  testWidgets('starting a ride needs a full slide, not a tap', (t) async {
-    await _open(t);
-    final slider = find.text('Slide to start ride');
+  testWidgets('a full slide starts tracking; ending shows the numbered trip',
+      (t) async {
+    final app = await _open(t);
+    final slider = find.text('Slide to start trip');
     await t.tap(slider);
     await t.pumpAndSettle();
-    expect(find.byTooltip('Close'), findsNothing);
     await t.drag(slider, const Offset(90, 0));
     await t.pumpAndSettle();
-    expect(find.byTooltip('Close'), findsNothing);
+    expect(gpsCalls, isNot(contains('start')));
+
     await t.drag(slider, const Offset(340, 0));
     await t.pumpAndSettle();
-    expect(find.text('Confirm & start ride'), findsOneWidget);
+    expect(gpsCalls, contains('start'));
+    expect(app.api.writes, contains('POST /api/rides/start'));
+    expect(app.api.bodies['/api/rides/start']!['at'], isNotNull);
+    expect(app.gps.serverRideId, 'srv_1');
+    expect(find.text('Tracking'), findsOneWidget);
+
+    // The phone was locked: the service kept these fixes for the app.
+    final now = DateTime.now().millisecondsSinceEpoch;
+    pendingFixes = [
+      for (var i = 0; i < 60; i++)
+        {
+          'ride_id': app.gps.localRideId,
+          'time_ms': now + i * 2000,
+          'mono_ms': 1000 + i * 2000,
+          'lat': 18.5 + i * 0.0002,
+          'lng': 73.8,
+          'accuracy': 6.0,
+          'speed': 11.0,
+        }
+    ];
+    await t.tap(find.text('End trip'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('End trip').last);
+    await t.pumpAndSettle();
+    final sent = app.api.bodies['/api/rides/srv_1/close']!;
+    expect(sent['gps_distance_m'], closeTo(1312, 30));
+    expect(sent['start_place'], 'Baner');
+    expect(sent['place'], 'Wakad');
+    expect(sent['track_polyline'], isNotEmpty);
+    expect(find.text('Trip 3').hitTestable(), findsWidgets);
+    expect(app.gps.localRideId, isNull);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a trip made offline is queued with its start and end',
+      (t) async {
+    final app = await _open(t);
+    app.api.offline = true;
+    await t.drag(find.text('Slide to start trip'), const Offset(340, 0));
+    await t.pumpAndSettle();
+    final id = app.gps.localRideId;
+    await t.tap(find.text('End trip'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('End trip').last);
+    await t.pumpAndSettle();
+    expect([for (final q in app.sync.queued) q['type']],
+        ['ride_start', 'ride_close']);
+    expect(app.sync.queued.last['path'], '/api/rides/{{RIDE_ID:$id}}/close');
+    expect(app.sync.queued.first['body']['client_ride_id'], id);
+    await t.pump(const Duration(seconds: 3));
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('no trip starts without location permission', (t) async {
+    locationAllowed = false;
+    addTearDown(() => locationAllowed = true);
+    final app = await _open(t);
+    await t.drag(find.text('Slide to start trip'), const Offset(340, 0));
+    await t.pumpAndSettle();
+    expect(find.text('Location is off for My Bike'), findsOneWidget);
+    expect(app.api.writes, isEmpty);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('search finds screens and records from one letter, never blank',
+      (t) async {
+    await _open(t);
+    await t.tap(find.byTooltip('Search'));
+    await t.pumpAndSettle();
+    expect(find.text('Suggestions'), findsOneWidget);
+    await t.enterText(find.byType(EditableText), 'b');
+    await t.pump(const Duration(milliseconds: 400));
+    await t.pumpAndSettle();
+    expect(find.text('Your records'), findsOneWidget);
+    await t.enterText(find.byType(EditableText), 'garage');
+    await t.pump(const Duration(milliseconds: 400));
+    await t.pumpAndSettle();
+    expect(find.text('Sample Auto Garage'), findsOneWidget);
+    await t.enterText(find.byType(EditableText), 'zzqx');
+    await t.pump(const Duration(milliseconds: 400));
+    await t.pumpAndSettle();
+    expect(
+        find.textContaining('Nothing is recorded with "zzqx"'), findsOneWidget);
+    expect(find.text('Start trip'), findsOneWidget);
     await t.pumpWidget(const SizedBox());
   });
 
@@ -129,18 +216,20 @@ void main() {
     app.api.failGets = false;
     await t.pump(BikeStore.liveInterval);
     await t.pumpAndSettle();
-    expect(find.text('Baner → Hinjawadi'), findsOneWidget);
+    expect(
+        find.textContaining('Baner → Hinjawadi').hitTestable(), findsOneWidget);
     await t.pumpWidget(const SizedBox());
   });
 
   testWidgets('theme choice reaches the first page of a tab', (t) async {
     await _open(t);
     await _tapTab(t, 'More');
-    await t.scrollUntilVisible(find.text('Dark'), 200,
+    await t.scrollUntilVisible(find.text('Appearance'), 200,
         scrollable: find.byType(Scrollable).hitTestable().first);
-    await t.ensureVisible(find.text('Dark'));
     await t.drag(
         find.byType(Scrollable).hitTestable().first, const Offset(0, -150));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Appearance'));
     await t.pumpAndSettle();
     await t.tap(find.text('Dark'));
     await t.pumpAndSettle();

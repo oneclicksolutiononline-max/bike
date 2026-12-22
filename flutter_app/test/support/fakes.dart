@@ -21,6 +21,36 @@ class FakeApi extends BikeApi {
   Map<String, dynamic>? openRide;
   bool hasBike = true;
   bool failGets = false;
+  bool offline = false;
+  final Map<String, Map<String, dynamic>> bodies = {};
+  final Map<String, ApiResult> replies = {};
+
+  Map<String, dynamic> _reply(String path, Map<String, dynamic> body) {
+    if (path == '/api/rides/start') {
+      return {
+        'ok': true,
+        'ride': {'id': 'srv_1', 'status': 'open'},
+      };
+    }
+    if (path.endsWith('/close')) {
+      return {
+        'ok': true,
+        'ride': {
+          ..._ride(
+              'srv_1',
+              'personal',
+              '${body['start_place']}',
+              '${body['place']}',
+              (body['gps_distance_m'] as num).toInt(),
+              9,
+              0),
+          'trip_no': 3,
+          'elapsed_sec': body['elapsed_sec'],
+        },
+      };
+    }
+    return {'ok': true};
+  }
 
   /// Empty by default: a route line needs the native map view.
   String tripPolyline = '';
@@ -76,10 +106,119 @@ class FakeApi extends BikeApi {
   Future<ApiResult> send(String method, String path,
       {Map<String, dynamic>? body, String? idemKey}) async {
     writes.add('$method $path');
-    return ApiResult(200, true, {'ok': true});
+    bodies[path] = body ?? const {};
+    if (offline) {
+      return ApiResult(0, false, {'offline': true, 'error': 'Offline'});
+    }
+    return replies[path] ?? ApiResult(200, true, _reply(path, body ?? {}));
   }
 
   Map<String, dynamic> _body(String path) {
+    if (path.startsWith('/api/search')) {
+      final q = Uri.parse(path).queryParameters['q']!.toLowerCase();
+      return {
+        'results': [
+          for (final r in [
+            {
+              'kind': 'maintenance',
+              'id': 'b1',
+              'date': ymd(-12),
+              'title': 'Sample Auto Garage',
+              'detail': 'Engine oil, Oil filter',
+              'amount_paise': 84000,
+            },
+            {
+              'kind': 'ride',
+              'id': 'r1',
+              'date': ymd(0),
+              'trip_no': 2,
+              'title': 'Baner → Hinjawadi',
+              'distance_m': 18400,
+            },
+          ])
+            if ('${r['title']} ${r['detail']}'.toLowerCase().contains(q)) r
+        ],
+      };
+    }
+    if (path.startsWith('/api/trips/months')) {
+      return {
+        'months': [
+          for (final (i, km) in [74, 612, 540].indexed)
+            {
+              'month': DateFormat('yyyy-MM').format(
+                  DateTime(DateTime.now().year, DateTime.now().month - i)),
+              'trips': 3 + i * 20,
+              'days': 2 + i * 9,
+              'distance_m': km * 1000,
+              'fuel_cost_paise': km * 190,
+            },
+        ],
+      };
+    }
+    if (path.startsWith('/api/transactions')) {
+      return {
+        'totals': {
+          'fuel_paise': 189700,
+          'maint_paise': 84000,
+          'other_paise': 10000,
+          'spent_paise': 283700,
+          'income_paise': 145000,
+        },
+        'entries': [
+          {
+            'id': 'i1',
+            'kind': 'income',
+            'direction': 'in',
+            'date': ymd(0),
+            'title': 'Rapido',
+            'amount_paise': 61400,
+            'note': 'Evening rides',
+          },
+          {
+            'id': 'f0',
+            'kind': 'fuel',
+            'direction': 'out',
+            'date': ymd(-1),
+            'title': 'City Fuel Station',
+            'qty_ml': 5200,
+            'rate_paise': 10540,
+            'amount_paise': 54808,
+            'photos': ['receipt/a.jpg'],
+          },
+          {
+            'id': 'e1',
+            'kind': 'expense',
+            'direction': 'out',
+            'date': ymd(-1),
+            'title': 'parking',
+            'amount_paise': 2000,
+          },
+          {
+            'id': 'b1',
+            'kind': 'maintenance',
+            'direction': 'out',
+            'date': ymd(-12),
+            'title': 'Sample Auto Garage',
+            'amount_paise': 84000,
+            'labour_paise': 24000,
+            'items': [
+              {
+                'name': 'Engine oil',
+                'qty': 1,
+                'unit_rate_paise': 42000,
+                'total_paise': 42000
+              },
+              {
+                'name': 'Oil filter',
+                'qty': 2,
+                'unit_rate_paise': 9000,
+                'total_paise': 18000
+              },
+            ],
+          },
+        ],
+      };
+    }
     if (path.startsWith('/api/dashboard')) {
       if (!hasBike) {
         return {'ok': true, 'bikes': [], 'selected_bike': null, 'alerts': []};
@@ -91,6 +230,19 @@ class FakeApi extends BikeApi {
         'latest_reading': {'reading_at': isoAt(0, 9, 12)},
         'latest_odo_m': latestOdoM,
         'open_ride': openRide,
+        'today_income_paise': 61400,
+        'lifetime': {
+          'since': ymd(-90),
+          'fuel_paise': 912400,
+          'fuel_ml': 86500,
+          'maint_paise': 340000,
+          'other_paise': 46000,
+          'spent_paise': 1298400,
+          'income_paise': 1480000,
+          'balance_paise': 181600,
+          'distance_m': 4712000,
+          'trips': 212,
+        },
         'today_completed_m': 42600,
         'today_est_fuel_paise': 8160,
         'today_net_earnings_paise': 61400,
@@ -118,7 +270,7 @@ class FakeApi extends BikeApi {
             'date': ymd(0),
             'total_distance_m': 42600,
             'items': [
-              _ride('r1', 'rapido', 'Baner', 'Hinjawadi', 18400, 8, 40),
+              _ride('r1', 'rapido', 'Baner', 'Hinjawadi', 18400, 8, 40, no: 2),
               _ride('r2', 'personal', 'Home', 'Market', 24200, 7, 5),
             ],
           },
@@ -200,6 +352,8 @@ class FakeApi extends BikeApi {
           'total_maint_paise': 84000,
           'total_ride_exp_paise': 6000,
           'total_spend_paise': 279700,
+          'other_income_paise': 145000,
+          'total_income_paise': 1333000,
         },
         'daily': [
           for (final (i, km) in [184, 236, 291, 201].indexed)
@@ -292,20 +446,33 @@ class FakeApi extends BikeApi {
         'master_key_configured': true,
         'integrations': [
           {
-            'id': 'google_routes',
-            'label': 'Google Routes API',
-            'status': 'connected',
-            'configured': true,
-            'enabled': true,
-            'masked_key': 'AIza••••••1234',
+            'id': 'anthropic',
+            'label': 'Anthropic Claude API',
+            'status': 'not_configured',
+            'configured': false,
           },
+          for (final (id, label, ok) in [
+            ('google_routes', 'Google Routes API', true),
+            ('google_places', 'Google Places API', true),
+            ('google_geocoding', 'Google Geocoding API', false),
+          ])
+            {
+              'id': id,
+              'label': label,
+              'status': ok ? 'connected' : 'not_configured',
+              'configured': ok,
+              'enabled': true,
+              'last_tested_at': DateTime.now().toIso8601String(),
+              'masked_key': ok ? 'AIza••••••1234' : null,
+            },
         ],
       };
     }
     if (path.startsWith('/api/rides/')) {
       return {
         'ride': {
-          ..._ride('r1', 'rapido', 'Baner', 'Hinjawadi', 18400, 8, 40),
+          ..._ride('r1', 'rapido', 'Baner', 'Hinjawadi', 18400, 8, 40,
+              no: path.endsWith('srv_1') ? 3 : 2),
           'business_date': ymd(0),
           'elapsed_sec': 2820,
           'moving_sec': 2460,
@@ -313,7 +480,8 @@ class FakeApi extends BikeApi {
           'est_fuel_ml': 333,
           'est_fuel_cost_paise': 3510,
           'net_earnings_paise': 21400,
-          'planned_polyline': tripPolyline,
+          'fuel_price_used_paise': 10540,
+          'track_polyline': tripPolyline,
         },
         'jobs': [
           {
@@ -330,7 +498,8 @@ class FakeApi extends BikeApi {
   }
 
   Map<String, dynamic> _ride(String id, String purpose, String a, String b,
-          int m, int hour, int minute) =>
+          int m, int hour, int minute,
+          {int no = 1}) =>
       {
         'kind': 'ride',
         'id': id,
@@ -339,6 +508,10 @@ class FakeApi extends BikeApi {
         'end_place': b,
         'distance_m': m,
         'distance_source': 'gps',
+        'status': 'closed',
+        'trip_no': no,
+        'est_fuel_cost_paise': (m * 0.19).round(),
+        'end_at': isoAt(0, hour, minute + 40),
         'start_at': isoAt(0, hour, minute),
         'business_date': ymd(0),
       };
@@ -348,6 +521,20 @@ class FakeApi extends BikeApi {
 class FakeSync extends SyncEngine {
   FakeSync(super.api);
   int flushes = 0;
+  final queued = <Map<String, dynamic>>[];
+
+  @override
+  Future<String> enqueue({
+    required String entityType,
+    String? entityId,
+    required String method,
+    required String path,
+    Map<String, dynamic>? body,
+    String? dependsOn,
+  }) async {
+    queued.add({'type': entityType, 'path': path, 'body': body});
+    return 'q${queued.length}';
+  }
 
   @override
   Future<void> refreshCounts() async {}

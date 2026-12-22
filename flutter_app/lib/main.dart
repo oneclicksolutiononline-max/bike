@@ -5,13 +5,16 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'api_client.dart';
 import 'l10n/app_localizations.dart';
 import 'screens/home_shell.dart';
-import 'screens/pin_screen.dart';
+import 'screens/login_screen.dart';
+import 'screens/setup_guide.dart';
+import 'services/app_lock.dart';
 import 'services/gps_tracker.dart';
 import 'services/notification_service.dart';
-import 'services/secure_session.dart';
 import 'services/sync_engine.dart';
 import 'services/updater_service.dart';
+import 'state/account.dart';
 import 'theme.dart';
+import 'widgets/ios_ui.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -25,18 +28,20 @@ class MyBikeNativeApp extends StatefulWidget {
   State<MyBikeNativeApp> createState() => _MyBikeNativeAppState();
 }
 
+enum _Stage { starting, noConnection, signedOut, setup, ready }
+
 class _MyBikeNativeAppState extends State<MyBikeNativeApp> {
   final BikeApi _api = BikeApi();
-  late final SyncEngine _sync = SyncEngine(_api);
+  late final Account _account = Account(_api);
+  late SyncEngine _sync = SyncEngine(_api);
   final GpsTracker _gps = GpsTracker();
   final UpdaterService _updater = UpdaterService();
 
   ThemeMode _themeMode = ThemeMode.dark;
-  bool _booted = false;
-  bool _pinSet = false;
-  bool _offline = false;
-  bool _enrolledLocally = false;
-  bool _authed = false;
+  _Stage _stage = _Stage.starting;
+  String? _googleClientId;
+
+  static String _setupKey(String userId) => 'mb_setup_done_$userId';
 
   @override
   void initState() {
@@ -52,31 +57,73 @@ class _MyBikeNativeAppState extends State<MyBikeNativeApp> {
   }
 
   Future<void> _boot() async {
-    await _api.init();
-    await _gps.initAndRecover();
-    await _updater.init();
+    setState(() => _stage = _Stage.starting);
     final prefs = await SharedPreferences.getInstance();
     _themeMode = switch (prefs.getString('mb_theme')) {
       'light' => ThemeMode.light,
       'system' => ThemeMode.system,
       _ => ThemeMode.dark,
     };
-    _enrolledLocally = await SecureSession.isDeviceEnrolled();
+    await Future.wait([_api.init(), AppLock.init(), _updater.init()]);
+    await _gps.initAndRecover();
 
+    final known = _api.hasSession && await _account.restore();
+    if (known) {
+      // Open at once with what is on the phone; the server is asked meanwhile.
+      await _enter();
+      unawaited(_confirmSession());
+      return;
+    }
     final res = await _api.get('/api/auth/status');
     if (!mounted) return;
-    setState(() {
-      _booted = true;
-      _offline = res.isOffline;
-      _pinSet = res.data['pin_set'] == true;
-      _authed = res.ok && res.data['authenticated'] == true;
-    });
-    if (_authed) _afterUnlock();
+    _googleClientId = res.data['google_client_id']?.toString();
+    if (res.isOffline) {
+      setState(() => _stage = _Stage.noConnection);
+    } else if (res.ok && res.data['authenticated'] == true) {
+      await _signedIn(Map<String, dynamic>.from(res.data['user'] as Map),
+          existing: true);
+    } else {
+      setState(() => _stage = _Stage.signedOut);
+    }
   }
 
-  void _afterUnlock() {
+  Future<void> _confirmSession() async {
+    final res = await _api.get('/api/auth/status');
+    if (!mounted || !res.ok) return;
+    _googleClientId = res.data['google_client_id']?.toString();
+    if (res.data['authenticated'] == true) {
+      await _account.set(Map<String, dynamic>.from(res.data['user'] as Map));
+    } else {
+      _sessionExpired();
+    }
+  }
+
+  Future<void> _signedIn(Map<String, dynamic> user,
+      {bool existing = false}) async {
+    await _account.set(user);
+    if (existing) {
+      // Someone updating from an older version has already set the app up.
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_setupKey(_account.id), true);
+    }
+    await _enter();
+  }
+
+  Future<void> _enter() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    _sync = SyncEngine(_api);
+    setState(() => _stage = prefs.getBool(_setupKey(_account.id)) == true
+        ? _Stage.ready
+        : _Stage.setup);
     unawaited(_sync.flush());
     unawaited(_updater.checkForUpdate());
+  }
+
+  Future<void> _setupDone() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_setupKey(_account.id), true);
+    if (mounted) setState(() => _stage = _Stage.ready);
   }
 
   Future<void> _setTheme(ThemeMode mode) async {
@@ -85,10 +132,17 @@ class _MyBikeNativeAppState extends State<MyBikeNativeApp> {
     await prefs.setString('mb_theme', mode.name);
   }
 
-  Future<void> _logout() async {
+  void _sessionExpired() {
+    if (!mounted || _gps.localRideId != null) return;
+    setState(() => _stage = _Stage.signedOut);
+  }
+
+  Future<void> _signOut() async {
     await _api.send('POST', '/api/auth/logout');
     await _api.clearSession();
-    if (mounted) setState(() => _authed = false);
+    await _account.clear();
+    await AppLock.reset();
+    if (mounted) setState(() => _stage = _Stage.signedOut);
   }
 
   @override
@@ -102,39 +156,60 @@ class _MyBikeNativeAppState extends State<MyBikeNativeApp> {
       theme: BikeTheme.light(),
       darkTheme: BikeTheme.dark(),
       themeMode: _themeMode,
-      home: !_booted
-          ? const Scaffold(
-              body: Center(child: CupertinoActivityIndicator(radius: 14)))
-          : !_authed
-              ? PinUnlockScreen(
-                  api: _api,
-                  pinSet: _pinSet,
-                  offlineMode: _offline,
-                  enrolledLocally: _enrolledLocally,
-                  onRetryOnline: _boot,
-                  onUnlocked: () {
-                    setState(() {
-                      _pinSet = true;
-                      _enrolledLocally = true;
-                      _authed = true;
-                    });
-                    _afterUnlock();
-                  },
-                )
-              : HomeShell(
-                  api: _api,
-                  sync: _sync,
-                  gps: _gps,
-                  updater: _updater,
-                  themeMode: _themeMode,
-                  onThemeChanged: _setTheme,
-                  onLogout: _logout,
-                  onSessionExpired: () => setState(() {
-                    _authed = false;
-                    _pinSet = true;
-                    _offline = false;
-                  }),
-                ),
+      builder: (_, child) => _stage == _Stage.starting
+          ? child!
+          : AppLockGate(active: _stage == _Stage.ready, child: child!),
+      home: switch (_stage) {
+        _Stage.starting => const Scaffold(
+            body: Center(child: CupertinoActivityIndicator(radius: 14))),
+        _Stage.noConnection => _NoConnection(onRetry: _boot),
+        _Stage.signedOut => LoginScreen(
+            api: _api,
+            googleClientId: _googleClientId,
+            onSignedIn: _signedIn,
+          ),
+        _Stage.setup => SetupGuide(api: _api, onDone: _setupDone),
+        _Stage.ready => HomeShell(
+            key: ValueKey(_account.id),
+            api: _api,
+            account: _account,
+            sync: _sync,
+            gps: _gps,
+            updater: _updater,
+            themeMode: _themeMode,
+            onThemeChanged: _setTheme,
+            onLogout: _signOut,
+            onSessionExpired: _sessionExpired,
+          ),
+      },
     );
   }
+}
+
+class _NoConnection extends StatelessWidget {
+  final VoidCallback onRetry;
+  const _NoConnection({required this.onRetry});
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        body: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(22),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const EmptyState(
+                  icon: CupertinoIcons.wifi_slash,
+                  title: 'No internet connection',
+                  message:
+                      'My Bike needs the internet the first time you sign in. After that it also works offline.',
+                ),
+                FilledButton(
+                    onPressed: onRetry, child: const Text('Try again')),
+              ],
+            ),
+          ),
+        ),
+      );
 }

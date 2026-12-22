@@ -7,11 +7,12 @@ import '../l10n/app_localizations.dart';
 import '../services/gps_tracker.dart';
 import '../services/sync_engine.dart';
 import '../services/updater_service.dart';
+import '../state/account.dart';
 import '../state/bike_store.dart';
 import '../theme.dart';
 import '../widgets/update_banner.dart';
 import 'ride_actions.dart';
-import 'tabs/costs_tab.dart';
+import 'tabs/transactions_tab.dart';
 import 'tabs/home_tab.dart';
 import 'tabs/more_tab.dart';
 import 'tabs/reports_tab.dart';
@@ -23,6 +24,7 @@ import 'tabs/trips_tab.dart';
 /// Home, and only from Home out of the app.
 class HomeShell extends StatefulWidget {
   final BikeApi api;
+  final Account account;
   final SyncEngine sync;
   final GpsTracker gps;
   final UpdaterService updater;
@@ -34,6 +36,7 @@ class HomeShell extends StatefulWidget {
   const HomeShell({
     super.key,
     required this.api,
+    required this.account,
     required this.sync,
     required this.gps,
     required this.updater,
@@ -76,6 +79,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     unawaited(_store.init());
     _startUpdateTimer();
+    widget.gps.endRequested.addListener(_endFromNotification);
+    WidgetsBinding.instance
+        .addPostFrameCallback((_) => widget.gps.checkEndRequest());
   }
 
   @override
@@ -94,6 +100,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _updateTimer?.cancel();
+    widget.gps.endRequested.removeListener(_endFromNotification);
     _store.dispose();
     _theme.dispose();
     for (final c in _scrolls) {
@@ -109,10 +116,28 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       _startUpdateTimer();
       unawaited(widget.sync.flush().then((_) => _store.pollNow()));
       unawaited(widget.updater.checkForUpdate());
+      unawaited(widget.gps.catchUp());
+      unawaited(widget.gps.checkEndRequest());
     } else if (state == AppLifecycleState.paused) {
       _store.stopLive();
       _updateTimer?.cancel();
     }
+  }
+
+  void _endFromNotification() {
+    if (!widget.gps.endRequested.value) return;
+    widget.gps.endRequested.value = false;
+    if (_tab != 0) _select(0);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final home = _navKeys[0].currentContext;
+      if (home != null) unawaited(_actions.endTrip(home));
+    });
+  }
+
+  /// Opens a tab at its first page, for search results and links.
+  void _goTo(int i) {
+    _navKeys[i].currentState?.popUntil((r) => r.isFirst);
+    if (i != _tab) _select(i);
   }
 
   void _select(int i) {
@@ -157,13 +182,18 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
             store: _store,
             gps: widget.gps,
             actions: _actions,
+            account: widget.account,
+            goTo: _goTo,
             scroll: _scrolls[0]),
         1 => TripsTab(store: _store, scroll: _scrolls[1]),
-        2 => CostsTab(store: _store, actions: _actions, scroll: _scrolls[2]),
+        2 => TransactionsTab(
+            store: _store, actions: _actions, scroll: _scrolls[2]),
         3 => ReportsTab(store: _store, scroll: _scrolls[3]),
         _ => MoreTab(
             store: _store,
+            account: widget.account,
             actions: _actions,
+            goTo: _goTo,
             gps: widget.gps,
             updater: widget.updater,
             themeMode: _theme,
@@ -175,7 +205,13 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    final titles = [l.tabHome, l.tabTrips, l.tabCosts, l.tabReports, l.tabMore];
+    final titles = [
+      l.tabHome,
+      l.tabTrips,
+      'Transactions',
+      l.tabReports,
+      l.tabMore
+    ];
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
@@ -233,7 +269,7 @@ class _TabBar extends StatelessWidget {
   static const _icons = [
     CupertinoIcons.house_fill,
     CupertinoIcons.map_fill,
-    CupertinoIcons.creditcard_fill,
+    CupertinoIcons.arrow_right_arrow_left,
     CupertinoIcons.chart_bar_fill,
     CupertinoIcons.ellipsis,
   ];
@@ -270,7 +306,7 @@ class _TabBar extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(14, 14, 14, 0),
           child: Row(
             children: [
-              Expanded(child: _capsule()),
+              Expanded(child: _capsule(context.palette)),
               const SizedBox(width: 10),
               Semantics(
                 button: true,
@@ -300,42 +336,57 @@ class _TabBar extends StatelessWidget {
     );
   }
 
-  Widget _capsule() => Container(
+  // "Transactions" needs more room than the others.
+  static const _share = [1.0, 0.95, 1.5, 1.05, 0.95];
+
+  Widget _capsule(BikePalette p) => Container(
         height: 64,
         padding: const EdgeInsets.all(5),
         decoration: BoxDecoration(
-          color: BikeColors.capsule,
+          color: p.isDark ? BikeColors.capsule : BikeColors.capsuleLight,
           borderRadius: BorderRadius.circular(32),
-          border: Border.all(color: Colors.white12),
+          border: Border.all(color: p.isDark ? Colors.white12 : p.separator),
+          boxShadow: p.isDark
+              ? null
+              : const [
+                  BoxShadow(
+                      color: Color(0x1A000000),
+                      blurRadius: 18,
+                      offset: Offset(0, 6))
+                ],
         ),
         child: LayoutBuilder(builder: (context, box) {
-          final w = box.maxWidth / labels.length;
+          final unit = box.maxWidth / _share.reduce((a, b) => a + b);
+          final before =
+              _share.take(index).fold<double>(0, (a, b) => a + b) * unit;
           return Stack(
             children: [
               AnimatedPositioned(
                 duration: const Duration(milliseconds: 320),
                 curve: Curves.easeOutCubic,
-                left: w * index,
+                left: before,
                 top: 0,
                 bottom: 0,
-                width: w,
+                width: _share[index] * unit,
                 child: DecoratedBox(
                     decoration: BoxDecoration(
-                        color: Colors.white,
+                        color: p.isDark ? Colors.white : BikeColors.lightText,
                         borderRadius: BorderRadius.circular(27))),
               ),
               Row(children: [
                 for (int i = 0; i < labels.length; i++)
-                  Expanded(child: _item(i)),
+                  SizedBox(width: _share[i] * unit, child: _item(i, p)),
               ]),
             ],
           );
         }),
       );
 
-  Widget _item(int i) {
+  Widget _item(int i, BikePalette p) {
     final on = i == index;
-    final c = on ? Colors.black : const Color(0xFFB9BCC2);
+    final c = on
+        ? (p.isDark ? Colors.black : Colors.white)
+        : (p.isDark ? const Color(0xFFB9BCC2) : const Color(0xFF5F636B));
     return Semantics(
       selected: on,
       button: true,
@@ -352,15 +403,21 @@ class _TabBar extends StatelessWidget {
               child: Icon(_icons[i], size: 21, color: c),
             ),
             const SizedBox(height: 3),
-            Text(labels[i],
-                maxLines: 1,
-                // The bar has a fixed height.
-                textScaler: TextScaler.noScaling,
-                style: TextStyle(
-                    fontSize: 10.5,
-                    letterSpacing: -0.1,
-                    fontWeight: FontWeight.w600,
-                    color: c)),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(labels[i],
+                    maxLines: 1,
+                    // The bar has a fixed height.
+                    textScaler: TextScaler.noScaling,
+                    style: TextStyle(
+                        fontSize: 10.5,
+                        letterSpacing: -0.15,
+                        fontWeight: FontWeight.w600,
+                        color: c)),
+              ),
+            ),
           ],
         ),
       ),

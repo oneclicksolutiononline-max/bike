@@ -1,0 +1,243 @@
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart';
+import '../state/account.dart';
+import '../state/bike_store.dart';
+import '../theme.dart';
+import '../utils.dart';
+import '../widgets/cockpit.dart';
+import '../widgets/ios_ui.dart';
+import 'camera_screen.dart';
+import 'crop_screen.dart';
+import 'modals.dart' show showBikeSheet;
+import 'profile_fields.dart';
+
+class Avatar extends StatelessWidget {
+  final Account account;
+  final double size;
+  const Avatar({super.key, required this.account, this.size = 60});
+
+  @override
+  Widget build(BuildContext context) {
+    final key = account['photo_key'];
+    final letters = Center(
+      child: Text(account.initials,
+          textScaler: TextScaler.noScaling,
+          style: TextStyle(
+              fontSize: size * 0.38,
+              fontWeight: FontWeight.w600,
+              color: Colors.white)),
+    );
+    return ClipOval(
+      child: Container(
+        width: size,
+        height: size,
+        color: BikeColors.gray,
+        child: key == null
+            ? letters
+            : Image.network(account.api.mediaUrl(key),
+                headers: account.api.mediaHeaders(),
+                fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) => letters),
+      ),
+    );
+  }
+}
+
+class ProfileScreen extends StatefulWidget {
+  final Account account;
+  final BikeStore store;
+  const ProfileScreen({super.key, required this.account, required this.store});
+
+  @override
+  State<ProfileScreen> createState() => _ProfileScreenState();
+}
+
+class _ProfileScreenState extends State<ProfileScreen> {
+  bool _uploading = false;
+  Account get a => widget.account;
+
+  Future<void> _photo() async {
+    final f = await takePhoto(context, hint: 'Take a photo or pick one');
+    if (f == null || !mounted) return;
+    final cut = await cropPhoto(context, f, circle: true);
+    if (cut == null || !mounted) return;
+    setState(() => _uploading = true);
+    String? error;
+    try {
+      final key = await a.api.uploadFile(cut, 'profile');
+      error = await a.save({'photo_key': key});
+    } catch (_) {
+      error = 'The photo could not be uploaded.';
+    }
+    if (!mounted) return;
+    setState(() => _uploading = false);
+    if (error != null) showSnack(context, error, error: true);
+  }
+
+  Future<void> _basics() async {
+    final form = ProfileForm()
+      ..fill({
+        for (final k in [
+          'first_name',
+          'surname',
+          'birth_date',
+          'country',
+          'phone'
+        ])
+          k: a[k]
+      });
+    await _sheet('Personal details',
+        ProfileFormFields(form: form, email: a.email), () => form.values);
+  }
+
+  Future<void> _text(String field, {bool number = false}) async {
+    final c = TextEditingController(text: a[field] ?? '');
+    await _sheet(
+        profileLabels[field]!,
+        TextField(
+            controller: c,
+            autofocus: true,
+            keyboardType: number ? TextInputType.phone : TextInputType.text,
+            textCapitalization: field == 'licence_number'
+                ? TextCapitalization.characters
+                : TextCapitalization.words,
+            decoration: InputDecoration(labelText: profileLabels[field])),
+        () => {field: c.text.trim()});
+  }
+
+  Future<void> _sheet(String title, Widget fields,
+      Map<String, dynamic> Function() values) async {
+    var busy = false;
+    await showBikeSheet<void>(
+      context,
+      title,
+      StatefulBuilder(
+        builder: (ctx, setS) => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            fields,
+            const SizedBox(height: 22),
+            FilledButton(
+              onPressed: busy
+                  ? null
+                  : () async {
+                      setS(() => busy = true);
+                      final error = await a.save(values());
+                      if (!ctx.mounted) return;
+                      if (error == null) {
+                        Navigator.pop(ctx);
+                      } else {
+                        setS(() => busy = false);
+                        showSnack(ctx, error, error: true);
+                      }
+                    },
+              child: Text(busy ? 'Saving' : 'Save'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _blood() => pushPage(
+      context,
+      'Blood group',
+      ChoicePage<String>(
+        title: 'Blood group',
+        options: {
+          for (final g in ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'])
+            g: g
+        },
+        value: a['blood_group'],
+        onChanged: (g) async {
+          final error = await a.save({'blood_group': g});
+          if (error != null && mounted) showSnack(context, error, error: true);
+        },
+      ));
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: a,
+      builder: (context, _) {
+        final p = context.palette;
+        final done = a.completion;
+        Widget row(String field, VoidCallback edit, {String? shown}) => RowTile(
+            title: profileLabels[field]!,
+            value: shown ?? a[field] ?? 'Add',
+            chevron: true,
+            onTap: edit);
+        return AppPage(
+          title: 'Profile',
+          children: [
+            Center(
+              child: Semantics(
+                button: true,
+                label: 'Change photo',
+                excludeSemantics: true,
+                child: GestureDetector(
+                  onTap: _uploading ? null : _photo,
+                  child: Column(children: [
+                    Stack(alignment: Alignment.center, children: [
+                      Avatar(account: a, size: 104),
+                      if (_uploading)
+                        const CupertinoActivityIndicator(
+                            color: Colors.white, radius: 15),
+                    ]),
+                    const SizedBox(height: 10),
+                    Text(a['photo_key'] == null ? 'Add photo' : 'Change photo',
+                        style: TextStyle(fontSize: 15.5, color: p.accent)),
+                  ]),
+                ),
+              ),
+            ),
+            const SizedBox(height: 18),
+            Text(a.name,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                    fontSize: 26,
+                    letterSpacing: -0.8,
+                    fontWeight: FontWeight.w700)),
+            Text(a.email,
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 15, color: p.muted)),
+            const SizedBox(height: 24),
+            if (done < 100)
+              Section(
+                children: [
+                  RowTile(
+                    title: 'Profile $done% complete',
+                    subtitle:
+                        'Still to add: ${a.missing.map((m) => profileLabels[m]!.toLowerCase()).join(', ')}',
+                    below: LifeBar(
+                        fraction: done / 100, color: BikeColors.primary),
+                  ),
+                ],
+              ),
+            Section(header: 'Personal', children: [
+              row('first_name', _basics),
+              row('surname', _basics),
+              row('birth_date', _basics,
+                  shown: a['birth_date'] == null
+                      ? null
+                      : Fmt.date(a['birth_date'])),
+              row('country', _basics),
+              row('phone', _basics),
+              row('city', () => _text('city')),
+            ]),
+            Section(
+              header: 'For an emergency',
+              children: [
+                row('blood_group', _blood),
+                row('emergency_name', () => _text('emergency_name')),
+                row('emergency_phone',
+                    () => _text('emergency_phone', number: true)),
+                row('licence_number', () => _text('licence_number')),
+              ],
+            ),
+          ],
+        );
+      },
+    );
+  }
+}

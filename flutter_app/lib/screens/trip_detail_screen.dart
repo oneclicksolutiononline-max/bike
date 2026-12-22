@@ -1,39 +1,39 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
-import '../api_client.dart';
 import '../core/calc.dart';
 import '../data/local_db.dart';
-import '../l10n/app_localizations.dart';
 import '../services/gpx_service.dart';
+import '../state/bike_store.dart';
 import '../theme.dart';
 import '../utils.dart';
-import '../widgets/live_ride_map.dart';
-import 'modals.dart';
+import '../widgets/cockpit.dart';
+import '../widgets/ios_ui.dart';
+import '../widgets/ride_map.dart';
+import '../widgets/trip_speed.dart';
+import 'where_to_screen.dart' show minutesText;
+import 'modals.dart' show showBikeSheet;
+import 'money_forms.dart';
 
-/// Trip Detail screen showing replay (real trace or coordinate grid), stops,
-/// paid jobs, fuel/expenses, correction history, GPX export, and independent trace delete.
+/// One finished trip: the route on a map, distance, time and what it cost.
 class TripDetailScreen extends StatefulWidget {
-  final BikeApi api;
-  final String rideId;
-  final Map<String, dynamic>? initialRide;
-  final VoidCallback onChanged;
-
-  const TripDetailScreen({
-    super.key,
-    required this.api,
-    required this.rideId,
-    this.initialRide,
-    required this.onChanged,
-  });
+  final BikeStore store;
+  final Map<String, dynamic> ride;
+  const TripDetailScreen({super.key, required this.store, required this.ride});
 
   @override
   State<TripDetailScreen> createState() => _TripDetailScreenState();
 }
 
 class _TripDetailScreenState extends State<TripDetailScreen> {
-  Map<String, dynamic>? _detail;
-  List<List<({double lat, double lng})>> _segments = [];
-  List<Map<String, dynamic>> _localPoints = [];
-  bool _loading = true;
+  late Map<String, dynamic> _ride = widget.ride;
+  Map<String, dynamic> _detail = const {};
+  List<Map<String, dynamic>> _points = const [];
+  String? _error;
+
+  String get _id => '${widget.ride['id']}';
+
+  /// Ended offline and not yet on the server.
+  bool get _waiting => _id.startsWith('lride_');
 
   @override
   void initState() {
@@ -42,302 +42,317 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
   }
 
   Future<void> _load() async {
-    setState(() => _loading = true);
-    final res = await widget.api.get('/api/rides/${widget.rideId}');
-    if (res.ok) _detail = res.data;
-
-    // Load local GPS points if this ride was recorded on this phone
-    final locals = await LocalDb.listLocalRides(limit: 100);
-    final match = locals
-        .where((r) =>
-            r['server_id'] == widget.rideId || r['local_id'] == widget.rideId)
+    final local = (await LocalDb.listLocalRides(limit: 200))
+        .where((r) => r['server_id'] == _id || r['local_id'] == _id)
         .firstOrNull;
-    if (match != null) {
-      final pts = await LocalDb.getGpsPoints(match['local_id'].toString());
-      _localPoints = pts;
-      final segs = <List<({double lat, double lng})>>[];
-      int? curSeg;
-      for (final p in pts) {
-        final s = (p['segment_index'] as int?) ?? 0;
-        if (curSeg == null || s != curSeg) {
-          segs.add([]);
-          curSeg = s;
-        }
-        segs.last.add((
-          lat: (p['lat'] as num).toDouble(),
-          lng: (p['lng'] as num).toDouble()
-        ));
-      }
-      _segments = segs;
-    }
-    if (mounted) setState(() => _loading = false);
-  }
-
-  Future<void> _deleteTrace() async {
-    final l = AppLocalizations.of(context);
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(l.deleteTraceTitle),
-        content: Text(l.deleteTraceBody),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: Text(l.cancel)),
-          FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: Text(l.deleteTraceBtn)),
-        ],
-      ),
-    );
-    if (confirm != true) return;
-    await widget.api.send('DELETE', '/api/rides/${widget.rideId}/trace');
-    final locals = await LocalDb.listLocalRides(limit: 100);
-    final match = locals
-        .where((r) =>
-            r['server_id'] == widget.rideId || r['local_id'] == widget.rideId)
-        .firstOrNull;
-    if (match != null) {
-      await LocalDb.deleteGpsPoints(match['local_id'].toString());
-    }
+    final points = local == null
+        ? const <Map<String, dynamic>>[]
+        : await LocalDb.getGpsPoints('${local['local_id']}');
+    if (mounted) setState(() => _points = points);
+    if (_waiting) return;
+    final r =
+        await widget.store.api.get('/api/rides/$_id', cacheKey: 'ride_$_id');
     if (!mounted) return;
     setState(() {
-      _segments = [];
-      _localPoints = [];
+      _error = r.ok ? null : r.error;
+      if (r.ok) {
+        _detail = r.data;
+        _ride = Map<String, dynamic>.from(r.data['ride'] as Map);
+      }
     });
-    showSnack(context, l.traceRemovedMsg);
-    widget.onChanged();
+  }
+
+  List<List<({double lat, double lng})>> get _route {
+    final saved = '${_ride['track_polyline'] ?? ''}'
+        .split(' ')
+        .where((x) => x.isNotEmpty)
+        .map(BikeCalc.decodePolyline)
+        .where((x) => x.isNotEmpty)
+        .toList();
+    if (saved.isNotEmpty) return saved;
+    final bySegment = <int, List<({double lat, double lng})>>{};
+    for (final p in _points) {
+      (bySegment[(p['segment_index'] as int?) ?? 0] ??= []).add((
+        lat: (p['lat'] as num).toDouble(),
+        lng: (p['lng'] as num).toDouble()
+      ));
+    }
+    return bySegment.values.toList();
+  }
+
+  Future<void> _edit() async {
+    final from = TextEditingController(text: '${_ride['start_place'] ?? ''}');
+    final to = TextEditingController(text: '${_ride['end_place'] ?? ''}');
+    final note = TextEditingController(text: '${_ride['note'] ?? ''}');
+    var purpose = '${_ride['ride_purpose'] ?? 'personal'}';
+    var busy = false;
+    final saved = await showBikeSheet<bool>(
+      context,
+      'Edit trip',
+      StatefulBuilder(
+        builder: (ctx, setS) => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            AppSegmented<String>(
+              options: const {
+                'personal': 'Personal',
+                'rapido': 'Rapido',
+                'other_work': 'Work',
+              },
+              value: purpose,
+              onChanged: (v) => setS(() => purpose = v),
+            ),
+            const SizedBox(height: 16),
+            TextField(
+                controller: from,
+                textCapitalization: TextCapitalization.words,
+                decoration: const InputDecoration(labelText: 'From')),
+            const SizedBox(height: 10),
+            TextField(
+                controller: to,
+                textCapitalization: TextCapitalization.words,
+                decoration: const InputDecoration(labelText: 'To')),
+            const SizedBox(height: 10),
+            TextField(
+                controller: note,
+                decoration:
+                    const InputDecoration(labelText: 'Note (optional)')),
+            const SizedBox(height: 22),
+            FilledButton(
+              onPressed: busy
+                  ? null
+                  : () async {
+                      setS(() => busy = true);
+                      final r = await widget.store.api
+                          .send('PUT', '/api/rides/$_id/correct', body: {
+                        'ride_purpose': purpose,
+                        'start_place': from.text.trim(),
+                        'end_place': to.text.trim(),
+                        'note': note.text.trim(),
+                        'distance_source': _ride['distance_source'],
+                        'distance_m': _ride['distance_m'],
+                      });
+                      if (!ctx.mounted) return;
+                      if (r.ok) {
+                        Navigator.pop(ctx, true);
+                      } else {
+                        setS(() => busy = false);
+                        showSnack(ctx, r.error, error: true);
+                      }
+                    },
+              child: Text(busy ? 'Saving' : 'Save'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (saved != true) return;
+    await widget.store.rememberPurpose(purpose);
+    await _load();
+    await widget.store.refresh();
+  }
+
+  Future<void> _delete() async {
+    if (!await confirmDialog(context,
+        title: 'Delete this trip?',
+        message:
+            'Its route and distance will be removed. Petrol, expenses and income stay in Transactions.',
+        action: 'Delete',
+        destructive: true)) {
+      return;
+    }
+    final r = await widget.store.api.send('DELETE', '/api/rides/$_id');
+    if (!mounted) return;
+    if (!r.ok) {
+      showSnack(context, r.error, error: true);
+      return;
+    }
+    final local = (await LocalDb.listLocalRides(limit: 200))
+        .where((x) => x['server_id'] == _id)
+        .firstOrNull;
+    if (local != null) await LocalDb.deleteGpsPoints('${local['local_id']}');
+    if (!mounted) return;
+    Navigator.pop(context);
+    await widget.store.refresh();
+  }
+
+  /// Why this trip took longer or shorter than the same trip usually does.
+  static String? _lesson(Map ride) {
+    final u = ride['usual'];
+    final sec = (ride['elapsed_sec'] as num?)?.toInt();
+    if (u is! Map || u['elapsed_sec'] is! num || sec == null) return null;
+    int d(String k) => ride[k] is num && u[k] is num
+        ? ((ride[k] as num) - (u[k] as num)).round()
+        : 0;
+    final usual = (u['elapsed_sec'] as num).toInt();
+    final gap = sec - usual;
+    String min(int s) => minutesText(s.abs());
+    final head = 'This way usually takes ${min(usual)}.';
+    if (gap.abs() < 120) return '$head You were on time.';
+    final stood = d('idle_sec'), far = d('distance_m');
+    final longer = gap > 0;
+    final why = longer
+        ? stood > gap * .5
+            ? 'mostly from standing still ${min(stood)} more'
+            : far > 1500
+                ? 'the way was ${Fmt.km(far)} km longer'
+                : 'you were moving slower on the way'
+        : stood < gap * .5
+            ? 'you stood still ${min(stood)} less'
+            : far < -1500
+                ? 'the way was ${Fmt.km(-far)} km shorter'
+                : 'you were moving faster on the way';
+    return '$head Today it was ${min(gap)} ${longer ? 'longer' : 'quicker'}: $why.';
   }
 
   @override
   Widget build(BuildContext context) {
-    final l = AppLocalizations.of(context);
-    final ride =
-        (_detail?['ride'] as Map<String, dynamic>?) ?? widget.initialRide ?? {};
-    final stops = (ride['stops'] as List?) ?? [];
-    final jobs = (_detail?['jobs'] as List?) ?? [];
-    final expenses = (_detail?['expenses'] as List?) ?? [];
-    final auditLogs = (_detail?['audit_logs'] as List?) ?? [];
-    final plannedPoly = ride['planned_polyline']?.toString() ?? '';
-    final plannedPts = plannedPoly.isNotEmpty
-        ? BikeCalc.decodePolyline(plannedPoly)
-        : const <({double lat, double lng})>[];
+    final p = context.palette;
+    final ride = _ride;
+    final route = _route;
+    final stops = (ride['stops'] as List?) ?? const [];
+    final jobs = (_detail['jobs'] as List?) ?? const [];
+    final expenses = (_detail['expenses'] as List?) ?? const [];
+    final sec = (ride['elapsed_sec'] as num?)?.toInt();
+    final moving = (ride['moving_sec'] as num?)?.toInt() ?? 0;
+    final m = (ride['distance_m'] as num?) ?? 0;
+    final speed = moving > 60 ? m / moving * 3.6 : null;
+    final rate = ride['fuel_price_used_paise'] as num?;
+    final stats = TripStats.fromJson(ride['stats']);
+    final stood = sec == null ? 0 : sec - moving;
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(Fmt.date(ride['business_date']?.toString()),
-            style: const TextStyle(fontWeight: FontWeight.w800)),
-        actions: [
-          if (_localPoints.isNotEmpty)
-            IconButton(
-              tooltip: l.exportGpx,
-              icon: const Icon(Icons.share_location_rounded),
-              onPressed: () => GpxService.shareRideGpx(widget.rideId,
-                  Fmt.date(ride['business_date']?.toString()), _localPoints),
-            ),
+    return AppPage(
+      title: Fmt.trip(ride),
+      onRefresh: _load,
+      trailing: _waiting
+          ? null
+          : Row(mainAxisSize: MainAxisSize.min, children: [
+              if (_points.isNotEmpty)
+                IconButton(
+                    tooltip: 'Share route as GPX',
+                    onPressed: () => GpxService.shareRideGpx(_id,
+                        Fmt.date(ride['business_date']?.toString()), _points),
+                    icon:
+                        Icon(CupertinoIcons.share, size: 22, color: p.accent)),
+              TextButton(onPressed: _edit, child: const Text('Edit')),
+            ]),
+      children: [
+        if (_error != null || _waiting) ...[
+          Callout(
+              color: p.warning,
+              icon: CupertinoIcons.arrow_2_circlepath,
+              child: Text(_waiting
+                  ? 'Saved on this phone. It will sync when you are online.'
+                  : 'Some details could not be loaded. $_error')),
+          const SizedBox(height: 16),
         ],
-      ),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : ListView(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
-              children: [
-                if (_segments.isNotEmpty || plannedPts.isNotEmpty)
-                  LiveRideMapCard(
-                    recordedSegments: _segments,
-                    plannedPath: plannedPts,
-                    badgeLabel: '${ride['distance_source'] ?? 'recorded'}',
-                    height: 220,
-                  )
-                else
-                  Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(18),
-                      child: Row(
-                        children: [
-                          const Icon(Icons.route_outlined,
-                              color: BikeColors.lightMuted),
-                          const SizedBox(width: 10),
-                          Expanded(child: Text(l.noGpsTrace)),
-                        ],
-                      ),
-                    ),
-                  ),
-                const SizedBox(height: 12),
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text('${Fmt.km2(ride['distance_m'])} km',
-                                style: const TextStyle(
-                                    fontSize: 28,
-                                    fontWeight: FontWeight.w800,
-                                    fontFeatures: [
-                                      FontFeature.tabularFigures()
-                                    ])),
-                            Chip(
-                                label: Text(
-                                    '${ride['ride_purpose'] ?? 'personal'} · ${ride['distance_source'] ?? 'odo'}')),
-                          ],
-                        ),
-                        const Divider(height: 18),
-                        _kv(
-                            l.odoDistance,
-                            ride['odo_distance_m'] != null
-                                ? '${Fmt.km2(ride['odo_distance_m'])} km'
-                                : l.unavailable),
-                        _kv(
-                            l.gpsDistance,
-                            ride['gps_distance_m'] != null
-                                ? '${Fmt.km2(ride['gps_distance_m'])} km'
-                                : '—'),
-                        _kv(
-                            l.plannedDistance,
-                            ride['planned_distance_m'] != null
-                                ? '${Fmt.km2(ride['planned_distance_m'])} km'
-                                : '—'),
-                        _kv(l.elapsedMoving,
-                            '${Fmt.duration((ride['elapsed_sec'] as num?)?.toInt())} / ${Fmt.duration((ride['moving_sec'] as num?)?.toInt())}'),
-                        _kv(l.gpsGaps, '${ride['gap_count'] ?? 0}'),
-                        _kv(
-                            l.estFuelUsed,
-                            ride['est_fuel_ml'] != null
-                                ? '${Fmt.litres(ride['est_fuel_ml'])} L (${Fmt.rs(ride['est_fuel_cost_paise'])})'
-                                : '${l.setMileage} / ${l.setFuelPrice}'),
-                        if (ride['net_earnings_paise'] != null)
-                          _kv(l.netEarnings,
-                              Fmt.rs(ride['net_earnings_paise'])),
-                      ],
-                    ),
-                  ),
-                ),
-                if (stops.isNotEmpty) ...[
-                  const SizedBox(height: 14),
-                  Text(l.stopsTimeline,
-                      style: const TextStyle(
-                          fontSize: 16, fontWeight: FontWeight.w800)),
-                  const SizedBox(height: 6),
-                  ...stops.map((raw) {
-                    final st = raw as Map;
-                    return Card(
-                      margin: const EdgeInsets.only(bottom: 6),
-                      child: ListTile(
-                        leading: const Icon(Icons.place_outlined,
-                            color: BikeColors.primary),
-                        title: Text('${st['name'] ?? l.addStop}',
-                            style:
-                                const TextStyle(fontWeight: FontWeight.w700)),
-                        subtitle: st['note']?.toString().isNotEmpty == true
-                            ? Text('${st['note']}')
-                            : null,
-                        trailing: Text(Fmt.time(st['time']?.toString())),
-                      ),
-                    );
-                  }),
-                ],
-                if (jobs.isNotEmpty) ...[
-                  const SizedBox(height: 14),
-                  Text(l.paidWorkJobs,
-                      style: const TextStyle(
-                          fontSize: 16, fontWeight: FontWeight.w800)),
-                  const SizedBox(height: 6),
-                  ...jobs.map((raw) {
-                    final j = raw as Map;
-                    final workM = (j['pickup_m'] as num? ?? 0) +
-                        (j['paid_m'] as num? ?? 0) +
-                        (j['empty_return_m'] as num? ?? 0);
-                    return Card(
-                      margin: const EdgeInsets.only(bottom: 6),
-                      child: ListTile(
-                        leading: const Icon(Icons.payments_outlined,
-                            color: BikeColors.success),
-                        title: Text(
-                            '${j['platform'] ?? 'rapido'} · ${Fmt.km(workM)} km',
-                            style:
-                                const TextStyle(fontWeight: FontWeight.w700)),
-                        subtitle: Text(
-                            '${Fmt.rs(j['net_receipts_paise'])} · ${l.estPetrol}: ${Fmt.rs(j['est_fuel_cost_paise'])}'),
-                        trailing: Text(Fmt.rs(j['net_earnings_paise']),
-                            style:
-                                const TextStyle(fontWeight: FontWeight.w800)),
-                      ),
-                    );
-                  }),
-                ],
-                if (expenses.isNotEmpty) ...[
-                  const SizedBox(height: 14),
-                  Text(l.directExpenses,
-                      style: const TextStyle(
-                          fontSize: 16, fontWeight: FontWeight.w800)),
-                  const SizedBox(height: 6),
-                  ...expenses.map((raw) {
-                    final e = raw as Map;
-                    return Card(
-                      margin: const EdgeInsets.only(bottom: 6),
-                      child: ListTile(
-                        title: Text('${e['category']}'),
-                        subtitle:
-                            e['note'] != null ? Text('${e['note']}') : null,
-                        trailing: Text(Fmt.rs(e['amount_paise']),
-                            style:
-                                const TextStyle(fontWeight: FontWeight.w700)),
-                      ),
-                    );
-                  }),
-                ],
-                if (auditLogs.isNotEmpty) ...[
-                  const SizedBox(height: 14),
-                  Text(l.correctionHistory,
-                      style: const TextStyle(
-                          fontSize: 16, fontWeight: FontWeight.w800)),
-                  const SizedBox(height: 6),
-                  ...auditLogs.map((raw) {
-                    final a = raw as Map;
-                    return Card(
-                      margin: const EdgeInsets.only(bottom: 6),
-                      child: ListTile(
-                        dense: true,
-                        leading: const Icon(Icons.history_rounded, size: 18),
-                        title: Text('${a['reason'] ?? a['action']}'),
-                        subtitle: Text(Fmt.time(a['created_at']?.toString())),
-                      ),
-                    );
-                  }),
-                ],
-                if (_localPoints.isNotEmpty ||
-                    ((_detail?['trace_backup']?['chunks'] as num?) ?? 0) >
-                        0) ...[
-                  const SizedBox(height: 16),
-                  OutlinedButton.icon(
-                    onPressed: _deleteTrace,
-                    icon: const Icon(Icons.delete_outline_rounded,
-                        color: BikeColors.danger),
-                    label: Text(l.deleteTraceOnlyBtn,
-                        style: const TextStyle(color: BikeColors.danger)),
-                  ),
-                ],
-              ],
+        HeroFigure(
+            label: [
+              Fmt.dayTitle(ride['business_date']?.toString()),
+              Fmt.timeSpan(ride['start_at'], ride['end_at']),
+            ].where((x) => x.isNotEmpty).join(', '),
+            value: Fmt.km2(m),
+            unit: 'km',
+            note: Fmt.route(ride) ?? Fmt.purpose(ride['ride_purpose'])),
+        const SizedBox(height: 14),
+        if (route.isNotEmpty) ...[
+          RouteCard(segments: route),
+          const SizedBox(height: 10),
+        ],
+        Panel(
+          child: FigureRow([
+            (value: Fmt.duration(sec), label: 'Total time', color: null),
+            (
+              value: moving > 0 ? Fmt.duration(moving) : '—',
+              label: 'Moving',
+              color: null
             ),
-    );
-  }
-
-  Widget _kv(String label, String val) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 3),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            (
+              value: Fmt.rsWhole(ride['est_fuel_cost_paise'] as num?),
+              label: 'Petrol cost',
+              color: null
+            ),
+          ]),
+        ),
+        TripSpeed(average: speed, stats: stats),
+        if (_lesson(ride) case final text?)
+          Panel(
+            child: Row(children: [
+              Icon(CupertinoIcons.lightbulb_fill, size: 22, color: p.warning),
+              const SizedBox(width: 12),
+              Expanded(
+                  child: Text(text,
+                      style: const TextStyle(fontSize: 15.5, height: 1.4))),
+            ]),
+          ),
+        Section(
+          header: 'Details',
+          footer: route.isEmpty ? 'No route was recorded for this trip.' : null,
           children: [
-            Text(label, style: const TextStyle(fontSize: 13.5)),
-            Text(val,
-                style: const TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w700,
-                    fontFeatures: [FontFeature.tabularFigures()])),
+            RowTile(title: 'Purpose', value: Fmt.purpose(ride['ride_purpose'])),
+            if ('${ride['start_place'] ?? ''}'.isNotEmpty)
+              RowTile(title: 'From', value: '${ride['start_place']}'),
+            if ('${ride['end_place'] ?? ''}'.isNotEmpty)
+              RowTile(title: 'To', value: '${ride['end_place']}'),
+            if (ride['start_at'] != null && ride['end_at'] != null)
+              RowTile(
+                  title: 'Started and ended',
+                  value: Fmt.timeSpan(ride['start_at'], ride['end_at'])),
+            if (moving > 0 && stood > 30)
+              RowTile(
+                  title: 'Standing still',
+                  subtitle: stats == null || stats.stops == 0
+                      ? null
+                      : '${stats.stops} ${stats.stops == 1 ? 'stop' : 'stops'}',
+                  value: Fmt.duration(stood)),
+            if (ride['est_fuel_ml'] != null)
+              RowTile(
+                  title: 'Petrol used',
+                  subtitle: rate == null
+                      ? 'Estimate'
+                      : 'Estimate, at the ${Fmt.rs(rate)} per litre of that day',
+                  value: '${Fmt.litres(ride['est_fuel_ml'] as num?)} L'),
+            if (((ride['gap_count'] as num?) ?? 0) > 0)
+              RowTile(title: 'GPS signal lost', value: '${ride['gap_count']}×'),
+            if ('${ride['note'] ?? ''}'.isNotEmpty)
+              RowTile(title: 'Note', subtitle: '${ride['note']}'),
           ],
         ),
-      );
+        if (stops.isNotEmpty)
+          Section(header: 'Stops', children: [
+            for (final st in stops)
+              RowTile(
+                  icon: CupertinoIcons.location_solid,
+                  title: '${(st as Map)['name'] ?? 'Stop'}',
+                  subtitle: st['note']?.toString(),
+                  value: Fmt.time(st['time']?.toString())),
+          ]),
+        if (jobs.isNotEmpty || expenses.isNotEmpty)
+          Section(header: 'Money on this trip', children: [
+            for (final j in jobs)
+              RowTile(
+                  icon: CupertinoIcons.briefcase_fill,
+                  title: Fmt.capitalize((j as Map)['platform'] ?? 'Work'),
+                  subtitle: 'Received',
+                  value: Fmt.rs(j['net_receipts_paise'] as num?)),
+            for (final e in expenses)
+              RowTile(
+                  icon: CupertinoIcons.doc_text_fill,
+                  title: Fmt.capitalize((e as Map)['category']),
+                  subtitle: 'Expense',
+                  value: Fmt.rs(e['amount_paise'] as num?)),
+          ]),
+        if (!_waiting)
+          Section(children: [
+            RowTile(
+                icon: CupertinoIcons.arrow_down_left,
+                title: 'Add income from this trip',
+                chevron: true,
+                onTap: () =>
+                    openIncomeForm(context, widget.store, rideId: _id)),
+            RowTile(title: 'Delete trip', destructive: true, onTap: _delete),
+          ]),
+      ],
+    );
+  }
 }

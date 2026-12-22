@@ -78,6 +78,7 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '17'
+          cache: gradle
 
       - name: Set up Flutter 3.50.0
         uses: subosito/flutter-action@v2
@@ -108,9 +109,12 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          # Optional. Without it the app shows OpenStreetMap.
           MAPS_API_KEY: ${{ secrets.MAPS_API_KEY }}
+          GOOGLE_MAPS: ${{ secrets.MAPS_API_KEY != '' }}
         run: |
           flutter build apk --release \
+            --dart-define="GOOGLE_MAPS=${GOOGLE_MAPS}" \
             --build-name="${{ steps.ver.outputs.version_name }}" \
             --build-number="${{ steps.ver.outputs.version_code }}" \
             --no-shrink
@@ -134,19 +138,15 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CHANNEL: ${{ github.event.inputs.channel || 'stable' }}
-          HAS_MAPS_KEY: ${{ secrets.MAPS_API_KEY != '' }}
         run: |
           TAG="${{ steps.ver.outputs.tag }}"
           APK_NAME="${{ steps.ver.outputs.apk_name }}"
           APK="dist/${APK_NAME}"
-          MAPS_NOTE="Google Maps Android SDK key embedded."
-          if [ "$HAS_MAPS_KEY" != "true" ]; then
-            MAPS_NOTE="Note: MAPS_API_KEY secret was unset during build; app uses coordinate grid fallback and external Google Maps navigation."
-          fi
           gh release create "$TAG" "$APK" dist/update.json dist/SHA256SUMS \
             --draft \
+            --target "$GITHUB_SHA" \
             --title "My Bike ${TAG}" \
-            --notes "Signed universal Android APK for My Bike ${TAG} (build ${{ steps.ver.outputs.version_code }}). Includes GPS ride tracking, Google Maps two-wheeler route comparison with Places search, paid ride profit math, bilingual Marathi/English UI, encrypted API vault, Claude AI settings, offline SQLite sync, and verified in-app updates. ${MAPS_NOTE}"
+            --notes "Signed universal Android APK for My Bike ${TAG} (build ${{ steps.ver.outputs.version_code }}). Google sign-in with a private account for everyone, automatic trip tracking with the route on a map, day and month trip history, transactions with bill photos and automatic reading, income, search and app lock."
 
           # Verify all 3 required assets exist and are non-empty before publishing
           ASSET_COUNT=$(gh release view "$TAG" --json assets --jq '.assets | length')

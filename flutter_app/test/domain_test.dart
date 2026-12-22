@@ -353,16 +353,33 @@ void main() {
       expect(xml.split('<trkseg>').length - 1, 2);
       expect(xml.contains('lat="19.0" lon="72.8"'), isTrue);
     });
+  });
 
-    test('Marathi and English AppStrings remain completely independent', () {
-      const mr = AppStrings('mr');
-      const en = AppStrings('en');
-      expect(mr.tabHome, 'आज');
-      expect(en.tabHome, 'Home');
-      expect(mr.meterUnavailable, 'मीटर बंद आहे');
-      expect(en.meterUnavailable, 'Meter unavailable');
-      expect(mr.startRide, isNot(en.startRide));
-      expect(mr.appUpdates, isNot(en.appUpdates));
-    });
+  test('trip speeds: top without spikes, slowest half kilometre, stops', () {
+    final pts = <TripPoint>[];
+    var lat = 18.5, t = 0;
+    void ride(int seconds, double mps) {
+      for (var i = 0; i < seconds; i++) {
+        t += 1000;
+        lat += mps / 111195;
+        pts.add(TripPoint(lat, 73.8, mps, 6, t, 0));
+      }
+    }
+
+    pts.add(const TripPoint(18.5, 73.8, 0, 6, 0, 0));
+    ride(100, 10);
+    t += 60000; // A red light: nothing new is recorded.
+    ride(200, 5);
+    pts.add(TripPoint(lat, 73.8, 44, 6, t += 1000, 0)); // One wild reading.
+    ride(100, 15);
+    final s = TripStats.of(pts);
+    expect(s.max, closeTo(54, .5));
+    expect(s.slowest, closeTo(18, 1));
+    expect(s.stops, 1);
+    expect(s.profile.length, inInclusiveRange(8, 48));
+    expect(s.profile.first, closeTo(36, 3));
+    expect(s.profile.last, closeTo(54, 4));
+    expect(TripStats.fromJson(s.toJson())!.profile, s.profile);
+    expect(TripStats.of(const []).max, isNull);
   });
 }

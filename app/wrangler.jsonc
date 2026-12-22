@@ -19,6 +19,18 @@
       "database_id": "da652159-971a-481e-982a-6093f35b2ff5"
     }
   ],
+  // Public: the app asks Google for a sign-in made out to this ID. Firebase project bike-eb999.
+  "vars": {
+    "GOOGLE_CLIENT_ID": "875352201962-6331t7euqu410tc3fng3fsa5jb43ra5u.apps.googleusercontent.com"
+  },
+  "version_metadata": { "binding": "VERSION" },
+  "send_email": [
+    { "name": "EMAIL", "allowed_sender_addresses": ["login@mail.oneclicksolution.online"] }
+  ],
+  "durable_objects": {
+    "bindings": [{ "name": "USERS", "class_name": "UserData" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["UserData"] }],
   "r2_buckets": [
     {
       "binding": "MEDIA",

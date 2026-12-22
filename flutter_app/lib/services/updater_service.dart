@@ -25,7 +25,6 @@ class UpdateManifest {
   final String sha256;
   final String signingCertificateSha256;
   final String notesEn;
-  final String notesMr;
 
   UpdateManifest({
     required this.schemaVersion,
@@ -43,7 +42,6 @@ class UpdateManifest {
     required this.sha256,
     required this.signingCertificateSha256,
     required this.notesEn,
-    required this.notesMr,
   });
 
   factory UpdateManifest.fromJson(Map<String, dynamic> j) {
@@ -67,7 +65,6 @@ class UpdateManifest {
       signingCertificateSha256:
           j['signingCertificateSha256']?.toString().toLowerCase() ?? '',
       notesEn: notes['en']?.toString() ?? '',
-      notesMr: notes['mr']?.toString() ?? '',
     );
   }
 }
@@ -95,9 +92,13 @@ class UpdaterService extends ChangeNotifier {
 
   static const _kLastChecked = 'mb_upd_last_checked';
   static const _kEtag = 'mb_upd_etag';
+  static const _kManifest = 'mb_upd_manifest';
   static const _kWifiOnly = 'mb_upd_wifi_only';
   static const _kDismissedCode = 'mb_upd_dismissed_code';
   static const _kLastSeenCode = 'mb_upd_last_seen_code';
+
+  /// Background checks are cheap (ETag), so they may run this often.
+  static const backgroundInterval = Duration(minutes: 25);
 
   UpdaterState state = UpdaterState.idle;
   String installedVersionName = '2.0.0';
@@ -113,6 +114,28 @@ class UpdaterService extends ChangeNotifier {
   String? verifiedApkPath;
   String? statusMessage;
   String? whatsNewBanner;
+
+  /// Set when a download was held back because only mobile data is available.
+  bool waitingForWifi = false;
+
+  /// The user chose "Later" for the current version.
+  bool dismissed = false;
+
+  /// Whether the update card above the tab bar should be visible.
+  bool get showBanner =>
+      availableUpdate != null &&
+      !dismissed &&
+      state != UpdaterState.idle &&
+      state != UpdaterState.checking &&
+      state != UpdaterState.upToDate;
+
+  bool get _busy =>
+      state == UpdaterState.checking ||
+      state == UpdaterState.downloading ||
+      state == UpdaterState.verifying ||
+      state == UpdaterState.readyToInstall ||
+      state == UpdaterState.needsPermission ||
+      state == UpdaterState.installing;
 
   http.Client? _activeClient;
   bool _cancelled = false;
@@ -175,6 +198,7 @@ class UpdaterService extends ChangeNotifier {
 
   Future<void> setWifiOnly(bool val) async {
     wifiOnly = val;
+    waitingForWifi = false;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_kWifiOnly, val);
     notifyListeners();
@@ -190,105 +214,139 @@ class UpdaterService extends ChangeNotifier {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setInt(_kDismissedCode, availableUpdate!.versionCode);
     }
-    state = UpdaterState.idle;
+    dismissed = true;
     notifyListeners();
   }
 
-  /// Light background check throttled to once per 24h unless [manual] is true.
+  /// Asks GitHub for a newer release.
+  ///
+  /// Background checks are silent, never disturb a running download, and use
+  /// the stored ETag. The matching manifest is stored with it, so a
+  /// "304 Not Modified" after an app restart still finds a pending update.
   Future<void> checkForUpdate(
-      {bool manual = false, String overrideFeedUrl = feedUrl}) async {
-    final prefs = await SharedPreferences.getInstance();
-    if (!manual && lastCheckedAt != null) {
-      if (DateTime.now().difference(lastCheckedAt!) <
-          const Duration(hours: 24)) {
-        return;
-      }
+      {bool manual = false,
+      String overrideFeedUrl = feedUrl,
+      http.Client? client}) async {
+    if (_busy) return;
+    if (!manual &&
+        lastCheckedAt != null &&
+        DateTime.now().difference(lastCheckedAt!) < backgroundInterval) {
+      return;
     }
     if (!BikeCalc.isAllowedUpdateUrl(overrideFeedUrl)) {
-      state = UpdaterState.error;
-      statusMessage = 'Rejected untrusted update feed URL.';
-      notifyListeners();
+      _finish(UpdaterState.error, 'Rejected untrusted update feed URL.');
       return;
     }
 
+    final previous = state;
     state = UpdaterState.checking;
-    statusMessage = null;
-    notifyListeners();
+    if (manual) {
+      statusMessage = null;
+      notifyListeners();
+    }
+    // A failed background check leaves whatever was on screen alone.
+    void fail(String message) => manual
+        ? _finish(UpdaterState.error, message)
+        : _finish(previous, statusMessage);
 
+    final c = client ?? http.Client();
     try {
-      final headers = <String, String>{'Accept': 'application/json'};
-      final savedEtag = prefs.getString(_kEtag);
-      if (!manual && savedEtag != null && savedEtag.isNotEmpty) {
-        headers['If-None-Match'] = savedEtag;
-      }
-      final res = await http
-          .get(Uri.parse(overrideFeedUrl), headers: headers)
-          .timeout(const Duration(seconds: 15));
-      lastCheckedAt = DateTime.now();
-      await prefs.setString(_kLastChecked, lastCheckedAt!.toIso8601String());
+      final prefs = await SharedPreferences.getInstance();
+      final storedBody = prefs.getString(_kManifest);
+      final storedEtag = prefs.getString(_kEtag);
+      final res = await c.get(Uri.parse(overrideFeedUrl), headers: {
+        'Accept': 'application/json',
+        if (storedBody != null && storedEtag != null)
+          'If-None-Match': storedEtag,
+      }).timeout(const Duration(seconds: 15));
 
-      if (res.statusCode == 304) {
-        state = availableUpdate != null
-            ? UpdaterState.available
-            : UpdaterState.upToDate;
-        notifyListeners();
-        return;
-      }
       if (res.statusCode == 404) {
-        state = UpdaterState.upToDate;
-        statusMessage = 'No stable update feed published yet.';
-        notifyListeners();
+        await _markChecked(prefs);
+        availableUpdate = null;
+        _finish(UpdaterState.upToDate,
+            manual ? 'No update has been published yet.' : null);
         return;
       }
-      if (res.statusCode != 200) {
-        state = UpdaterState.error;
-        statusMessage = 'Update check failed (HTTP ${res.statusCode}).';
-        notifyListeners();
+      final notModified = res.statusCode == 304 && storedBody != null;
+      if (res.statusCode != 200 && !notModified) {
+        fail('Update check failed (HTTP ${res.statusCode}).');
         return;
       }
 
-      final etag = res.headers['etag'];
-      if (etag != null && etag.isNotEmpty) await prefs.setString(_kEtag, etag);
+      final body = notModified ? storedBody : res.body;
+      final decoded = jsonDecode(body) as Map<String, dynamic>;
+      await _markChecked(prefs);
+      if (!notModified) {
+        final etag = res.headers['etag'];
+        if (etag != null && etag.isNotEmpty) {
+          await prefs.setString(_kManifest, body);
+          await prefs.setString(_kEtag, etag);
+        } else {
+          await prefs.remove(_kManifest);
+          await prefs.remove(_kEtag);
+        }
+      }
 
-      final decoded = jsonDecode(res.body) as Map<String, dynamic>;
-      final compatible = BikeCalc.isNewerCompatibleRelease(
+      if (!BikeCalc.isNewerCompatibleRelease(
         manifest: decoded,
         installedAppId: installedAppId,
         installedVersionCode: installedVersionCode,
         deviceSdk: deviceSdk,
         deviceAbis: deviceAbis,
         channel: 'stable',
-      );
-      if (!compatible) {
+      )) {
         availableUpdate = null;
-        state = UpdaterState.upToDate;
-        notifyListeners();
+        _finish(UpdaterState.upToDate, null);
         return;
       }
 
       final manifest = UpdateManifest.fromJson(decoded);
-      final dismissed = prefs.getInt(_kDismissedCode) ?? 0;
       availableUpdate = manifest;
-      if (!manual && dismissed == manifest.versionCode) {
-        state = UpdaterState.idle;
-      } else {
-        state = UpdaterState.available;
-      }
+      dismissed =
+          !manual && prefs.getInt(_kDismissedCode) == manifest.versionCode;
+      _finish(UpdaterState.available, null);
     } catch (_) {
-      state = UpdaterState.error;
-      statusMessage = 'Could not check updates right now. Try again later.';
+      fail('Could not check for updates right now. Try again later.');
+    } finally {
+      if (client == null) c.close();
     }
+  }
+
+  Future<void> _markChecked(SharedPreferences prefs) async {
+    lastCheckedAt = DateTime.now();
+    await prefs.setString(_kLastChecked, lastCheckedAt!.toIso8601String());
+  }
+
+  void _finish(UpdaterState next, String? message) {
+    state = next;
+    statusMessage = message;
     notifyListeners();
   }
 
-  Future<void> downloadAndVerify({bool isRideActive = false}) async {
+  Future<bool> _onMeteredNetwork() async {
+    try {
+      return await _method.invokeMethod<bool>('isMetered') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> downloadAndVerify(
+      {bool isRideActive = false, bool allowMobileData = false}) async {
     if (isRideActive) {
       statusMessage = 'Finish your active ride before installing an update.';
       notifyListeners();
       return;
     }
     final upd = availableUpdate;
-    if (upd == null) return;
+    if (upd == null || state == UpdaterState.downloading) return;
+    if (wifiOnly && !allowMobileData && await _onMeteredNetwork()) {
+      waitingForWifi = true;
+      statusMessage = 'You are on mobile data. Connect to Wi-Fi to download.';
+      notifyListeners();
+      return;
+    }
+    waitingForWifi = false;
     if (!BikeCalc.isAllowedUpdateUrl(upd.apkUrl)) {
       state = UpdaterState.error;
       statusMessage = 'Blocked untrusted APK download URL.';

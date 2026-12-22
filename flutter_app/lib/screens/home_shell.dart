@@ -1,0 +1,465 @@
+import 'dart:async';
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import '../api_client.dart';
+import '../l10n/app_localizations.dart';
+import '../services/gps_tracker.dart';
+import '../services/gps_warmup.dart';
+import '../services/maps_service.dart';
+import '../services/sync_engine.dart';
+import '../services/updater_service.dart';
+import '../state/account.dart';
+import '../state/bike_store.dart';
+import '../theme.dart';
+import '../widgets/motion.dart';
+import '../widgets/update_banner.dart';
+import 'ride_actions.dart';
+import 'tabs/transactions_tab.dart';
+import 'tabs/home_tab.dart';
+import 'tabs/more_tab.dart';
+import 'tabs/reports_tab.dart';
+import 'tabs/trips_tab.dart';
+
+/// Five tabs, each with its own navigation stack.
+///
+/// Back always goes one step: first to the previous page in the tab, then to
+/// Home, and only from Home out of the app.
+class HomeShell extends StatefulWidget {
+  final BikeApi api;
+  final Account account;
+  final SyncEngine sync;
+  final GpsTracker gps;
+  final UpdaterService updater;
+  final ThemeMode themeMode;
+  final ValueChanged<ThemeMode> onThemeChanged;
+  final VoidCallback onLogout;
+  final VoidCallback onSessionExpired;
+
+  const HomeShell({
+    super.key,
+    required this.api,
+    required this.account,
+    required this.sync,
+    required this.gps,
+    required this.updater,
+    required this.themeMode,
+    required this.onThemeChanged,
+    required this.onLogout,
+    required this.onSessionExpired,
+  });
+
+  @override
+  State<HomeShell> createState() => _HomeShellState();
+}
+
+class _HomeShellState extends State<HomeShell>
+    with WidgetsBindingObserver, SingleTickerProviderStateMixin {
+  /// A tab settles into place when it is opened.
+  late final _arrive = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: 280), value: 1);
+  static const _count = 5;
+  static const _updateCheckEvery = Duration(minutes: 30);
+
+  late final BikeStore _store = BikeStore(
+    api: widget.api,
+    sync: widget.sync,
+    onSessionExpired: () {
+      // Never interrupt a ride that is being recorded.
+      if (!_actions.recordingHere) widget.onSessionExpired();
+    },
+  );
+  late final RideActions _actions = RideActions(_store, widget.gps,
+      begin: _beginTo, showTrip: () => _goTo(0));
+
+  void _beginTo(Place to, RouteOption? way) {
+    _goTo(0);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final home = _navKeys[0].currentContext;
+      if (home != null) unawaited(_actions.startTrip(home, to: to, way: way));
+    });
+  }
+
+  final _navKeys = List.generate(_count, (_) => GlobalKey<NavigatorState>());
+  final _heroes =
+      List.generate(_count, (_) => MaterialApp.createMaterialHeroController());
+  final _scrolls = List.generate(_count, (_) => ScrollController());
+  final Set<int> _built = {0};
+  int _tab = 0;
+  late final _theme = ValueNotifier(widget.themeMode);
+  Timer? _updateTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    unawaited(_store.init());
+    _startUpdateTimer();
+    _warmUp();
+    widget.gps.addListener(_warmUp);
+    widget.gps.endRequested.addListener(_endFromNotification);
+    WidgetsBinding.instance
+        .addPostFrameCallback((_) => widget.gps.checkEndRequest());
+  }
+
+  @override
+  void didUpdateWidget(HomeShell old) {
+    super.didUpdateWidget(old);
+    _theme.value = widget.themeMode;
+  }
+
+  /// GPS is found while the app is open, and handed over when a trip starts.
+  bool _warm = false;
+  void _warmUp() {
+    final want = !_actions.recordingHere && !_away;
+    if (want == _warm) return;
+    _warm = want;
+    want ? unawaited(GpsWarmup.start()) : GpsWarmup.stop();
+  }
+
+  bool _away = false;
+
+  void _startUpdateTimer() {
+    _updateTimer?.cancel();
+    _updateTimer = Timer.periodic(
+        _updateCheckEvery, (_) => widget.updater.checkForUpdate());
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _updateTimer?.cancel();
+    widget.gps.endRequested.removeListener(_endFromNotification);
+    widget.gps.removeListener(_warmUp);
+    GpsWarmup.stop();
+    _store.dispose();
+    _theme.dispose();
+    _arrive.dispose();
+    for (final c in _scrolls) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _store.startLive();
+      _away = _warm = false;
+      _warmUp();
+      _startUpdateTimer();
+      unawaited(widget.sync.flush().then((_) => _store.pollNow()));
+      unawaited(widget.updater.checkForUpdate());
+      unawaited(widget.gps.catchUp());
+      unawaited(widget.gps.checkEndRequest());
+    } else if (state == AppLifecycleState.paused) {
+      _store.stopLive();
+      _away = true;
+      _warmUp();
+      _updateTimer?.cancel();
+    }
+  }
+
+  void _endFromNotification() {
+    if (!widget.gps.endRequested.value) return;
+    widget.gps.endRequested.value = false;
+    if (_tab != 0) _select(0);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final home = _navKeys[0].currentContext;
+      if (home != null) unawaited(_actions.endTrip(home));
+    });
+  }
+
+  /// Opens a tab at its first page, for search results and links.
+  void _goTo(int i) {
+    _navKeys[i].currentState?.popUntil((r) => r.isFirst);
+    if (i != _tab) _select(i);
+  }
+
+  void _select(int i) {
+    HapticFeedback.selectionClick();
+    if (i == _tab) {
+      // Tapping the current tab returns to its first page, then to the top.
+      final nav = _navKeys[i].currentState;
+      if (nav != null && nav.canPop()) {
+        nav.popUntil((r) => r.isFirst);
+      } else if (_scrolls[i].hasClients) {
+        _scrolls[i].animateTo(0,
+            duration: const Duration(milliseconds: 350),
+            curve: Curves.easeOutCubic);
+      }
+      return;
+    }
+    if (!stillness(context)) _arrive.forward(from: 0);
+    setState(() {
+      _tab = i;
+      _built.add(i);
+    });
+    _store.open(DataSection.values[i]);
+  }
+
+  void _add() {
+    final tab = _navKeys[_tab].currentContext;
+    if (tab != null) unawaited(_actions.quickAdd(tab));
+  }
+
+  Future<void> _onBack() async {
+    final nav = _navKeys[_tab].currentState;
+    if (nav != null && nav.canPop()) {
+      await nav.maybePop();
+    } else if (_tab != 0) {
+      _select(0);
+    } else {
+      await SystemNavigator.pop();
+    }
+  }
+
+  Widget _root(int i) => switch (i) {
+        0 => HomeTab(
+            store: _store,
+            gps: widget.gps,
+            actions: _actions,
+            account: widget.account,
+            goTo: _goTo,
+            scroll: _scrolls[0]),
+        1 => TripsTab(store: _store, scroll: _scrolls[1]),
+        2 => TransactionsTab(
+            store: _store, actions: _actions, scroll: _scrolls[2]),
+        3 => ReportsTab(store: _store, scroll: _scrolls[3]),
+        _ => MoreTab(
+            store: _store,
+            account: widget.account,
+            actions: _actions,
+            goTo: _goTo,
+            gps: widget.gps,
+            updater: widget.updater,
+            themeMode: _theme,
+            onThemeChanged: widget.onThemeChanged,
+            onLogout: widget.onLogout,
+            scroll: _scrolls[4]),
+      };
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final titles = [
+      l.tabHome,
+      l.tabTrips,
+      'Transactions',
+      l.tabReports,
+      l.tabMore
+    ];
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _onBack();
+      },
+      child: Scaffold(
+        extendBody: true,
+        body: AnimatedBuilder(
+            animation: _arrive,
+            builder: (_, child) {
+              final v = Curves.easeOutCubic.transform(_arrive.value);
+              return Opacity(
+                  opacity: .3 + .7 * v,
+                  child: Transform.translate(
+                      offset: Offset(0, 14 * (1 - v)), child: child));
+            },
+            child: IndexedStack(
+              index: _tab,
+              children: [
+                for (int i = 0; i < _count; i++)
+                  TickerMode(
+                    enabled: i == _tab,
+                    child: !_built.contains(i)
+                        ? const SizedBox.shrink()
+                        : Navigator(
+                            key: _navKeys[i],
+                            observers: [_heroes[i]],
+                            onGenerateInitialRoutes: (_, __) => [
+                              CupertinoPageRoute(
+                                  title: titles[i], builder: (_) => _root(i)),
+                            ],
+                          ),
+                  ),
+              ],
+            )),
+        bottomNavigationBar: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListenableBuilder(
+              listenable: widget.gps,
+              builder: (_, __) => UpdateBanner(
+                  updater: widget.updater,
+                  isRideActive: _actions.recordingHere),
+            ),
+            ListenableBuilder(
+              listenable: widget.updater,
+              builder: (_, __) => _TabBar(
+                index: _tab,
+                labels: titles,
+                badgeOnLast: widget.updater.availableUpdate != null,
+                onTap: _select,
+                onAdd: _add,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Floating capsule of tabs with a separate button for adding things.
+class _TabBar extends StatelessWidget {
+  static const _icons = [
+    CupertinoIcons.house_fill,
+    CupertinoIcons.map_fill,
+    CupertinoIcons.arrow_right_arrow_left,
+    CupertinoIcons.chart_bar_fill,
+    CupertinoIcons.ellipsis,
+  ];
+
+  final int index;
+  final List<String> labels;
+  final bool badgeOnLast;
+  final ValueChanged<int> onTap;
+  final VoidCallback onAdd;
+  const _TabBar(
+      {required this.index,
+      required this.labels,
+      required this.badgeOnLast,
+      required this.onTap,
+      required this.onAdd});
+
+  @override
+  Widget build(BuildContext context) {
+    final bg = context.palette.bg;
+    return DecoratedBox(
+      // Content fades out behind the bar instead of being cut by it.
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [bg.withValues(alpha: 0), bg.withValues(alpha: 0.94), bg],
+          stops: const [0, 0.45, 1],
+        ),
+      ),
+      child: SafeArea(
+        top: false,
+        minimum: const EdgeInsets.only(bottom: 10),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 14, 14, 0),
+          child: Row(
+            children: [
+              Expanded(child: _capsule(context.palette)),
+              const SizedBox(width: 10),
+              Pressable(
+                label: 'Add',
+                onTap: () {
+                  HapticFeedback.lightImpact();
+                  onAdd();
+                },
+                child: Container(
+                    width: 64,
+                    height: 64,
+                    decoration: const BoxDecoration(
+                        color: BikeColors.primary, shape: BoxShape.circle),
+                    child: const Icon(CupertinoIcons.add,
+                        size: 29, color: Colors.white)),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  // "Transactions" needs more room than the others.
+  static const _share = [1.0, 0.95, 1.5, 1.05, 0.95];
+
+  Widget _capsule(BikePalette p) => Container(
+        height: 64,
+        padding: const EdgeInsets.all(5),
+        decoration: BoxDecoration(
+          color: p.isDark ? BikeColors.capsule : BikeColors.capsuleLight,
+          borderRadius: BorderRadius.circular(32),
+          border: Border.all(color: p.isDark ? Colors.white12 : p.separator),
+          boxShadow: p.isDark
+              ? null
+              : const [
+                  BoxShadow(
+                      color: Color(0x1A000000),
+                      blurRadius: 18,
+                      offset: Offset(0, 6))
+                ],
+        ),
+        child: LayoutBuilder(builder: (context, box) {
+          final unit = box.maxWidth / _share.reduce((a, b) => a + b);
+          final before =
+              _share.take(index).fold<double>(0, (a, b) => a + b) * unit;
+          return Stack(
+            children: [
+              AnimatedPositioned(
+                duration: const Duration(milliseconds: 320),
+                curve: Curves.easeOutCubic,
+                left: before,
+                top: 0,
+                bottom: 0,
+                width: _share[index] * unit,
+                child: DecoratedBox(
+                    decoration: BoxDecoration(
+                        color: p.isDark ? Colors.white : BikeColors.lightText,
+                        borderRadius: BorderRadius.circular(27))),
+              ),
+              Row(children: [
+                for (int i = 0; i < labels.length; i++)
+                  SizedBox(width: _share[i] * unit, child: _item(i, p)),
+              ]),
+            ],
+          );
+        }),
+      );
+
+  Widget _item(int i, BikePalette p) {
+    final on = i == index;
+    final c = on
+        ? (p.isDark ? Colors.black : Colors.white)
+        : (p.isDark ? const Color(0xFFB9BCC2) : const Color(0xFF5F636B));
+    return Semantics(
+      selected: on,
+      button: true,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => onTap(i),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Badge(
+              isLabelVisible: badgeOnLast && i == labels.length - 1,
+              smallSize: 8,
+              backgroundColor: BikeColors.primary,
+              child: Icon(_icons[i], size: 21, color: c),
+            ),
+            const SizedBox(height: 3),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(labels[i],
+                    maxLines: 1,
+                    // The bar has a fixed height.
+                    textScaler: TextScaler.noScaling,
+                    style: TextStyle(
+                        fontSize: 10.5,
+                        letterSpacing: -0.15,
+                        fontWeight: FontWeight.w600,
+                        color: c)),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

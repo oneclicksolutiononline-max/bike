@@ -1,7 +1,7 @@
 name: my_bike
 description: "My Bike — GPS tracking, two-wheeler route comparison, paid ride profit, offline SQLite sync, and verified in-app updates."
 publish_to: "none"
-version: 2.0.0+20000
+version: 3.4.0+30400
 
 environment:
   sdk: ">=3.4.0 <4.0.0"
@@ -11,6 +11,7 @@ dependencies:
     sdk: flutter
   flutter_localizations:
     sdk: flutter
+  cupertino_icons: ^1.0.8
   http: ^1.2.2
   shared_preferences: ^2.3.2
   flutter_secure_storage: ^9.2.2
@@ -20,7 +21,6 @@ dependencies:
   uuid: ^4.5.1
   package_info_plus: ^8.1.2
   geolocator: ^13.0.2
-  google_maps_flutter: ^2.9.0
   image_picker: ^1.1.2
   google_mlkit_text_recognition: ^0.14.0
   speech_to_text: ^7.0.0
@@ -32,6 +32,13 @@ dependencies:
   printing: ^5.13.4
   intl: ">=0.19.0 <0.21.0"
   flutter_local_notifications: ^18.0.1
+  flutter_map: ^8.4.0
+  latlong2: ^0.10.1
+  camera: ^0.12.2
+  google_sign_in: ^7.2.0
+  permission_handler: ^12.0.0
+  image: ^4.3.0
+  google_navigation_flutter: ^0.13.0
 
 dev_dependencies:
   flutter_test:
@@ -41,3 +48,10 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   generate: true
+  assets:
+    - assets/fonts/Inter-OFL.txt
+    - assets/bike/
+  fonts:
+    - family: Inter
+      fonts:
+        - asset: assets/fonts/Inter.ttf

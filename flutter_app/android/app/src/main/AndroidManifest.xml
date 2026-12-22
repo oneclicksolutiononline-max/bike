@@ -9,6 +9,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Lets the rider allow tracking to continue with the screen locked -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <!-- Camera, Voice, Biometrics & Notifications -->
     <uses-permission android:name="android.permission.CAMERA" />
@@ -26,10 +28,6 @@
         android:icon="@mipmap/ic_launcher"
         android:allowBackup="false">
 
-        <!-- Google Maps SDK key injected at build time from MAPS_API_KEY secret -->
-        <meta-data
-            android:name="com.google.android.geo.API_KEY"
-            android:value="${MAPS_API_KEY}" />
 
         <activity
             android:name=".MainActivity"
@@ -70,6 +68,10 @@
         <receiver
             android:name=".UpdateInstallReceiver"
             android:exported="false" />
+
+        <meta-data
+            android:name="com.google.android.geo.API_KEY"
+            android:value="${MAPS_API_KEY}" />
 
         <meta-data
             android:name="flutterEmbedding"

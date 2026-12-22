@@ -216,6 +216,71 @@ class BikeCalc {
   }
 
   /// Decode Google Maps encoded polyline string into list of (lat, lng) pairs.
+  static String encodePolyline(List<({double lat, double lng})> points) {
+    final out = StringBuffer();
+    var lastLat = 0, lastLng = 0;
+    void write(int delta) {
+      var v = delta < 0 ? ~(delta << 1) : delta << 1;
+      while (v >= 0x20) {
+        out.writeCharCode((0x20 | (v & 0x1f)) + 63);
+        v >>= 5;
+      }
+      out.writeCharCode(v + 63);
+    }
+
+    for (final p in points) {
+      final lat = (p.lat * 1e5).round(), lng = (p.lng * 1e5).round();
+      write(lat - lastLat);
+      write(lng - lastLng);
+      lastLat = lat;
+      lastLng = lng;
+    }
+    return out.toString();
+  }
+
+  /// Drops points that lie within [toleranceM] of the line through their
+  /// neighbours (Douglas-Peucker), keeping the shape of the route.
+  static List<({double lat, double lng})> simplifyPath(
+      List<({double lat, double lng})> pts,
+      {double toleranceM = 6}) {
+    if (pts.length < 3) return pts;
+    final cosLat = math.cos(pts.first.lat * math.pi / 180);
+    double x(int i) => pts[i].lng * 111320 * cosLat;
+    double y(int i) => pts[i].lat * 110540;
+    final keep = List<bool>.filled(pts.length, false)
+      ..first = true
+      ..last = true;
+    final stack = [(0, pts.length - 1)];
+    while (stack.isNotEmpty) {
+      final (a, b) = stack.removeLast();
+      var worst = 0.0, at = -1;
+      final dx = x(b) - x(a), dy = y(b) - y(a);
+      final len2 = dx * dx + dy * dy;
+      for (var i = a + 1; i < b; i++) {
+        final t = len2 == 0
+            ? 0.0
+            : (((x(i) - x(a)) * dx + (y(i) - y(a)) * dy) / len2)
+                .clamp(0.0, 1.0);
+        final ex = x(i) - x(a) - t * dx, ey = y(i) - y(a) - t * dy;
+        final d = math.sqrt(ex * ex + ey * ey);
+        if (d > worst) {
+          worst = d;
+          at = i;
+        }
+      }
+      if (worst > toleranceM) {
+        keep[at] = true;
+        stack
+          ..add((a, at))
+          ..add((at, b));
+      }
+    }
+    return [
+      for (var i = 0; i < pts.length; i++)
+        if (keep[i]) pts[i]
+    ];
+  }
+
   static List<({double lat, double lng})> decodePolyline(String encoded) {
     final pts = <({double lat, double lng})>[];
     int idx = 0;
@@ -402,6 +467,7 @@ class GpsFixFilter {
       maxPlausibleSpeedMps; // ~162 km/h for commuter motorcycle sanity cap
   final int maxGapMs;
   final double stationaryNoiseFloorM;
+  final double bridgeableGapM;
 
   GpsSample? _lastAccepted;
   double totalDistanceM = 0;
@@ -414,6 +480,7 @@ class GpsFixFilter {
     this.maxPlausibleSpeedMps = 45.0,
     this.maxGapMs = 60000,
     this.stationaryNoiseFloorM = 4.0,
+    this.bridgeableGapM = 200.0,
   });
 
   /// Call on pause/resume or midnight segment split so no phantom segment is added.
@@ -463,8 +530,11 @@ class GpsFixFilter {
       return const GpsFilterResult(GpsFilterOutcome.accepted);
     }
 
-    // Explicit missing-fix gap -> do NOT bridge straight line!
-    if (dtMs > maxGapMs) {
+    // Explicit missing-fix gap -> do NOT bridge straight line! A short hop after
+    // a pause in fixes (a red light, a garage) is ordinary movement.
+    if (dtMs > maxGapMs &&
+        BikeCalc.haversineMeters(prev.lat, prev.lng, fix.lat, fix.lng) >
+            bridgeableGapM) {
       gapCount += 1;
       _lastAccepted = fix;
       return const GpsFilterResult(GpsFilterOutcome.gapStarted, isNewGap: true);
@@ -500,5 +570,105 @@ class GpsFixFilter {
     _lastAccepted = fix;
     return GpsFilterResult(GpsFilterOutcome.accepted,
         addedMeters: distM, moving: moving);
+  }
+}
+
+/// One recorded position of a trip.
+class TripPoint {
+  final double lat;
+  final double lng;
+  final double? speedMps;
+  final double accuracyM;
+  final int timeMs;
+  final int segment;
+  const TripPoint(this.lat, this.lng, this.speedMps, this.accuracyM,
+      this.timeMs, this.segment);
+}
+
+/// Speeds of a trip in km/h, and how often it stood still.
+class TripStats {
+  final double? max;
+
+  /// Lowest average over any half kilometre. The plain minimum would always
+  /// be zero, because every trip starts from standing.
+  final double? slowest;
+  final int stops;
+
+  /// Average speed on equal parts of the way, first to last.
+  final List<double> profile;
+  const TripStats(
+      {this.max, this.slowest, this.stops = 0, this.profile = const []});
+
+  Map<String, dynamic> toJson() => {
+        'max_kmh': max,
+        'slow_kmh': slowest,
+        'stops': stops,
+        'profile': profile,
+      };
+
+  static TripStats? fromJson(Object? j) => j is! Map
+      ? null
+      : TripStats(
+          max: (j['max_kmh'] as num?)?.toDouble(),
+          slowest: (j['slow_kmh'] as num?)?.toDouble(),
+          stops: (j['stops'] as num?)?.toInt() ?? 0,
+          profile: [
+              for (final v in (j['profile'] as List?) ?? const [])
+                (v as num).toDouble()
+            ]);
+
+  static const _window = 500.0;
+
+  static TripStats of(List<TripPoint> points) {
+    // Distance and riding time so far, at each position.
+    final way = <double>[0], time = <double>[0];
+    var stops = 0;
+    for (var i = 1; i < points.length; i++) {
+      final a = points[i - 1], b = points[i];
+      if (a.segment != b.segment) continue;
+      final m = BikeCalc.haversineMeters(a.lat, a.lng, b.lat, b.lng);
+      final sec = (b.timeMs - a.timeMs) / 1000;
+      if (sec <= 0) continue;
+      final stood = m / sec < 0.8;
+      if (stood && sec >= 15) stops++;
+      way.add(way.last + m);
+      time.add(time.last + (stood ? 0 : sec));
+    }
+    // One wild reading is not a top speed: the middle of three counts.
+    double? top;
+    final speeds = [
+      for (final p in points)
+        if (p.speedMps != null && p.accuracyM <= 25 && p.speedMps! <= 45)
+          p.speedMps! * 3.6
+    ];
+    for (var i = 2; i < speeds.length; i++) {
+      final three = [speeds[i - 2], speeds[i - 1], speeds[i]]..sort();
+      top = math.max(top ?? 0, three[1]);
+    }
+    double? slow;
+    for (var from = 0, to = 0; to < way.length; to++) {
+      while (way[to] - way[from + (from < to ? 1 : 0)] >= _window) {
+        from++;
+      }
+      final m = way[to] - way[from], sec = time[to] - time[from];
+      if (m >= _window && sec > 0) {
+        slow = math.min(slow ?? double.infinity, m / sec * 3.6);
+      }
+    }
+    final profile = <double>[];
+    if (way.last >= 1000) {
+      final parts = (way.last / 250).floor().clamp(8, 48);
+      var i = 0;
+      for (var n = 1; n <= parts; n++) {
+        final from = i;
+        while (i < way.length - 1 && way[i] < way.last * n / parts) {
+          i++;
+        }
+        final sec = time[i] - time[from];
+        final v = sec <= 0 ? 0.0 : (way[i] - way[from]) / sec * 3.6;
+        profile.add(double.parse(math.min(v, 160.0).toStringAsFixed(1)));
+      }
+    }
+    return TripStats(max: top, slowest: slow, stops: stops, profile: profile);
   }
 }

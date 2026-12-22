@@ -6,6 +6,9 @@ import 'package:sqflite/sqflite.dart';
 /// point segments, transactional sync outbox, and scoped view caching.
 class LocalDb {
   static Database? _db;
+
+  /// Account whose copies are read and written. Set at sign-in.
+  static String owner = 'owner';
   static const int _version = 1;
 
   static Future<Database> instance() async {
@@ -123,6 +126,23 @@ class LocalDb {
       },
     );
     return _db!;
+  }
+
+  /// Removes everything of the signed-in person from this phone.
+  static Future<void> wipe() async {
+    final db = await instance();
+    await db.transaction((t) async {
+      for (final table in [
+        'rides_local',
+        'gps_points',
+        'outbox_mutations',
+        'local_cache',
+        'saved_places_local',
+        'drafts',
+      ]) {
+        await t.delete(table);
+      }
+    });
   }
 
   // ---------- Active / Local Rides ----------
@@ -287,13 +307,13 @@ class LocalDb {
 
   // ---------- Scoped Cache ----------
   static Future<void> writeCache(String key, Map<String, dynamic> data,
-      {String ownerId = 'owner'}) async {
+      {String? ownerId}) async {
     final db = await instance();
     await db.insert(
       'local_cache',
       {
-        'cache_key': '$ownerId::$key',
-        'owner_id': ownerId,
+        'cache_key': '${ownerId ?? owner}::$key',
+        'owner_id': ownerId ?? owner,
         'payload_json': jsonEncode(data),
         'updated_at': DateTime.now().toUtc().toIso8601String(),
       },
@@ -302,12 +322,12 @@ class LocalDb {
   }
 
   static Future<Map<String, dynamic>?> readCache(String key,
-      {String ownerId = 'owner'}) async {
+      {String? ownerId}) async {
     final db = await instance();
     final rows = await db.query(
       'local_cache',
       where: 'cache_key = ?',
-      whereArgs: ['$ownerId::$key'],
+      whereArgs: ['${ownerId ?? owner}::$key'],
       limit: 1,
     );
     if (rows.isEmpty) return null;

@@ -83,13 +83,28 @@ def extract_abis(apk_path: Path) -> list[str]:
     return sorted(abis)
 
 
+def parse_signer_sha256(out: str) -> str:
+    """Read the one signing certificate from `apksigner verify --print-certs`.
+
+    Older versions print "Signer #1 certificate ...", newer ones print one
+    "V2 Signer: certificate ..." line per signature scheme.
+    """
+    found = {
+        d.lower()
+        for d in re.findall(
+            r"^(?:V[\d.]+ )?Signer(?: #\d+)?:? certificate SHA-256 digest:\s*([0-9a-fA-F]{64})\s*$",
+            out,
+            re.MULTILINE,
+        )
+    }
+    if len(found) != 1:
+        raise RuntimeError(f"Expected one signing certificate, found {len(found)} in apksigner output:\n{out}")
+    return found.pop()
+
+
 def extract_signer_sha256(apk_path: Path) -> str:
     apksigner = find_build_tool("apksigner")
-    out = run([apksigner, "verify", "--verbose", "--print-certs", str(apk_path)])
-    m = re.search(r"Signer #1 certificate SHA-256 digest:\s*([0-9a-fA-F]{64})", out)
-    if not m:
-        raise RuntimeError(f"Could not extract signer SHA-256 from apksigner output:\n{out}")
-    return m.group(1).lower()
+    return parse_signer_sha256(run([apksigner, "verify", "--verbose", "--print-certs", str(apk_path)]))
 
 
 def main() -> int:
@@ -99,8 +114,7 @@ def main() -> int:
     parser.add_argument("--repo", default="oneclicksolutiononline-max/bike", help="GitHub owner/repo")
     parser.add_argument("--channel", default="stable", choices=["stable", "beta", "migration"])
     parser.add_argument("--expected-app-id", default="com.mybike.my_bike")
-    parser.add_argument("--notes-en", default="GPS ride tracking, Google Maps two-wheeler route comparison, paid ride profit calculator, offline SQLite sync, and verified in-app updates.")
-    parser.add_argument("--notes-mr", default="GPS प्रवास ट्रॅकिंग, Google Maps दुचाकी मार्ग तुलना, नफा-खर्च हिशोब, ऑफलाइन SQLite सिंक आणि सुरक्षित इन-अ‍ॅप अपडेट्स.")
+    parser.add_argument("--notes-en", default="New app icon. Figures update by themselves the moment something changes, with far less internet use. Directions follow the way you choose.")
     parser.add_argument("--out-dir", required=True, type=Path, help="Output directory for update.json and SHA256SUMS")
     parser.add_argument("--apk-url", default="", help="Override fixed download URL (defaults to tag-specific GitHub release asset)")
     parser.add_argument("--min-android-version-code", type=int, default=0, help="Fail if APK versionCode <= this value")
@@ -147,7 +161,6 @@ def main() -> int:
         "signingCertificateSha256": signer_sha256,
         "notes": {
             "en": args.notes_en,
-            "mr": args.notes_mr,
         },
     }
 

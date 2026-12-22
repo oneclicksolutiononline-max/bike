@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'package:excel/excel.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:path_provider/path_provider.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
@@ -11,112 +12,92 @@ import '../utils.dart';
 /// Reconciles directly to the same Summary, Daily, Fuel, Paid Jobs, and Parts data.
 /// Omits exact GPS coordinates, private document numbers, and photos by default.
 class ExportService {
-  static Future<void> shareExcel(Map<String, dynamic> report, String bikeName,
-      {String lang = 'mr'}) async {
-    final isMr = lang == 'mr';
+  static Future<void> shareExcel(
+      Map<String, dynamic> report, String bikeName) async {
     final wb = Excel.createExcel();
     wb.delete('Sheet1');
 
     final s = (report['summary'] as Map?) ?? {};
-    final sumSheet = wb[isMr ? 'सारांश' : 'Summary'];
+    final sumSheet = wb['Summary'];
+    sumSheet.appendRow([TextCellValue('Field'), TextCellValue('Value')]);
+    sumSheet.appendRow([TextCellValue('Bike'), TextCellValue(bikeName)]);
     sumSheet.appendRow([
-      TextCellValue(isMr ? 'तपशील' : 'Field'),
-      TextCellValue(isMr ? 'मूल्य' : 'Value')
-    ]);
-    sumSheet.appendRow(
-        [TextCellValue(isMr ? 'बाईक' : 'Bike'), TextCellValue(bikeName)]);
-    sumSheet.appendRow([
-      TextCellValue(isMr ? 'कालावधी' : 'Period'),
+      TextCellValue('Period'),
       TextCellValue('${report['from']} - ${report['to']}')
     ]);
     sumSheet.appendRow([
-      TextCellValue(isMr ? 'एकूण फेऱ्या' : 'Total Rides'),
+      TextCellValue('Total Rides'),
       IntCellValue((s['total_rides'] as num? ?? 0).toInt())
     ]);
     sumSheet.appendRow([
-      TextCellValue(isMr ? 'एकूण अंतर (km)' : 'Total Distance (km)'),
+      TextCellValue('Total Distance (km)'),
       DoubleCellValue((s['total_distance_m'] as num? ?? 0) / 1000.0)
     ]);
     sumSheet.appendRow([
-      TextCellValue(isMr ? 'वैयक्तिक अंतर (km)' : 'Personal Distance (km)'),
+      TextCellValue('Personal Distance (km)'),
       DoubleCellValue((s['personal_distance_m'] as num? ?? 0) / 1000.0)
     ]);
     sumSheet.appendRow([
-      TextCellValue(isMr ? 'कामाचे अंतर (km)' : 'Work Distance (km)'),
+      TextCellValue('Work Distance (km)'),
       DoubleCellValue((s['work_distance_m'] as num? ?? 0) / 1000.0)
     ]);
     sumSheet.appendRow([
-      TextCellValue(isMr ? 'नोंद नसलेला फरक (km)' : 'Unrecorded Gap (km)'),
+      TextCellValue('Unrecorded Gap (km)'),
       DoubleCellValue((s['unrecorded_gap_m'] as num? ?? 0) / 1000.0)
     ]);
     sumSheet.appendRow([
-      TextCellValue(isMr ? 'अंदाजे इंधन वापर (L)' : 'Est. Fuel Used (L)'),
+      TextCellValue('Est. Fuel Used (L)'),
       DoubleCellValue((s['est_fuel_used_ml'] as num? ?? 0) / 1000.0)
     ]);
     sumSheet.appendRow([
-      TextCellValue(isMr ? 'अंदाजे इंधन खर्च (₹)' : 'Est. Fuel Used (INR)'),
+      TextCellValue('Est. Fuel Used (INR)'),
       DoubleCellValue((s['est_fuel_used_paise'] as num? ?? 0) / 100.0)
     ]);
     sumSheet.appendRow([
-      TextCellValue(
-          isMr ? 'प्रत्यक्ष भरलेले इंधन (L)' : 'Actual Fuel Purchased (L)'),
+      TextCellValue('Actual Fuel Purchased (L)'),
       DoubleCellValue((s['total_fuel_ml'] as num? ?? 0) / 1000.0)
     ]);
     sumSheet.appendRow([
-      TextCellValue(
-          isMr ? 'प्रत्यक्ष इंधन खर्च (₹)' : 'Actual Fuel Spend (INR)'),
+      TextCellValue('Actual Fuel Spend (INR)'),
       DoubleCellValue((s['total_fuel_paise'] as num? ?? 0) / 100.0)
     ]);
     sumSheet.appendRow([
-      TextCellValue(isMr ? 'मेंटेनन्स खर्च (₹)' : 'Maintenance Spend (INR)'),
+      TextCellValue('Maintenance Spend (INR)'),
       DoubleCellValue((s['total_maint_paise'] as num? ?? 0) / 100.0)
     ]);
     sumSheet.appendRow([
-      TextCellValue(isMr ? 'फेरी खर्च (₹)' : 'Ride Expenses (INR)'),
+      TextCellValue('Ride Expenses (INR)'),
       DoubleCellValue((s['total_ride_exp_paise'] as num? ?? 0) / 100.0)
     ]);
     sumSheet.appendRow([
-      TextCellValue(isMr ? 'एकूण खर्च (₹)' : 'Total Spend (INR)'),
+      TextCellValue('Total Spend (INR)'),
       DoubleCellValue((s['total_spend_paise'] as num? ?? 0) / 100.0)
     ]);
     sumSheet.appendRow([
-      TextCellValue(
-          isMr ? 'एकूण काम उत्पन्न (₹)' : 'Gross Work Receipts (INR)'),
+      TextCellValue('Gross Work Receipts (INR)'),
       DoubleCellValue((s['gross_receipts_paise'] as num? ?? 0) / 100.0)
     ]);
     sumSheet.appendRow([
-      TextCellValue(isMr ? 'प्लॅटफॉर्म कपात (₹)' : 'Platform Deductions (INR)'),
+      TextCellValue('Platform Deductions (INR)'),
       DoubleCellValue((s['deductions_paise'] as num? ?? 0) / 100.0)
     ]);
     sumSheet.appendRow([
-      TextCellValue(isMr ? 'निव्वळ काम कमाई (₹)' : 'Net Work Earnings (INR)'),
+      TextCellValue('Net Work Earnings (INR)'),
       DoubleCellValue((s['net_earnings_paise'] as num? ?? 0) / 100.0)
     ]);
 
-    final dSheet = wb[isMr ? 'दैनिक' : 'Daily'];
-    dSheet.appendRow(isMr
-        ? [
-            TextCellValue('तारीख'),
-            TextCellValue('फेऱ्या'),
-            TextCellValue('अंतर km'),
-            TextCellValue('वैयक्तिक km'),
-            TextCellValue('काम km'),
-            TextCellValue('इंधन L'),
-            TextCellValue('इंधन ₹'),
-            TextCellValue('मेंटेनन्स ₹'),
-            TextCellValue('निव्वळ कमाई ₹'),
-          ]
-        : [
-            TextCellValue('Date'),
-            TextCellValue('Rides'),
-            TextCellValue('Distance km'),
-            TextCellValue('Personal km'),
-            TextCellValue('Work km'),
-            TextCellValue('Fuel L'),
-            TextCellValue('Fuel INR'),
-            TextCellValue('Maint INR'),
-            TextCellValue('Net Earnings INR'),
-          ]);
+    final dSheet = wb['Daily'];
+    dSheet.appendRow([
+      TextCellValue('Date'),
+      TextCellValue('Rides'),
+      TextCellValue('Distance km'),
+      TextCellValue('Personal km'),
+      TextCellValue('Work km'),
+      TextCellValue('Fuel L'),
+      TextCellValue('Fuel INR'),
+      TextCellValue('Maint INR'),
+      TextCellValue('Net Earnings INR'),
+    ]);
     for (final raw in (report['daily'] as List? ?? [])) {
       final d = raw as Map;
       dSheet.appendRow([
@@ -132,30 +113,18 @@ class ExportService {
       ]);
     }
 
-    final jSheet = wb[isMr ? 'भाड्याची कामे' : 'PaidJobs'];
-    jSheet.appendRow(isMr
-        ? [
-            TextCellValue('तारीख'),
-            TextCellValue('प्लॅटफॉर्म'),
-            TextCellValue('काम km'),
-            TextCellValue('भाड्याचे km'),
-            TextCellValue('एकूण ₹'),
-            TextCellValue('कपात ₹'),
-            TextCellValue('अंदाजे इंधन ₹'),
-            TextCellValue('थेट खर्च ₹'),
-            TextCellValue('निव्वळ कमाई ₹'),
-          ]
-        : [
-            TextCellValue('Date'),
-            TextCellValue('Platform'),
-            TextCellValue('Work km'),
-            TextCellValue('Paid km'),
-            TextCellValue('Gross INR'),
-            TextCellValue('Deductions INR'),
-            TextCellValue('Est Fuel INR'),
-            TextCellValue('Direct Costs INR'),
-            TextCellValue('Net Earnings INR'),
-          ]);
+    final jSheet = wb['PaidJobs'];
+    jSheet.appendRow([
+      TextCellValue('Date'),
+      TextCellValue('Platform'),
+      TextCellValue('Work km'),
+      TextCellValue('Paid km'),
+      TextCellValue('Gross INR'),
+      TextCellValue('Deductions INR'),
+      TextCellValue('Est Fuel INR'),
+      TextCellValue('Direct Costs INR'),
+      TextCellValue('Net Earnings INR'),
+    ]);
     for (final raw in (report['jobs'] as List? ?? [])) {
       final j = raw as Map;
       final workM = (j['pickup_m'] as num? ?? 0) +
@@ -177,61 +146,40 @@ class ExportService {
       ]);
     }
 
-    final fSheet = wb[isMr ? 'इंधन' : 'Fuel'];
-    fSheet.appendRow(isMr
-        ? [
-            TextCellValue('तारीख'),
-            TextCellValue('ओडोमीटर km'),
-            TextCellValue('लिटर'),
-            TextCellValue('दर ₹'),
-            TextCellValue('रक्कम ₹'),
-            TextCellValue('फुल टँक'),
-            TextCellValue('पंप'),
-          ]
-        : [
-            TextCellValue('Date'),
-            TextCellValue('Odo km'),
-            TextCellValue('Qty L'),
-            TextCellValue('Rate INR'),
-            TextCellValue('Amount INR'),
-            TextCellValue('Full Tank'),
-            TextCellValue('Pump'),
-          ]);
+    final fSheet = wb['Fuel'];
+    fSheet.appendRow([
+      TextCellValue('Date'),
+      TextCellValue('Odo km'),
+      TextCellValue('Qty L'),
+      TextCellValue('Rate INR'),
+      TextCellValue('Amount INR'),
+      TextCellValue('Full Tank'),
+      TextCellValue('Pump'),
+    ]);
     for (final raw in (report['fuel_logs'] as List? ?? [])) {
       final f = raw as Map;
       fSheet.appendRow([
         TextCellValue('${f['business_date']}'),
         f['odo_m'] != null
             ? DoubleCellValue((f['odo_m'] as num) / 1000.0)
-            : TextCellValue(isMr ? 'उपलब्ध नाही' : 'N/A'),
+            : TextCellValue('N/A'),
         DoubleCellValue((f['qty_ml'] as num? ?? 0) / 1000.0),
         DoubleCellValue((f['rate_paise'] as num? ?? 0) / 100.0),
         DoubleCellValue((f['amount_paise'] as num? ?? 0) / 100.0),
-        TextCellValue(f['is_full_tank'] == 1
-            ? (isMr ? 'होय' : 'Yes')
-            : (isMr ? 'नाही' : 'No')),
+        TextCellValue(f['is_full_tank'] == 1 ? 'Yes' : 'No'),
         TextCellValue('${f['pump_name'] ?? ''}'),
       ]);
     }
 
-    final pSheet = wb[isMr ? 'पार्ट्स' : 'Parts'];
-    pSheet.appendRow(isMr
-        ? [
-            TextCellValue('तारीख'),
-            TextCellValue('पार्ट / काम'),
-            TextCellValue('संख्या'),
-            TextCellValue('दर ₹'),
-            TextCellValue('एकूण ₹'),
-            TextCellValue('वॉरंटी शेवट'),
-          ]
-        : [
-            TextCellValue('Date'),
-            TextCellValue('Item'),
-            TextCellValue('Qty'),
-            TextCellValue('Rate INR'),
-            TextCellValue('Total INR'),
-            TextCellValue('Warranty End'),
-          ]);
+    final pSheet = wb['Parts'];
+    pSheet.appendRow([
+      TextCellValue('Date'),
+      TextCellValue('Item'),
+      TextCellValue('Qty'),
+      TextCellValue('Rate INR'),
+      TextCellValue('Total INR'),
+      TextCellValue('Warranty End'),
+    ]);
     for (final raw in (report['maintenance_items'] as List? ?? [])) {
       final m = raw as Map;
       pSheet.appendRow([
@@ -251,29 +199,21 @@ class ExportService {
         '${dir.path}/my-bike-${report['from']}-to-${report['to']}.xlsx';
     final file = File(path);
     await file.writeAsBytes(bytes, flush: true);
-    await Share.shareXFiles([XFile(path)],
-        text: isMr
-            ? 'माझी बाईक अहवाल — $bikeName'
-            : 'My Bike Report — $bikeName');
+    await Share.shareXFiles([XFile(path)], text: 'My Bike Report — $bikeName');
   }
 
-  static Future<void> printPdf(Map<String, dynamic> report, String bikeName,
-      {String lang = 'mr'}) async {
-    var useMr = lang == 'mr';
-    pw.Font? devFont;
-    if (useMr) {
-      try {
-        devFont = await PdfGoogleFonts.notoSansDevanagariRegular();
-      } catch (_) {
-        // Offline fallback: built-in Helvetica lacks Devanagari glyphs, so avoid garbled boxes.
-        useMr = false;
-      }
-    }
-    final doc = pw.Document(
-      theme: devFont != null
-          ? pw.ThemeData.withFont(base: devFont, bold: devFont)
-          : null,
-    );
+  static Future<void> printPdf(
+      Map<String, dynamic> report, String bikeName) async {
+    final doc = await buildPdf(report, bikeName);
+    await Printing.layoutPdf(onLayout: (_) async => doc.save());
+  }
+
+  static Future<pw.Document> buildPdf(
+      Map<String, dynamic> report, String bikeName) async {
+    // The PDF default font has no rupee sign.
+    final font = pw.Font.ttf(await rootBundle.load('assets/fonts/Inter.ttf'));
+    final doc =
+        pw.Document(theme: pw.ThemeData.withFont(base: font, bold: font));
     final s = (report['summary'] as Map?) ?? {};
     final daily = (report['daily'] as List?) ?? [];
 
@@ -283,67 +223,45 @@ class ExportService {
         build: (_) => [
           pw.Header(
             level: 0,
-            child: pw.Text(
-                useMr
-                    ? 'माझी बाईक अहवाल — $bikeName'
-                    : 'My Bike Report — $bikeName',
+            child: pw.Text('My Bike Report — $bikeName',
                 style:
                     pw.TextStyle(fontSize: 20, fontWeight: pw.FontWeight.bold)),
           ),
           pw.Text(
-              '${useMr ? 'कालावधी' : 'Period'}: ${Fmt.date(report['from']?.toString())} - ${Fmt.date(report['to']?.toString())}'),
+              'Period: ${Fmt.date(report['from']?.toString())} - ${Fmt.date(report['to']?.toString())}'),
           pw.Text(
-              useMr
-                  ? 'टीप: गोपनीयतेसाठी अचूक GPS निर्देशांक, कागदपत्र क्रमांक आणि फोटो यात जोडलेले नाहीत.'
-                  : 'Note: Exact GPS coordinates, document numbers, and photos are omitted for privacy.',
+              'Note: Exact GPS coordinates, document numbers, and photos are omitted for privacy.',
               style: const pw.TextStyle(fontSize: 9)),
           pw.SizedBox(height: 12),
           pw.Row(
             mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
             children: [
-              pw.Text(
-                  '${useMr ? 'अंतर' : 'Distance'}: ${Fmt.km(s['total_distance_m'])} km'),
-              pw.Text(
-                  '${useMr ? 'फेऱ्या' : 'Rides'}: ${s['total_rides'] ?? 0}'),
-              pw.Text(
-                  '${useMr ? 'इंधन' : 'Fuel'}: ${Fmt.litres(s['total_fuel_ml'])} L'),
-              pw.Text(
-                  '${useMr ? 'खर्च' : 'Spent'}: ${Fmt.rsShort(s['total_spend_paise'])}'),
+              pw.Text('Distance: ${Fmt.km(s['total_distance_m'])} km'),
+              pw.Text('Rides: ${s['total_rides'] ?? 0}'),
+              pw.Text('Fuel: ${Fmt.litres(s['total_fuel_ml'])} L'),
+              pw.Text('Spent: ${Fmt.rsShort(s['total_spend_paise'])}'),
             ],
           ),
           pw.SizedBox(height: 6),
           pw.Row(
             mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
             children: [
-              pw.Text(
-                  '${useMr ? 'वैयक्तिक' : 'Personal'}: ${Fmt.km(s['personal_distance_m'])} km'),
-              pw.Text(
-                  '${useMr ? 'काम' : 'Work'}: ${Fmt.km(s['work_distance_m'])} km'),
-              pw.Text(
-                  '${useMr ? 'उत्पन्न' : 'Gross'}: ${Fmt.rsShort(s['gross_receipts_paise'])}'),
-              pw.Text(
-                  '${useMr ? 'निव्वळ कमाई' : 'Net Earn'}: ${Fmt.rsShort(s['net_earnings_paise'])}'),
+              pw.Text('Personal: ${Fmt.km(s['personal_distance_m'])} km'),
+              pw.Text('Work: ${Fmt.km(s['work_distance_m'])} km'),
+              pw.Text('Gross: ${Fmt.rsShort(s['gross_receipts_paise'])}'),
+              pw.Text('Net Earn: ${Fmt.rsShort(s['net_earnings_paise'])}'),
             ],
           ),
           pw.SizedBox(height: 14),
           pw.TableHelper.fromTextArray(
-            headers: useMr
-                ? [
-                    'तारीख',
-                    'अंतर (km)',
-                    'वैयक्तिक',
-                    'काम',
-                    'खर्च (INR)',
-                    'निव्वळ कमाई'
-                  ]
-                : [
-                    'Date',
-                    'Distance (km)',
-                    'Personal',
-                    'Work',
-                    'Spend (INR)',
-                    'Net Earn (INR)'
-                  ],
+            headers: [
+              'Date',
+              'Distance (km)',
+              'Personal',
+              'Work',
+              'Spend (INR)',
+              'Net Earn (INR)'
+            ],
             data: daily.map((raw) {
               final d = raw as Map;
               final spend = ((d['fuel_paise'] as num? ?? 0) +
@@ -364,6 +282,6 @@ class ExportService {
         ],
       ),
     );
-    await Printing.layoutPdf(onLayout: (_) async => doc.save());
+    return doc;
   }
 }

@@ -27,9 +27,6 @@ val hasReleaseSigning = releaseStorePath != null &&
     releaseKeyPass != null &&
     file(releaseStorePath).exists()
 
-val mapsApiKey = System.getenv("MAPS_API_KEY")
-    ?: (project.findProperty("MAPS_API_KEY") as String?)
-    ?: ""
 
 android {
     namespace = "com.mybike.my_bike"
@@ -53,7 +50,8 @@ android {
         targetSdk = 36
         versionCode = flutter.versionCode
         versionName = flutter.versionName
-        manifestPlaceholders["MAPS_API_KEY"] = mapsApiKey
+        // Shown maps only; the key is limited to this app and its signature.
+        manifestPlaceholders["MAPS_API_KEY"] = System.getenv("MAPS_API_KEY") ?: ""
     }
 
     signingConfigs {
@@ -107,5 +105,6 @@ flutter {
 }
 
 dependencies {
-    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
+    // The Navigation SDK needs the nio edition.
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
 }

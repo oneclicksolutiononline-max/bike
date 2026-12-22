@@ -25,15 +25,42 @@ def run(cmd: list[str]) -> str:
     return res.stdout.strip()
 
 
+def _sdk_roots() -> list[Path]:
+    roots: list[Path] = []
+    for env_key in ("ANDROID_HOME", "ANDROID_SDK_ROOT"):
+        v = os.environ.get(env_key)
+        if v:
+            roots.append(Path(v))
+    for fallback in ("/usr/local/lib/android/sdk", "/opt/android-sdk"):
+        p = Path(fallback)
+        if p not in roots:
+            roots.append(p)
+    return roots
+
+
 def find_build_tool(name: str) -> str:
-    android_home = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT") or "/opt/android-sdk"
-    bt_dir = Path(android_home) / "build-tools"
-    if bt_dir.exists():
-        candidates = sorted(bt_dir.iterdir(), key=lambda p: [int(x) for x in re.findall(r"\d+", p.name)])
-        for c in reversed(candidates):
-            exe = c / name
-            if exe.exists() and os.access(exe, os.X_OK):
-                return str(exe)
+    for root in _sdk_roots():
+        bt_dir = root / "build-tools"
+        if bt_dir.exists():
+            candidates = sorted(bt_dir.iterdir(), key=lambda p: [int(x) for x in re.findall(r"\d+", p.name)])
+            for c in reversed(candidates):
+                exe = c / name
+                if exe.exists() and os.access(exe, os.X_OK):
+                    return str(exe)
+    return name
+
+
+def find_cmdline_tool(name: str) -> str:
+    for root in _sdk_roots():
+        ct_dir = root / "cmdline-tools"
+        if ct_dir.exists():
+            for c in [ct_dir / "latest", *sorted(ct_dir.iterdir(), reverse=True)]:
+                exe = c / "bin" / name
+                if exe.exists() and os.access(exe, os.X_OK):
+                    return str(exe)
+        legacy = root / "tools" / "bin" / name
+        if legacy.exists() and os.access(legacy, os.X_OK):
+            return str(legacy)
     return name
 
 
@@ -84,10 +111,11 @@ def main() -> int:
         print(f"ERROR: APK not found: {apk}", file=sys.stderr)
         return 1
 
-    app_id = run(["apkanalyzer", "manifest", "application-id", str(apk)])
-    version_name = run(["apkanalyzer", "manifest", "version-name", str(apk)])
-    version_code = int(run(["apkanalyzer", "manifest", "version-code", str(apk)]))
-    min_sdk = int(run(["apkanalyzer", "manifest", "min-sdk", str(apk)]))
+    apkanalyzer = find_cmdline_tool("apkanalyzer")
+    app_id = run([apkanalyzer, "manifest", "application-id", str(apk)])
+    version_name = run([apkanalyzer, "manifest", "version-name", str(apk)])
+    version_code = int(run([apkanalyzer, "manifest", "version-code", str(apk)]))
+    min_sdk = int(run([apkanalyzer, "manifest", "min-sdk", str(apk)]))
     abis = extract_abis(apk)
     size_bytes = apk.stat().st_size
     digest = sha256_file(apk)

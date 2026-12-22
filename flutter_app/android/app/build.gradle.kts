@@ -1,0 +1,111 @@
+import java.util.Properties
+
+plugins {
+    id("com.android.application")
+    // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
+    id("dev.flutter.flutter-gradle-plugin")
+}
+
+val keyPropertiesFile = rootProject.file("key.properties")
+val keyProperties = Properties()
+if (keyPropertiesFile.exists()) {
+    keyPropertiesFile.inputStream().use { keyProperties.load(it) }
+}
+
+fun signingProp(envKey: String, propKey: String): String? {
+    val envVal = System.getenv(envKey)?.takeIf { it.isNotBlank() }
+    return envVal ?: keyProperties.getProperty(propKey)?.takeIf { it.isNotBlank() }
+}
+
+val releaseStorePath = signingProp("ANDROID_KEYSTORE_PATH", "storeFile")
+val releaseStorePass = signingProp("ANDROID_KEYSTORE_PASSWORD", "storePassword")
+val releaseKeyAlias = signingProp("ANDROID_KEY_ALIAS", "keyAlias")
+val releaseKeyPass = signingProp("ANDROID_KEY_PASSWORD", "keyPassword")
+val hasReleaseSigning = releaseStorePath != null &&
+    releaseStorePass != null &&
+    releaseKeyAlias != null &&
+    releaseKeyPass != null &&
+    file(releaseStorePath).exists()
+
+val mapsApiKey = System.getenv("MAPS_API_KEY")
+    ?: (project.findProperty("MAPS_API_KEY") as String?)
+    ?: ""
+
+android {
+    namespace = "com.mybike.my_bike"
+    compileSdk = 36
+    ndkVersion = flutter.ndkVersion
+
+    lint {
+        checkReleaseBuilds = false
+        abortOnError = false
+    }
+
+    compileOptions {
+        isCoreLibraryDesugaringEnabled = true
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    defaultConfig {
+        applicationId = "com.mybike.my_bike"
+        minSdk = 24
+        targetSdk = 36
+        versionCode = flutter.versionCode
+        versionName = flutter.versionName
+        manifestPlaceholders["MAPS_API_KEY"] = mapsApiKey
+    }
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = file(releaseStorePath!!)
+                storePassword = releaseStorePass
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPass
+            }
+        }
+    }
+
+    buildTypes {
+        getByName("release") {
+            isMinifyEnabled = false
+            isShrinkResources = false
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+        }
+    }
+}
+
+gradle.taskGraph.whenReady {
+    val isReleaseBuild = allTasks.any {
+        val n = it.name.lowercase()
+        n.contains("assemblerelease") || n.contains("bundlerelease")
+    }
+    if (isReleaseBuild && !hasReleaseSigning) {
+        throw GradleException(
+            "Release signing is not configured. Provide ANDROID_KEYSTORE_PATH, " +
+                "ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, and ANDROID_KEY_PASSWORD " +
+                "(or android/key.properties). Refusing to sign a release APK with a debug key."
+        )
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
+    }
+}
+
+flutter {
+    source = "../.."
+}
+
+dependencies {
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
+}

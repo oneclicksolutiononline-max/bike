@@ -10,28 +10,38 @@ class NotificationService {
     const android = AndroidInitializationSettings('@mipmap/ic_launcher');
     await _plugin.initialize(const InitializationSettings(android: android));
     await _plugin
-        .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()
+        .resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin>()
         ?.requestNotificationsPermission();
     _ready = true;
   }
 
-  static Future<void> syncAlertSummary(List alerts) async {
+  static Future<void> syncAlertSummary(List alerts,
+      {String lang = 'mr'}) async {
     if (!_ready) return;
-    final urgent = alerts.where((a) => a['severity'] == 'error' || a['severity'] == 'warning').toList();
+    final urgent = alerts
+        .where((a) => a['severity'] == 'error' || a['severity'] == 'warning')
+        .toList();
     if (urgent.isEmpty) {
       await _plugin.cancel(1001);
       return;
     }
     final top = urgent.first as Map;
+    final isMr = lang == 'mr';
+    final title = isMr
+        ? '${urgent.length} बाईक सूचना लक्ष आवश्यक'
+        : '${urgent.length} bike alert${urgent.length > 1 ? 's' : ''} need attention';
     await _plugin.show(
       1001,
-      '${urgent.length} bike alert${urgent.length > 1 ? 's' : ''} need attention',
+      title,
       '${top['title']} — ${top['subtitle']}',
-      const NotificationDetails(
+      NotificationDetails(
         android: AndroidNotificationDetails(
           'bike_alerts',
-          'Bike Alerts',
-          channelDescription: 'Service due and document expiry reminders',
+          isMr ? 'बाईक सूचना' : 'Bike Alerts',
+          channelDescription: isMr
+              ? 'सर्व्हिस आणि कागदपत्रे मुदत स्मरणपत्रे'
+              : 'Service due and document expiry reminders',
           importance: Importance.high,
           priority: Priority.high,
         ),

@@ -72,7 +72,8 @@ class OcrService {
     );
   }
 
-  static Future<OcrResult> scanFuelPhoto(File file, BikeApi api, String task) async {
+  static Future<OcrResult> scanFuelPhoto(
+      File file, BikeApi api, String task) async {
     final cloud = await api.runCloudOcr(file, task);
     if (cloud.ok && cloud.data['data'] is Map) {
       final d = cloud.data['data'] as Map;
@@ -88,7 +89,8 @@ class OcrService {
     }
     return OcrResult(
       source: 'none',
-      message: 'Photo saved. Enter values manually (connect Claude API for auto-read).',
+      message:
+          'Photo saved. Enter values manually (connect Claude API for auto-read).',
     );
   }
 
@@ -109,7 +111,8 @@ class OcrService {
     }
     return OcrResult(
       source: 'none',
-      message: 'Document saved. Enter expiry date manually (connect Claude API for auto-fetch).',
+      message:
+          'Document saved. Enter expiry date manually (connect Claude API for auto-fetch).',
     );
   }
 }

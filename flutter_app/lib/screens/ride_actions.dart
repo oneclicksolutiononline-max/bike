@@ -58,6 +58,7 @@ class RideActions {
       destLat: to?.lat,
       destLng: to?.lng,
       destinationLabel: to?.label,
+      wayToken: way?.token ?? '',
       plannedDistanceM: way?.distanceM,
       plannedDurationSec: way?.durationSec,
       plannedPolyline: way?.line,

@@ -189,6 +189,7 @@ void main() {
         isNot(contains('planned_polyline')));
     expect(find.text('End trip').hitTestable(), findsOneWidget);
     expect(app.gps.destination!.label, 'Sample Fuels');
+    expect(app.gps.destination!.token, 'pashan');
     await t.pumpWidget(const SizedBox());
     app.gps.dispose();
   });

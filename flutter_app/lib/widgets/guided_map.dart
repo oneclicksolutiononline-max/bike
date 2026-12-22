@@ -13,6 +13,9 @@ typedef Ahead = ({int sec, int metres});
 /// turns on the map and by voice. Only in builds with a Google key.
 class GuidedMap extends StatefulWidget {
   final Place to;
+
+  /// Google's token for the way the rider chose, or empty for the best way.
+  final String token;
   final EdgeInsets padding;
   final bool voice;
   final ValueChanged<Ahead> onAhead;
@@ -23,6 +26,7 @@ class GuidedMap extends StatefulWidget {
   const GuidedMap(
       {super.key,
       required this.to,
+      this.token = '',
       required this.padding,
       required this.voice,
       required this.onAhead,
@@ -101,18 +105,34 @@ class _GuidedMapState extends State<GuidedMap> {
 
   Future<void> _guide() async {
     final to = widget.to;
-    final status = await GoogleMapsNavigator.setDestinations(Destinations(
-      waypoints: [
-        NavigationWaypoint.withLatLngTarget(
-            title: to.label,
-            target: LatLng(latitude: to.lat, longitude: to.lng)),
-      ],
-      displayOptions: NavigationDisplayOptions(showDestinationMarkers: true),
-      routingOptions: RoutingOptions(
-          travelMode: NavigationTravelMode.twoWheeler,
-          routingStrategy: NavigationRoutingStrategy.defaultBest,
-          alternateRoutesStrategy: NavigationAlternateRoutesStrategy.all),
-    ));
+    var status = NavigationRouteStatus.unknown;
+    if (widget.token.isNotEmpty) {
+      try {
+        status = await GoogleMapsNavigator.setDestinationsWithToken(
+            DestinationsWithToken(
+                routeToken: widget.token,
+                travelMode: NavigationTravelMode.twoWheeler,
+                displayOptions:
+                    NavigationDisplayOptions(showDestinationMarkers: true)));
+      } catch (_) {
+        // The best way is asked for below.
+      }
+      if (!mounted) return;
+    }
+    if (status != NavigationRouteStatus.statusOk) {
+      status = await GoogleMapsNavigator.setDestinations(Destinations(
+        waypoints: [
+          NavigationWaypoint.withLatLngTarget(
+              title: to.label,
+              target: LatLng(latitude: to.lat, longitude: to.lng)),
+        ],
+        displayOptions: NavigationDisplayOptions(showDestinationMarkers: true),
+        routingOptions: RoutingOptions(
+            travelMode: NavigationTravelMode.twoWheeler,
+            routingStrategy: NavigationRoutingStrategy.defaultBest,
+            alternateRoutesStrategy: NavigationAlternateRoutesStrategy.all),
+      ));
+    }
     if (!mounted) return;
     if (status != NavigationRouteStatus.statusOk) {
       return _fail(switch (status) {
@@ -160,7 +180,9 @@ class _GuidedMapState extends State<GuidedMap> {
     super.didUpdateWidget(old);
     if (!_ready) return;
     if (old.voice != widget.voice) unawaited(_sound());
-    if (old.to.lat != widget.to.lat || old.to.lng != widget.to.lng) {
+    if (old.to.lat != widget.to.lat ||
+        old.to.lng != widget.to.lng ||
+        old.token != widget.token) {
       unawaited(_guide());
     }
   }

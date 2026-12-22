@@ -7,6 +7,9 @@ import '../core/calc.dart';
 import '../data/local_db.dart';
 import 'gps_warmup.dart';
 
+/// Where the trip goes, with Google's token for the chosen way if there is one.
+typedef Destination = ({String label, double lat, double lng, String token});
+
 enum RideTrackState {
   idle,
   acquiring,
@@ -71,10 +74,10 @@ class GpsTracker extends ChangeNotifier {
 
   /// The way chosen before the start, as an encoded line. Kept on the phone.
   String plannedLine = '';
-  ({String label, double lat, double lng})? destination;
+  Destination? destination;
 
   /// Changes where the trip goes, or ends the directions with null.
-  Future<void> headFor(({String label, double lat, double lng})? to) async {
+  Future<void> headFor(Destination? to) async {
     destination = to;
     notifyListeners();
     if (localRideId != null) {
@@ -112,7 +115,7 @@ class GpsTracker extends ChangeNotifier {
       final toLng = (active['destination_lng'] as num?)?.toDouble();
       destination = toLat == null || toLng == null
           ? null
-          : (label: 'Your destination', lat: toLat, lng: toLng);
+          : (label: 'Your destination', lat: toLat, lng: toLng, token: '');
       startWallAt = DateTime.tryParse(active['start_at']?.toString() ?? '');
       segmentIndex = (active['current_segment'] as int?) ?? 0;
       pausedAccumMs = (active['paused_ms'] as int?) ?? 0;
@@ -332,6 +335,7 @@ class GpsTracker extends ChangeNotifier {
     int? plannedDurationSec,
     String? plannedPolyline,
     String? destinationLabel,
+    String wayToken = '',
     String? existingServerId,
     String? localId,
     bool startGpsService = true,
@@ -373,7 +377,8 @@ class GpsTracker extends ChangeNotifier {
         : (
             label: destinationLabel ?? 'Your destination',
             lat: destLat,
-            lng: destLng
+            lng: destLng,
+            token: wayToken
           );
     stops = [];
     _filter.breakSegment();

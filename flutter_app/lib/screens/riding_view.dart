@@ -57,6 +57,7 @@ class _RidingViewState extends State<RidingView> {
       if (here && guided)
         GuidedMap(
           to: Place(label: goal.label, lat: goal.lat, lng: goal.lng),
+          token: goal.token,
           voice: _voice,
           padding: EdgeInsets.only(top: pad.top, bottom: pad.bottom + 250),
           onAhead: (a) => setState(() => _ahead = a),

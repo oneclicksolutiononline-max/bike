@@ -114,7 +114,7 @@ def main() -> int:
     parser.add_argument("--repo", default="oneclicksolutiononline-max/bike", help="GitHub owner/repo")
     parser.add_argument("--channel", default="stable", choices=["stable", "beta", "migration"])
     parser.add_argument("--expected-app-id", default="com.mybike.my_bike")
-    parser.add_argument("--notes-en", default="Google Map with satellite and 3D, spoken turn-by-turn directions inside the app, and GPS that is ready as soon as the app opens.")
+    parser.add_argument("--notes-en", default="Directions follow the way you choose. Google Map with satellite and 3D, spoken turn-by-turn directions inside the app, and GPS that is ready as soon as the app opens.")
     parser.add_argument("--out-dir", required=True, type=Path, help="Output directory for update.json and SHA256SUMS")
     parser.add_argument("--apk-url", default="", help="Override fixed download URL (defaults to tag-specific GitHub release asset)")
     parser.add_argument("--min-android-version-code", type=int, default=0, help="Fail if APK versionCode <= this value")

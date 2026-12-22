@@ -55,17 +55,19 @@ class _RouteScreenState extends State<RouteScreen> {
 
   void _go() {
     final to = widget.to;
-    if (widget.actions.recordingHere) {
-      unawaited(widget.actions.gps
-          .headFor((label: to.label, lat: to.lat, lng: to.lng)));
-      Navigator.of(context).popUntil((r) => r.isFirst);
-      widget.actions.showTrip?.call();
-      return;
-    }
     final ways = _ways ?? const [];
     final way = _pick < ways.length ? ways[_pick] : null;
+    final riding = widget.actions.recordingHere;
+    if (riding) {
+      unawaited(widget.actions.gps.headFor((
+        label: to.label,
+        lat: to.lat,
+        lng: to.lng,
+        token: way?.token ?? '',
+      )));
+    }
     Navigator.of(context).popUntil((r) => r.isFirst);
-    widget.actions.beginTo(widget.to, way);
+    riding ? widget.actions.showTrip?.call() : widget.actions.beginTo(to, way);
   }
 
   @override

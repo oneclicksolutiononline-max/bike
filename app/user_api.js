@@ -3227,12 +3227,13 @@ export async function handleUserRequest(request, env) {
           : [];
 
         const fieldMask = "routes.duration,routes.staticDuration,routes.distanceMeters,routes.polyline.encodedPolyline,routes.routeLabels,routes.description,routes.warnings";
-        const callRoutes = async (withVia, allowAlternatives) => {
+        // With [token], Google also returns what its guidance needs to follow exactly this way.
+        const callRoutes = async (withVia, allowAlternatives, token = false) => {
           const payload = {
             origin: { location: { latLng: { latitude: oLat, longitude: oLng } } },
             destination: { location: { latLng: { latitude: dLat, longitude: dLng } } },
             travelMode: "TWO_WHEELER",
-            routingPreference: "TRAFFIC_AWARE",
+            routingPreference: token ? "TRAFFIC_AWARE_OPTIMAL" : "TRAFFIC_AWARE",
             computeAlternativeRoutes: allowAlternatives,
             languageCode: body.lang === "mr" ? "mr-IN" : "en-IN",
             units: "METRIC",
@@ -3248,7 +3249,7 @@ export async function handleUserRequest(request, env) {
             headers: {
               "Content-Type": "application/json",
               "X-Goog-Api-Key": routesKey,
-              "X-Goog-FieldMask": fieldMask,
+              "X-Goog-FieldMask": token ? `${fieldMask},routes.routeToken` : fieldMask,
             },
             body: JSON.stringify(payload),
           });
@@ -3262,7 +3263,10 @@ export async function handleUserRequest(request, env) {
 
         try {
           // Per specification: direct routes WITH alternatives, and via request SEPARATELY WITHOUT alternatives.
-          const directRoutes = await callRoutes(false, true);
+          const directRoutes = await callRoutes(false, true, true).catch((err) => {
+            logEvent("routes_token_refused", { err: String(err?.message || err).slice(0, 160) });
+            return callRoutes(false, true);
+          });
           const viaRoutes = intermediates.length > 0 ? await callRoutes(true, false) : [];
           const rawAll = [
             ...directRoutes.map((r) => ({ ...r, _kind: "direct" })),
@@ -3294,6 +3298,7 @@ export async function handleUserRequest(request, env) {
               static_duration_sec: parseDur(r.staticDuration),
               traffic_available: r.staticDuration ? true : false,
               encoded_polyline: poly,
+              route_token: r.routeToken || null,
               description: r.description || "",
               warnings: Array.isArray(r.warnings) ? r.warnings : [],
               route_labels: Array.isArray(r.routeLabels) ? r.routeLabels : [],

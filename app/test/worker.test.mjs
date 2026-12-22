@@ -466,6 +466,8 @@ test("Routes proxy with mocked Google Routes API marks shortest/fastest separate
     assert.equal(calls[0].body.computeAlternativeRoutes, true);
     assert.equal(calls[1].body.computeAlternativeRoutes, false);
     assert.equal(calls[1].body.intermediates[0].via, true);
+    assert.ok(calls[0].headers["X-Goog-FieldMask"].includes("routes.routeToken"));
+    assert.ok(!calls[1].headers["X-Goog-FieldMask"].includes("routes.routeToken"));
     const shortest = rt.json.routes.find((r) => r.distance_m === 9500);
     const fastest = rt.json.routes.find((r) => r.duration_sec === 1500);
     assert.ok(shortest.badges.includes("shortest"));
@@ -1060,5 +1062,23 @@ test("trips keep their speeds, and usual places are learned by weekday and hour"
     assert.equal((await habits(day(9, 9, 0)))[0].kind, "work");
   } finally {
     Date.now = real;
+  }
+});
+
+test("ways are still found when Google gives no token for its guidance", async () => {
+  const { env } = await setupEnv();
+  const cookie = await authCookie(env);
+  await saveGoogleKey(env, cookie);
+  const orig = globalThis.fetch;
+  const way = (extra) => new Response(JSON.stringify({ routes: [{ distanceMeters: 9500, duration: "1680s", staticDuration: "1500s", polyline: { encodedPolyline: "aaaa_short_route_polyline_123456" }, ...extra }] }));
+  const ask = async () => (await callApi(env, "POST", "/api/routes/compute", { cookie, body: { origin: { lat: 19, lng: 72.8 }, destination: { lat: 19.1, lng: 72.9 } } })).json.routes;
+  try {
+    globalThis.fetch = async () => way({ routeToken: "tok" });
+    assert.equal((await ask())[0].route_token, "tok");
+    globalThis.fetch = async (_url, init) => (init.headers["X-Goog-FieldMask"].includes("routeToken") ? new Response("no", { status: 400 }) : way());
+    const plain = await ask();
+    assert.deepEqual([plain.length, plain[0].distance_m, plain[0].route_token], [1, 9500, null]);
+  } finally {
+    globalThis.fetch = orig;
   }
 });

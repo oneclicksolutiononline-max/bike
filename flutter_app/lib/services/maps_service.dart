@@ -67,6 +67,9 @@ class RouteOption {
   final int? freeSec;
   final String line;
   final String description;
+
+  /// Lets Google's guidance follow exactly this way. Not stored anywhere.
+  final String token;
   final bool fastest;
   final bool shortest;
   const RouteOption(
@@ -75,6 +78,7 @@ class RouteOption {
       this.freeSec,
       required this.line,
       this.description = '',
+      this.token = '',
       this.fastest = false,
       this.shortest = false});
 
@@ -84,6 +88,7 @@ class RouteOption {
         freeSec: (j['static_duration_sec'] as num?)?.toInt(),
         line: '${j['encoded_polyline'] ?? ''}',
         description: '${j['description'] ?? ''}',
+        token: '${j['route_token'] ?? ''}',
         fastest: (j['badges'] as List?)?.contains('fastest') ?? false,
         shortest: (j['badges'] as List?)?.contains('shortest') ?? false,
       );

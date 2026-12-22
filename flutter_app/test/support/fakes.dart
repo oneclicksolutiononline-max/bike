@@ -49,6 +49,7 @@ class FakeApi extends BikeApi {
             'duration_sec': 2520,
             'static_duration_sec': 2460,
             'description': 'Pashan Road',
+            'route_token': 'pashan',
             'encoded_polyline': '_p~iF~ps|U_ulLnnqC',
             'badges': ['shortest'],
           },

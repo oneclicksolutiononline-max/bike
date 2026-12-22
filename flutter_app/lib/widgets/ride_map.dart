@@ -6,7 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart' as fm;
-import 'package:google_maps_flutter/google_maps_flutter.dart' as g;
+import 'package:google_navigation_flutter/google_navigation_flutter.dart' as g;
 import 'package:latlong2/latlong.dart' as ll;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../theme.dart';
@@ -319,89 +319,125 @@ class _GoogleRide extends StatefulWidget {
 }
 
 class _GoogleRideState extends State<_GoogleRide> {
-  static const _night =
-      '[{"elementType":"geometry","stylers":[{"color":"#1b2128"}]},'
-      '{"elementType":"labels.text.fill","stylers":[{"color":"#9aa3ae"}]},'
-      '{"elementType":"labels.text.stroke","stylers":[{"color":"#12161b"}]},'
-      '{"featureType":"road","elementType":"geometry","stylers":[{"color":"#313a44"}]},'
-      '{"featureType":"road.highway","elementType":"geometry","stylers":[{"color":"#4d5a68"}]},'
-      '{"featureType":"poi.park","elementType":"geometry","stylers":[{"color":"#1f3429"}]},'
-      '{"featureType":"water","elementType":"geometry","stylers":[{"color":"#14324a"}]}]';
+  static g.ImageDescriptor? _from, _to;
+  g.GoogleMapViewController? _c;
+  List<g.Polyline> _lines = const [];
+  int _drawn = -1;
 
-  static g.BitmapDescriptor? _arrow, _from, _to;
-  g.GoogleMapController? _c;
-  bool _moving = false;
+  static g.LatLng _ll(GeoPoint p) =>
+      g.LatLng(latitude: p.lat, longitude: p.lng);
+  g.CameraPerspective get _view => widget.look == MapLook.tilted
+      ? g.CameraPerspective.tilted
+      : g.CameraPerspective.topDownNorthUp;
 
-  static g.LatLng _ll(GeoPoint p) => g.LatLng(p.lat, p.lng);
-
-  @override
-  void initState() {
-    super.initState();
-    if (_arrow == null) unawaited(_drawPins());
+  Future<void> _created(g.GoogleMapViewController c) async {
+    _c = c;
+    widget.onReady(_aim);
+    try {
+      if (widget.view.here != null) await c.setMyLocationEnabled(true);
+      await c.setPadding(widget.view.padding);
+      await _draw();
+      await _aim();
+    } catch (_) {
+      // The page was left while the map was being made.
+    }
   }
 
-  Future<void> _drawPins() async {
+  static Future<g.ImageDescriptor> _dot(Color color) async {
     final d = ui.PlatformDispatcher.instance.views.first.devicePixelRatio;
-    Future<g.BitmapDescriptor> pin(
-        double size, void Function(Canvas, Offset, double) draw) async {
-      final rec = ui.PictureRecorder();
-      final px = size * d;
-      draw(Canvas(rec)..scale(d), Offset(size / 2, size / 2), size / 2);
-      final img = await rec.endRecording().toImage(px.round(), px.round());
-      final b = await img.toByteData(format: ui.ImageByteFormat.png);
-      return g.BitmapDescriptor.bytes(b!.buffer.asUint8List(),
-          imagePixelRatio: d);
-    }
-
-    void dot(Canvas c, Offset o, double r, Color color) {
-      c.drawCircle(o, r - 1, Paint()..color = Colors.white);
-      c.drawCircle(o, r - 4, Paint()..color = color);
-    }
-
-    _from = await pin(20, (c, o, r) => dot(c, o, r, BikeColors.activeGreen));
-    _to = await pin(20, (c, o, r) => dot(c, o, r, BikeColors.reserve));
-    _arrow = await pin(44, (c, o, r) {
-      c.drawCircle(
-          o, r - 1, Paint()..color = BikeColors.primary.withValues(alpha: .28));
-      c.drawCircle(o, r - 5, Paint()..color = Colors.white);
-      c.drawPath(
-          Path()
-            ..moveTo(o.dx, o.dy - 10)
-            ..lineTo(o.dx + 8, o.dy + 8)
-            ..lineTo(o.dx, o.dy + 4)
-            ..lineTo(o.dx - 8, o.dy + 8)
-            ..close(),
-          Paint()..color = BikeColors.primary);
-    });
-    if (mounted) setState(() {});
+    const size = 20.0;
+    final rec = ui.PictureRecorder();
+    Canvas(rec)
+      ..scale(d)
+      ..drawCircle(const Offset(size / 2, size / 2), size / 2 - 1,
+          Paint()..color = Colors.white)
+      ..drawCircle(const Offset(size / 2, size / 2), size / 2 - 4,
+          Paint()..color = color);
+    final img = await rec
+        .endRecording()
+        .toImage((size * d).round(), (size * d).round());
+    return g.registerBitmapImage(
+        bitmap: (await img.toByteData(format: ui.ImageByteFormat.png))!,
+        imagePixelRatio: d);
   }
 
-  double get _tilt => widget.look == MapLook.tilted ? 60 : 0;
-  double get _zoom => widget.look == MapLook.tilted ? 17.5 : 16.5;
+  /// Draws what is new since the last time.
+  Future<void> _draw() async {
+    final c = _c;
+    if (c == null || _drawn == widget.all.length) return;
+    final fresh = _drawn < 0;
+    _drawn = widget.all.length;
+    final v = widget.view;
+    final options = [
+      if (v.planned.length > 1)
+        g.PolylineOptions(
+            points: v.planned.map(_ll).toList(),
+            strokeColor: BikeColors.blue,
+            strokeWidth: 8),
+      for (final s in v.segments)
+        if (s.length > 1) ...[
+          g.PolylineOptions(
+              points: s.map(_ll).toList(),
+              strokeColor: Colors.white,
+              strokeWidth: 10,
+              zIndex: 1),
+          g.PolylineOptions(
+              points: s.map(_ll).toList(),
+              strokeColor: BikeColors.primary,
+              strokeWidth: 6,
+              zIndex: 2),
+        ],
+    ];
+    final kept = _lines.length.clamp(0, options.length);
+    final updated = kept == 0
+        ? const <g.Polyline?>[]
+        : await c.updatePolylines([
+            for (var i = 0; i < kept; i++)
+              _lines[i].copyWith(options: options[i])
+          ]);
+    final added = kept == options.length
+        ? const <g.Polyline?>[]
+        : await c.addPolylines(options.sublist(kept));
+    _lines = [...updated.nonNulls, ...added.nonNulls];
+
+    final first = v.segments.where((s) => s.isNotEmpty).firstOrNull?.first;
+    final last = v.segments.where((s) => s.isNotEmpty).lastOrNull?.last ??
+        v.planned.lastOrNull;
+    if (!fresh || (first == null && last == null)) return;
+    _from ??= await _dot(BikeColors.activeGreen);
+    _to ??= await _dot(BikeColors.reserve);
+    g.MarkerOptions pin(GeoPoint at, g.ImageDescriptor icon) => g.MarkerOptions(
+        position: _ll(at),
+        icon: icon,
+        anchor: const g.MarkerAnchor(u: .5, v: .5));
+    await c.addMarkers([
+      if (first != null) pin(first, _from!),
+      if (v.here == null && last != null) pin(last, _to!),
+    ]);
+  }
 
   Future<void> _aim() async {
     final c = _c;
     if (c == null || !mounted) return;
-    final here = widget.view.here;
-    _moving = true;
+    final v = widget.view;
     try {
-      if (here != null) {
-        await c.animateCamera(g.CameraUpdate.newCameraPosition(g.CameraPosition(
-            target: _ll(here),
-            zoom: _zoom,
-            tilt: _tilt,
-            bearing: widget.look == MapLook.tilted ? widget.view.bearing : 0)));
+      if (v.here != null && !v.still) {
+        // Google keeps the camera on the bike from here on.
+        await c.followMyLocation(_view,
+            zoomLevel: widget.look == MapLook.tilted ? 18 : 16.5);
+      } else if (v.here != null) {
+        await c.moveCamera(g.CameraUpdate.newLatLngZoom(_ll(v.here!), 15.5));
       } else {
         final lat = widget.all.map((p) => p.lat),
             lng = widget.all.map((p) => p.lng);
-        final south = lat.reduce(math.min), north = lat.reduce(math.max);
-        final west = lng.reduce(math.min), east = lng.reduce(math.max);
+        final south = lat.reduce(math.min), west = lng.reduce(math.min);
         await c.animateCamera(g.CameraUpdate.newLatLngBounds(
             g.LatLngBounds(
-                southwest: g.LatLng(south, west),
-                northeast: g.LatLng(math.max(north, south + 0.0008),
-                    math.max(east, west + 0.0008))),
-            36));
+                southwest: g.LatLng(latitude: south, longitude: west),
+                northeast: g.LatLng(
+                    latitude: math.max(lat.reduce(math.max), south + 0.0008),
+                    longitude: math.max(lng.reduce(math.max), west + 0.0008))),
+            padding: 36));
       }
     } catch (_) {
       // The map was closed meanwhile.
@@ -411,98 +447,52 @@ class _GoogleRideState extends State<_GoogleRide> {
   @override
   void didUpdateWidget(_GoogleRide old) {
     super.didUpdateWidget(old);
-    if (old.look != widget.look ||
-        (widget.follow && old.view.here != widget.view.here) ||
-        (widget.view.here == null && old.all.length != widget.all.length)) {
-      unawaited(_aim());
-    }
+    unawaited(() async {
+      try {
+        if (old.look != widget.look) {
+          await _c?.setMapType(mapType: mapTypeOf(widget.look));
+          await _aim();
+        }
+        final n = widget.all.length;
+        await _draw();
+        if (widget.view.here == null && old.all.length != n) await _aim();
+      } catch (_) {
+        // The map was closed meanwhile.
+      }
+    }());
   }
 
   @override
   Widget build(BuildContext context) {
     final v = widget.view;
-    final lines = v.segments.where((s) => s.length > 1).toList();
-    final first = v.segments.where((s) => s.isNotEmpty).firstOrNull?.first;
-    final last = v.segments.where((s) => s.isNotEmpty).lastOrNull?.last;
-    return g.GoogleMap(
+    return g.GoogleMapsMapView(
+      onViewCreated: _created,
       initialCameraPosition: g.CameraPosition(
           target: _ll(v.here ?? widget.all[widget.all.length ~/ 2]),
-          zoom: v.here == null ? 13 : _zoom,
-          tilt: _tilt),
-      onMapCreated: (c) {
-        _c = c;
-        widget.onReady(_aim);
-        unawaited(_aim());
-      },
-      mapType: widget.look == MapLook.map ? g.MapType.normal : g.MapType.hybrid,
-      style: widget.dark && widget.look == MapLook.map ? _night : null,
-      padding: v.padding,
-      compassEnabled: false,
-      mapToolbarEnabled: false,
-      zoomControlsEnabled: false,
-      myLocationButtonEnabled: false,
-      scrollGesturesEnabled: !v.still,
-      zoomGesturesEnabled: !v.still,
-      rotateGesturesEnabled: !v.still,
-      tiltGesturesEnabled: !v.still,
-      gestureRecognizers: v.still
-          ? const {}
-          : {
-              Factory<OneSequenceGestureRecognizer>(
-                  () => EagerGestureRecognizer())
-            },
-      onCameraMoveStarted: () {
-        if (!_moving) widget.onMoved();
-      },
-      onCameraIdle: () => _moving = false,
-      polylines: {
-        if (v.planned.length > 1)
-          g.Polyline(
-              polylineId: const g.PolylineId('plan'),
-              points: v.planned.map(_ll).toList(),
-              color: BikeColors.blue,
-              width: 7),
-        for (final (i, s) in lines.indexed) ...[
-          g.Polyline(
-              polylineId: g.PolylineId('edge$i'),
-              points: s.map(_ll).toList(),
-              color: Colors.white,
-              width: 9,
-              zIndex: 1),
-          g.Polyline(
-              polylineId: g.PolylineId('line$i'),
-              points: s.map(_ll).toList(),
-              color: BikeColors.primary,
-              width: 6,
-              zIndex: 2),
-        ],
-      },
-      markers: {
-        if (first != null && _from != null)
-          g.Marker(
-              markerId: const g.MarkerId('from'),
-              position: _ll(first),
-              icon: _from!,
-              anchor: const Offset(.5, .5)),
-        if (v.here != null && _arrow != null)
-          g.Marker(
-              markerId: const g.MarkerId('here'),
-              position: _ll(v.here!),
-              icon: _arrow!,
-              rotation: v.bearing,
-              flat: true,
-              zIndexInt: 3,
-              anchor: const Offset(.5, .5))
-        else if (last != null && _to != null)
-          g.Marker(
-              markerId: const g.MarkerId('to'),
-              position: _ll(last),
-              icon: _to!,
-              anchor: const Offset(.5, .5)),
-      },
+          zoom: v.here == null ? 13 : 16),
+      initialMapType: mapTypeOf(widget.look),
+      initialMapColorScheme:
+          widget.dark ? g.MapColorScheme.dark : g.MapColorScheme.light,
+      initialCompassEnabled: false,
+      initialMapToolbarEnabled: false,
+      initialZoomControlsEnabled: false,
+      initialScrollGesturesEnabled: !v.still,
+      initialZoomGesturesEnabled: !v.still,
+      initialRotateGesturesEnabled: !v.still,
+      initialTiltGesturesEnabled: !v.still,
+      gestureRecognizers: v.still ? const {} : mapGestures,
+      onCameraStoppedFollowingLocation: (_) => widget.onMoved(),
     );
   }
 }
+
+/// The map takes every touch that starts on it.
+final mapGestures = {
+  Factory<OneSequenceGestureRecognizer>(() => EagerGestureRecognizer())
+};
+
+g.MapType mapTypeOf(MapLook v) =>
+    v == MapLook.map ? g.MapType.normal : g.MapType.hybrid;
 
 // ---------- OpenStreetMap ----------
 class _StreetRide extends StatefulWidget {

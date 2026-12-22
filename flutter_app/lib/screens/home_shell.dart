@@ -68,8 +68,8 @@ class _HomeShellState extends State<HomeShell>
       if (!_actions.recordingHere) widget.onSessionExpired();
     },
   );
-  late final RideActions _actions =
-      RideActions(_store, widget.gps, begin: _beginTo);
+  late final RideActions _actions = RideActions(_store, widget.gps,
+      begin: _beginTo, showTrip: () => _goTo(0));
 
   void _beginTo(Place to, RouteOption? way) {
     _goTo(0);

@@ -54,6 +54,14 @@ class _RouteScreenState extends State<RouteScreen> {
   }
 
   void _go() {
+    final to = widget.to;
+    if (widget.actions.recordingHere) {
+      unawaited(widget.actions.gps
+          .headFor((label: to.label, lat: to.lat, lng: to.lng)));
+      Navigator.of(context).popUntil((r) => r.isFirst);
+      widget.actions.showTrip?.call();
+      return;
+    }
     final ways = _ways ?? const [];
     final way = _pick < ways.length ? ways[_pick] : null;
     Navigator.of(context).popUntil((r) => r.isFirst);
@@ -93,11 +101,11 @@ class _RouteScreenState extends State<RouteScreen> {
           for (final (i, w) in ways.indexed) _way(context, i, w),
         if (to.usualSec != null) _usual(context, to, way),
         const SizedBox(height: 4),
-        if (!riding)
+        if (!riding || hasGoogleMap)
           FilledButton.icon(
               onPressed: _ways == null && _error == null ? null : _go,
               icon: const Icon(CupertinoIcons.play_fill, size: 19),
-              label: const Text('Start trip')),
+              label: Text(riding ? 'Go here now' : 'Start trip')),
         const SizedBox(height: 10),
         OutlinedButton.icon(
             style: OutlinedButton.styleFrom(

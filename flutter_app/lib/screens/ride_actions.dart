@@ -25,7 +25,10 @@ class RideActions {
 
   /// Goes to Home and starts a trip to a chosen place.
   final void Function(Place to, RouteOption? way)? begin;
-  const RideActions(this.store, this.gps, {this.begin});
+
+  /// Opens Home, where the trip in progress is.
+  final VoidCallback? showTrip;
+  const RideActions(this.store, this.gps, {this.begin, this.showTrip});
 
   void beginTo(Place to, RouteOption? way) => begin?.call(to, way);
 

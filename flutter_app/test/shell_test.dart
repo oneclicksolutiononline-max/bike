@@ -187,7 +187,7 @@ void main() {
     expect(app.api.bodies['/api/rides/start'],
         isNot(contains('planned_polyline')));
     expect(find.text('End trip').hitTestable(), findsOneWidget);
-    expect(app.gps.destination, 'Sample Fuels');
+    expect(app.gps.destination!.label, 'Sample Fuels');
     await t.pumpWidget(const SizedBox());
     app.gps.dispose();
   });

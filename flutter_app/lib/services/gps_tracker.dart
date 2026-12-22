@@ -70,7 +70,18 @@ class GpsTracker extends ChangeNotifier {
 
   /// The way chosen before the start, as an encoded line. Kept on the phone.
   String plannedLine = '';
-  String? destination;
+  ({String label, double lat, double lng})? destination;
+
+  /// Changes where the trip goes, or ends the directions with null.
+  Future<void> headFor(({String label, double lat, double lng})? to) async {
+    destination = to;
+    notifyListeners();
+    if (localRideId != null) {
+      await LocalDb.updateLocalRide(localRideId!,
+          {'destination_lat': to?.lat, 'destination_lng': to?.lng});
+    }
+  }
+
   List<Map<String, dynamic>> stops = [];
 
   double get distanceM => _filter.totalDistanceM;
@@ -96,6 +107,11 @@ class GpsTracker extends ChangeNotifier {
       distanceMode = active['distance_mode']?.toString() ?? 'gps_only';
       startDateYmd = active['business_date']?.toString();
       plannedLine = active['planned_polyline']?.toString() ?? '';
+      final toLat = (active['destination_lat'] as num?)?.toDouble();
+      final toLng = (active['destination_lng'] as num?)?.toDouble();
+      destination = toLat == null || toLng == null
+          ? null
+          : (label: 'Your destination', lat: toLat, lng: toLng);
       startWallAt = DateTime.tryParse(active['start_at']?.toString() ?? '');
       segmentIndex = (active['current_segment'] as int?) ?? 0;
       pausedAccumMs = (active['paused_ms'] as int?) ?? 0;
@@ -351,7 +367,13 @@ class GpsTracker extends ChangeNotifier {
     _points.clear();
     segments.add([]);
     plannedLine = plannedPolyline ?? '';
-    destination = destinationLabel;
+    destination = destLat == null || destLng == null
+        ? null
+        : (
+            label: destinationLabel ?? 'Your destination',
+            lat: destLat,
+            lng: destLng
+          );
     stops = [];
     _filter.breakSegment();
     _filter.restoreTotals(

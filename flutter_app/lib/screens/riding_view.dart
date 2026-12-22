@@ -1,18 +1,22 @@
+import 'dart:async';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import '../core/calc.dart';
 import '../l10n/app_localizations.dart';
 import '../services/gps_tracker.dart';
+import '../services/maps_service.dart';
 import '../state/bike_store.dart';
 import '../theme.dart';
 import '../utils.dart';
+import '../widgets/guided_map.dart';
 import '../widgets/ios_ui.dart';
 import '../widgets/motion.dart';
 import '../widgets/ride_map.dart';
 import 'ride_actions.dart';
+import 'where_to_screen.dart' show minutesText;
 
 /// A trip in progress: the map fills the screen, the figures lie on it.
-class RidingView extends StatelessWidget {
+class RidingView extends StatefulWidget {
   final BikeStore store;
   final GpsTracker gps;
   final RideActions actions;
@@ -23,6 +27,23 @@ class RidingView extends StatelessWidget {
       required this.actions});
 
   @override
+  State<RidingView> createState() => _RidingViewState();
+}
+
+class _RidingViewState extends State<RidingView> {
+  BikeStore get store => widget.store;
+  GpsTracker get gps => widget.gps;
+  RideActions get actions => widget.actions;
+  bool _voice = true;
+  Ahead? _ahead;
+
+  void _endGuidance(String text, {bool error = false}) {
+    setState(() => _ahead = null);
+    unawaited(gps.headFor(null));
+    showSnack(context, text, error: error);
+  }
+
+  @override
   Widget build(BuildContext context) {
     final pad = MediaQuery.paddingOf(context);
     final here = actions.recordingHere;
@@ -30,8 +51,19 @@ class RidingView extends StatelessWidget {
     final at = gps.lastLat != null && gps.lastLng != null
         ? (lat: gps.lastLat!, lng: gps.lastLng!)
         : null;
+    final goal = gps.destination;
+    final guided = hasGoogleMap && goal != null;
     return Stack(fit: StackFit.expand, children: [
-      if (here)
+      if (here && guided)
+        GuidedMap(
+          to: Place(label: goal.label, lat: goal.lat, lng: goal.lng),
+          voice: _voice,
+          padding: EdgeInsets.only(top: pad.top, bottom: pad.bottom + 250),
+          onAhead: (a) => setState(() => _ahead = a),
+          onArrived: () => _endGuidance('You have arrived at ${goal.label}.'),
+          onFailed: (why) => _endGuidance(why, error: true),
+        )
+      else if (here)
         RideMap(
           segments: gps.segments,
           planned: plan.isEmpty ? const [] : BikeCalc.decodePolyline(plan),
@@ -41,35 +73,37 @@ class RidingView extends StatelessWidget {
         )
       else
         ColoredBox(color: context.palette.bg),
-      Positioned(
-        left: 12,
-        right: 12,
-        top: pad.top + 8,
-        child: Row(children: [
-          Expanded(
-              child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: _status(context, here))),
-          const SizedBox(width: 8),
-          if (here) ...[
-            const MapLookPicker(),
+      // Google's own banner with the next turn is on top while guided.
+      if (!guided)
+        Positioned(
+          left: 12,
+          right: 12,
+          top: pad.top + 8,
+          child: Row(children: [
+            Expanded(
+                child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: _status(context, here))),
             const SizedBox(width: 8),
-            Material(
-              color: context.palette.glass,
-              shape: const CircleBorder(),
-              clipBehavior: Clip.antiAlias,
-              child: IconButton(
-                  tooltip: 'Petrol pumps near me',
-                  constraints:
-                      const BoxConstraints.tightFor(width: 44, height: 44),
-                  onPressed: () =>
-                      actions.whereTo(context, near: 'gas_station'),
-                  icon: Icon(Icons.local_gas_station_rounded,
-                      size: 21, color: context.palette.text)),
-            ),
-          ],
-        ]),
-      ),
+            if (here) ...[
+              const MapLookPicker(),
+              const SizedBox(width: 8),
+              Material(
+                color: context.palette.glass,
+                shape: const CircleBorder(),
+                clipBehavior: Clip.antiAlias,
+                child: IconButton(
+                    tooltip: 'Petrol pumps near me',
+                    constraints:
+                        const BoxConstraints.tightFor(width: 44, height: 44),
+                    onPressed: () =>
+                        actions.whereTo(context, near: 'gas_station'),
+                    icon: Icon(Icons.local_gas_station_rounded,
+                        size: 21, color: context.palette.text)),
+              ),
+            ],
+          ]),
+        ),
       Positioned(
         left: 10,
         right: 10,
@@ -131,6 +165,57 @@ class RidingView extends StatelessWidget {
     );
   }
 
+  /// Time left, arrival and the switches for guidance.
+  Widget _way(BuildContext context) {
+    final p = context.palette;
+    final a = _ahead;
+    final arrive =
+        a == null ? null : DateTime.now().add(Duration(seconds: a.sec));
+    Widget button(IconData icon, String label, VoidCallback go) => IconButton(
+        tooltip: label,
+        visualDensity: VisualDensity.compact,
+        onPressed: go,
+        icon: Icon(icon, size: 22, color: p.text));
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Row(children: [
+        Expanded(
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(
+                a == null
+                    ? 'Finding the best way'
+                    : '${minutesText(a.sec)}, ${Fmt.km(a.metres)} km left',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                    fontSize: 18,
+                    letterSpacing: -.4,
+                    fontWeight: FontWeight.w700,
+                    color: p.success)),
+            Text(
+                arrive == null
+                    ? gps.destination!.label
+                    : '${gps.destination!.label} at ${Fmt.clock(arrive)}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 14, color: p.muted)),
+          ]),
+        ),
+        button(
+            _voice
+                ? CupertinoIcons.speaker_2_fill
+                : CupertinoIcons.speaker_slash_fill,
+            _voice ? 'Turn the voice off' : 'Turn the voice on',
+            () => setState(() => _voice = !_voice)),
+        button(Icons.local_gas_station_rounded, 'Petrol pumps near me',
+            () => actions.whereTo(context, near: 'gas_station')),
+        button(CupertinoIcons.xmark, 'Stop the directions',
+            () => _endGuidance('Directions stopped. The trip goes on.')),
+      ]),
+    );
+  }
+
   Widget _panel(BuildContext context, bool here) {
     final p = context.palette;
     final l = AppLocalizations.of(context);
@@ -164,6 +249,7 @@ class RidingView extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           if (here) ...[
+            if (hasGoogleMap && gps.destination != null) _way(context),
             MediaQuery.withNoTextScaling(
               child: Row(
                   crossAxisAlignment: CrossAxisAlignment.baseline,

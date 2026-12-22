@@ -124,6 +124,79 @@ async function hashPin(pin, saltHex) {
   return toHex(bits);
 }
 
+async function getConfig(env, key) {
+  return (await env.DB.prepare("SELECT value FROM app_config WHERE key = ?").bind(key).first())?.value ?? null;
+}
+async function setConfig(env, key, value) {
+  await env.DB.prepare("INSERT OR REPLACE INTO app_config (key, value, updated_at) VALUES (?, ?, ?)").bind(key, value, nowIso()).run();
+}
+
+// ---------- Sign-in codes by email ----------
+const OTP_TTL_SEC = 10 * 60;
+const OTP_MAX_TRIES = 5;
+const OTP_FROM = { email: "login@mail.oneclicksolution.online", name: "My Bike" };
+
+/**
+ * "email" once a code has been used successfully; from then on the PIN no
+ * longer signs anyone in. Until that has worked once, the PIN stays valid so
+ * that a mail problem cannot lock the owner out.
+ */
+async function getLoginMethod(env) {
+  const email = await getConfig(env, "owner_email");
+  if (!env.EMAIL || !email) return { method: "pin", email: null, proven: false };
+  return { method: "email", email, proven: (await getConfig(env, "owner_email_proven")) === "1" };
+}
+
+function maskEmail(email) {
+  const [name, domain] = email.split("@");
+  return `${name.slice(0, 2)}${"•".repeat(Math.max(2, Math.min(6, name.length - 2)))}@${domain}`;
+}
+
+async function hashCode(env, code, purpose) {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(await getSessionSecret(env)), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return toHex(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(`${purpose}:${code}`)));
+}
+
+function sixDigits() {
+  // Rejection sampling keeps every code equally likely.
+  const buf = new Uint32Array(1);
+  do crypto.getRandomValues(buf); while (buf[0] >= 4294000000);
+  return String(buf[0] % 1000000).padStart(6, "0");
+}
+
+async function sendLoginCode(env, email, purpose) {
+  const code = sixDigits();
+  await setConfig(env, "login_code", JSON.stringify({
+    hash: await hashCode(env, code, purpose), purpose, tries: 0, exp: Date.now() + OTP_TTL_SEC * 1000,
+  }));
+  const what = purpose === "step_up" ? "change API keys" : "sign in";
+  await env.EMAIL.send({
+    from: OTP_FROM,
+    to: email,
+    subject: `${code} is your My Bike code`,
+    text: `Your My Bike code to ${what} is ${code}\n\nIt works for 10 minutes. If you did not ask for it, ignore this email and do not share the code.`,
+    html: `<div style="font-family:-apple-system,Segoe UI,Roboto,sans-serif;max-width:420px;margin:0 auto;padding:32px 20px;color:#111315"><p style="font-size:16px;margin:0 0 20px">Your My Bike code to ${what}:</p><p style="font-size:40px;font-weight:700;letter-spacing:8px;margin:0 0 20px">${code}</p><p style="font-size:14px;color:#5f636b;margin:0">It works for 10 minutes. If you did not ask for it, ignore this email and do not share the code.</p></div>`,
+  });
+}
+
+/** True once for the right code; counts wrong tries and then drops the code. */
+async function useLoginCode(env, code, purpose) {
+  const saved = safeJsonParse(await getConfig(env, "login_code"), null);
+  if (!saved || saved.purpose !== purpose || saved.exp < Date.now() || saved.tries >= OTP_MAX_TRIES) return false;
+  if (!timingSafeEq(await hashCode(env, code, purpose), saved.hash)) {
+    await setConfig(env, "login_code", JSON.stringify({ ...saved, tries: saved.tries + 1 }));
+    return false;
+  }
+  await env.DB.prepare("DELETE FROM app_config WHERE key = 'login_code'").run();
+  return true;
+}
+
+async function sessionResponse(env, extra = {}) {
+  const now = Math.floor(Date.now() / 1000);
+  const token = await signToken({ role: "owner", iat: now, exp: now + SESSION_TTL_SEC }, await getSessionSecret(env));
+  return jsonRes({ ok: true, authenticated: true, ...extra }, 200, { "Set-Cookie": buildSessionCookie(token) });
+}
+
 async function getSessionSecret(env) {
   if (env.SESSION_SECRET && env.SESSION_SECRET.length >= 16) return env.SESSION_SECRET;
   const row = await env.DB.prepare("SELECT value FROM app_config WHERE key = 'session_secret'").first();
@@ -896,6 +969,11 @@ async function getIntegrationSecret(env, id) {
   return { key: null, enabled: row ? row.enabled === 1 : true, row, source: "none" };
 }
 
+async function needStepUp(env) {
+  const { method } = await getLoginMethod(env);
+  return errRes(method === "email" ? "Confirm with the code sent to your email first." : "Verify your PIN first.", 403, { needs_step_up: true, step_up: method });
+}
+
 async function verifyStepUpToken(request, env) {
   const tok = request.headers.get("X-Step-Up-Token") || "";
   if (!tok) return false;
@@ -1228,7 +1306,11 @@ export default {
         const pinRow = await env.DB.prepare("SELECT value FROM app_config WHERE key = 'pin_hash'").first();
         const pinSet = !!(pinRow && pinRow.value);
         const authed = pinSet ? await isAuthenticated(request, env) : false;
-        return jsonRes({ ok: true, pin_set: pinSet, authenticated: authed });
+        const login = await getLoginMethod(env);
+        return jsonRes({
+          ok: true, pin_set: pinSet, authenticated: authed,
+          login: { method: login.method, email_hint: login.email ? maskEmail(login.email) : null, pin_allowed: !login.proven },
+        });
       }
 
       if (path === "/api/auth/setup" && method === "POST") {
@@ -1250,7 +1332,46 @@ export default {
         return jsonRes({ ok: true, authenticated: true }, 201, { "Set-Cookie": buildSessionCookie(token) });
       }
 
+      // Sends a code to the owner's address. The reply is the same for any other
+      // address, so it does not reveal which one is right.
+      if (path === "/api/auth/code" && method === "POST") {
+        const body = await request.json();
+        const asked = String(body.email || "").trim().toLowerCase();
+        const login = await getLoginMethod(env);
+        if (login.method !== "email") return errRes("Email sign-in is not set up yet. Use your PIN.", 409);
+        if (!/^\S+@\S+\.\S+$/.test(asked)) return errRes("Enter a valid email address.");
+        const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+        const perIp = await checkRateLimit(env, `code:${ip}`, 5, PIN_WINDOW_SEC);
+        if (!perIp.allowed) return errRes("Too many codes requested. Try again in 15 minutes.", 429);
+        if (asked === login.email) {
+          const all = await checkRateLimit(env, "code:all", 12, 60 * 60);
+          if (!all.allowed) return errRes("Too many codes requested. Try again in an hour.", 429);
+          try {
+            await sendLoginCode(env, login.email, "login");
+          } catch (e) {
+            logEvent("login_code_failed", { code: e?.code || "unknown" });
+            return errRes("The code could not be sent. Try again in a minute.", 502);
+          }
+        }
+        logEvent("login_code_requested", { match: asked === login.email });
+        return jsonRes({ ok: true, expires_in_sec: OTP_TTL_SEC });
+      }
+
+      if (path === "/api/auth/code/verify" && method === "POST") {
+        if (await pinBlocked(request, env)) return errRes("Too many wrong codes. Try again in 15 minutes.", 429);
+        const body = await request.json();
+        const code = toAsciiDigits(String(body.code || "")).trim();
+        if (!/^\d{6}$/.test(code) || !(await useLoginCode(env, code, "login"))) {
+          await countWrongPin(request, env);
+          return errRes("That code is wrong or has expired.", 401);
+        }
+        await setConfig(env, "owner_email_proven", "1");
+        logEvent("signed_in_with_code");
+        return sessionResponse(env);
+      }
+
       if (path === "/api/auth/login" && method === "POST") {
+        if ((await getLoginMethod(env)).proven) return errRes("Sign in with the code sent to your email.", 403);
         if (await pinBlocked(request, env)) return errRes(PIN_BLOCKED_MSG, 429);
         const body = await request.json();
         const pin = toAsciiDigits(String(body.pin || "")).trim();
@@ -1298,6 +1419,85 @@ export default {
         const exp = Math.floor(Date.now() / 1000) + 300; // 5 minutes
         const stepUpToken = await signToken({ role: "owner", scope: "credentials_write", exp }, secret);
         return jsonRes({ ok: true, step_up_token: stepUpToken, expires_in_sec: 300 });
+      }
+
+      // With email sign-in, changing an API key is confirmed by a fresh code.
+      if (path === "/api/auth/step-up/code" && method === "POST") {
+        const login = await getLoginMethod(env);
+        if (login.method !== "email") return errRes("Use your PIN.", 409);
+        const all = await checkRateLimit(env, "code:all", 12, 60 * 60);
+        if (!all.allowed) return errRes("Too many codes requested. Try again in an hour.", 429);
+        try {
+          await sendLoginCode(env, login.email, "step_up");
+        } catch (e) {
+          logEvent("step_up_code_failed", { code: e?.code || "unknown" });
+          return errRes("The code could not be sent. Try again in a minute.", 502);
+        }
+        return jsonRes({ ok: true, email_hint: maskEmail(login.email) });
+      }
+
+      if (path === "/api/auth/step-up/verify" && method === "POST") {
+        if (await pinBlocked(request, env)) return errRes("Too many wrong codes. Try again in 15 minutes.", 429);
+        const body = await request.json();
+        if (!(await useLoginCode(env, toAsciiDigits(String(body.code || "")).trim(), "step_up"))) {
+          await countWrongPin(request, env);
+          return errRes("That code is wrong or has expired.", 401);
+        }
+        const exp = Math.floor(Date.now() / 1000) + 300;
+        return jsonRes({ ok: true, step_up_token: await signToken({ role: "owner", scope: "credentials_write", exp }, await getSessionSecret(env)) });
+      }
+
+      // ---------- Profile ----------
+      if (path === "/api/profile" && method === "GET") {
+        const login = await getLoginMethod(env);
+        return jsonRes({ ok: true, profile: safeJsonParse(await getConfig(env, "profile"), {}), login_email: login.email });
+      }
+
+      if (path === "/api/profile" && method === "PUT") {
+        const body = await request.json();
+        const profile = safeJsonParse(await getConfig(env, "profile"), {});
+        for (const k of ["name", "phone", "city", "blood_group", "emergency_name", "emergency_phone", "licence_number", "photo_key"]) {
+          if (body[k] !== undefined) profile[k] = body[k] === null ? null : String(body[k]).trim().slice(0, 160);
+        }
+        await setConfig(env, "profile", JSON.stringify(profile));
+        return jsonRes({ ok: true, profile });
+      }
+
+      // ---------- Search over everything recorded ----------
+      if (path === "/api/search" && method === "GET") {
+        const bikeId = url.searchParams.get("bike_id") || "";
+        const text = toAsciiDigits(url.searchParams.get("q") || "").trim().toLowerCase().slice(0, 60);
+        if (!text) return jsonRes({ ok: true, results: [] });
+        const like = `%${text.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+        const find = async (sql, fields) => {
+          const where = fields.map((f) => `LOWER(COALESCE(${f}, '')) LIKE ? ESCAPE '\\'`).join(" OR ");
+          const res = await env.DB.prepare(sql.replace("{match}", `(${where})`)).bind(bikeId, ...fields.map(() => like)).all();
+          return res.results || [];
+        };
+        const [rides, fuel, bills, exps, income, docs, svcs] = await Promise.all([
+          find("SELECT * FROM rides WHERE bike_id = ? AND {match} ORDER BY start_at DESC LIMIT 12", ["start_place", "end_place", "note", "business_date", "ride_purpose", "stops_json"]),
+          find("SELECT * FROM fuel_logs WHERE bike_id = ? AND {match} ORDER BY filled_at DESC LIMIT 8", ["pump_name", "place", "note", "business_date", "CAST(amount_paise / 100 AS TEXT)"]),
+          find(`SELECT b.*, (SELECT GROUP_CONCAT(item_name, ', ') FROM maintenance_items WHERE bill_id = b.id) AS item_names
+                FROM maintenance_bills b WHERE b.bike_id = ? AND {match} ORDER BY b.business_date DESC LIMIT 8`,
+            ["b.vendor_name", "b.note", "b.business_date", "(SELECT GROUP_CONCAT(item_name, ' ') FROM maintenance_items WHERE bill_id = b.id)", "CAST(b.total_paise / 100 AS TEXT)"]),
+          find("SELECT * FROM ride_expenses WHERE bike_id = ? AND {match} ORDER BY business_date DESC LIMIT 8", ["category", "note", "business_date", "CAST(amount_paise / 100 AS TEXT)"]),
+          find("SELECT * FROM income_entries WHERE bike_id = ? AND {match} ORDER BY received_at DESC LIMIT 8", ["source", "note", "business_date", "CAST(amount_paise / 100 AS TEXT)"]),
+          find("SELECT * FROM documents WHERE bike_id = ? AND is_current = 1 AND {match} LIMIT 8", ["title", "doc_type", "issuer", "note"]),
+          find("SELECT * FROM service_schedules WHERE bike_id = ? AND status != 'completed' AND {match} LIMIT 8", ["title", "note"]),
+        ]);
+        const results = [
+          ...await Promise.all(rides.map(async (r) => ({
+            kind: "ride", id: r.id, date: r.business_date, trip_no: await getTripNo(env, r), distance_m: r.distance_m,
+            title: [r.start_place, r.end_place].filter(Boolean).join(" → ") || "Trip",
+          }))),
+          ...fuel.map((f) => ({ kind: "fuel", id: f.id, date: f.business_date, title: f.pump_name || "Petrol", amount_paise: f.amount_paise })),
+          ...bills.map((b) => ({ kind: "maintenance", id: b.id, date: b.business_date, title: b.vendor_name || "Maintenance", detail: b.item_names, amount_paise: b.total_paise })),
+          ...exps.map((e) => ({ kind: "expense", id: e.id, date: e.business_date, title: e.category, detail: e.note, amount_paise: e.amount_paise })),
+          ...income.map((i) => ({ kind: "income", id: i.id, date: i.business_date, title: i.source, detail: i.note, amount_paise: i.amount_paise })),
+          ...docs.map((d) => ({ kind: "document", id: d.id, date: d.expiry_date, title: d.title, detail: d.doc_type })),
+          ...svcs.map((v) => ({ kind: "service", id: v.id, date: v.due_date, title: v.title })),
+        ];
+        return jsonRes({ ok: true, results });
       }
 
       // ---------- Change PIN ----------
@@ -1411,7 +1611,7 @@ export default {
       // keep the key for the ones that accept it.
       if (path === "/api/integrations/google" && method === "PUT") {
         if (!(await verifyStepUpToken(request, env))) {
-          return errRes("Verify your PIN first to change API keys.", 403, { needs_step_up: true });
+          return needStepUp(env);
         }
         if (!(await importMasterKey(env))) return errRes("The server cannot store keys yet.", 503, { needs_master_key: true });
         const body = await request.json();
@@ -1447,7 +1647,7 @@ export default {
         const def = INTEGRATION_DEFS[id];
         if (!def) return errRes("Unknown integration.", 404);
         if (!(await verifyStepUpToken(request, env))) {
-          return errRes("Verify your PIN first to change API keys.", 403, { needs_step_up: true });
+          return needStepUp(env);
         }
         if (!env.CREDENTIALS_MASTER_KEY || env.CREDENTIALS_MASTER_KEY.length < 16) {
           return jsonRes({
@@ -1505,7 +1705,7 @@ export default {
         const id = path.split("/")[3];
         if (!INTEGRATION_DEFS[id]) return errRes("Unknown integration.", 404);
         if (!(await verifyStepUpToken(request, env))) {
-          return errRes("Verify your PIN first to change integration settings.", 403, { needs_step_up: true });
+          return needStepUp(env);
         }
         const body = await request.json();
         const enabled = body.enabled ? 1 : 0;
@@ -1538,7 +1738,7 @@ export default {
         const id = path.split("/")[3];
         if (!INTEGRATION_DEFS[id]) return errRes("Unknown integration.", 404);
         if (!(await verifyStepUpToken(request, env))) {
-          return errRes("Verify your PIN first to remove API keys.", 403, { needs_step_up: true });
+          return needStepUp(env);
         }
         await env.DB.prepare("DELETE FROM integrations WHERE id = ?").bind(id).run();
         logEvent("integration_key_removed", { id });

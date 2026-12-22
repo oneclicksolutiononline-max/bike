@@ -764,3 +764,70 @@ test("all migrations run in order on a v1 database and match the full schema", a
   const a = cols(migrated), b = cols(fresh);
   for (const t of Object.keys(b)) assert.deepEqual(a[t], b[t], t);
 });
+
+test("email codes sign in, retire the PIN after first use, and confirm key changes", async () => {
+  const { db, env } = await setupEnv();
+  const cookie = await authCookie(env);
+  const mails = [];
+  const post = (p, body, extra = {}) => callApi(env, "POST", p, { body, ...extra });
+  const status = async () => (await callApi(env, "GET", "/api/auth/status")).json.login;
+  const code = () => mails.at(-1).subject.slice(0, 6);
+  assert.equal((await status()).method, "pin");
+  assert.equal((await post("/api/auth/code", { email: "owner@example.com" })).status, 409);
+
+  env.EMAIL = { send: async (m) => { mails.push(m); return { messageId: "1" }; } };
+  db.prepare("INSERT INTO app_config (key, value, updated_at) VALUES ('owner_email', 'owner@example.com', '')").run();
+  assert.deepEqual(await status(), { method: "email", email_hint: "ow•••@example.com", pin_allowed: true });
+
+  // A stranger's address gets the same answer but no mail.
+  const other = await post("/api/auth/code", { email: "someone@example.com" }, { headers: { "CF-Connecting-IP": "9.9.9.9" } });
+  assert.equal(other.status, 200);
+  assert.equal(mails.length, 0);
+
+  assert.equal((await post("/api/auth/code", { email: " Owner@Example.com " })).status, 200);
+  assert.equal(mails[0].to, "owner@example.com");
+  assert.ok(!JSON.stringify(db.prepare("SELECT * FROM app_config").all()).includes(code()));
+  // A mail problem must not lock the owner out: the PIN works until a code has.
+  assert.equal((await post("/api/auth/login", { pin: "1234" })).status, 200);
+
+  const wrong = code() === "000000" ? "111111" : "000000";
+  assert.equal((await post("/api/auth/code/verify", { code: wrong })).status, 401);
+  const ok = await post("/api/auth/code/verify", { code: code() });
+  assert.equal(ok.status, 200);
+  assert.equal((await callApi(env, "GET", "/api/dashboard", { cookie: ok.setCookie.split(";")[0] })).status, 200);
+  assert.equal((await post("/api/auth/code/verify", { code: code() })).status, 401); // single use
+  assert.equal((await post("/api/auth/login", { pin: "1234" })).status, 403);
+  assert.equal((await status()).pin_allowed, false);
+
+  // Five wrong tries drop the code even for a later right one.
+  await post("/api/auth/code", { email: "owner@example.com" }, { headers: { "CF-Connecting-IP": "3.3.3.3" } });
+  const w2 = code() === "000000" ? "111111" : "000000";
+  for (let i = 0; i < 5; i++) await post("/api/auth/code/verify", { code: w2 }, { headers: { "CF-Connecting-IP": "3.3.3.3" } });
+  assert.equal((await post("/api/auth/code/verify", { code: code() }, { headers: { "CF-Connecting-IP": "4.4.4.4" } })).status, 401);
+
+  // Step-up codes are separate from sign-in codes.
+  const need = await callApi(env, "PUT", "/api/integrations/google", { cookie, body: { api_key: "x" } });
+  assert.deepEqual([need.status, need.json.step_up], [403, "email"]);
+  assert.equal((await post("/api/auth/step-up/code", {}, { cookie })).status, 200);
+  assert.equal((await post("/api/auth/code/verify", { code: code() }, { headers: { "CF-Connecting-IP": "5.5.5.5" } })).status, 401);
+  await post("/api/auth/step-up/code", {}, { cookie });
+  const up = await post("/api/auth/step-up/verify", { code: code() }, { cookie });
+  assert.ok(up.json.step_up_token);
+});
+
+test("profile saves, and search finds records from one letter", async () => {
+  const { env } = await setupEnv();
+  const cookie = await authCookie(env);
+  const bikeId = await bikeWith(env, cookie);
+  await callApi(env, "PUT", "/api/profile", { cookie, body: { name: " Asha ", city: "Pune", hacker: "x" } });
+  await callApi(env, "PUT", "/api/profile", { cookie, body: { phone: "123" } });
+  assert.deepEqual((await callApi(env, "GET", "/api/profile", { cookie })).json.profile, { name: "Asha", city: "Pune", phone: "123" });
+  await trip(env, cookie, bikeId, "2027-01-02T03:00:00.000Z", 5, { start_place: "Baner", place: "Wakad" });
+  await callApi(env, "POST", "/api/maintenance", { cookie, body: { bike_id: bikeId, vendor_name: "City Garage", items: [{ item_name: "Brake shoe", qty: 1, unit_rate: 300 }] } });
+  await callApi(env, "POST", "/api/income", { cookie, body: { bike_id: bikeId, source: "Rapido", amount: 50 } });
+  const search = async (q) => (await callApi(env, "GET", `/api/search?bike_id=${bikeId}&q=${encodeURIComponent(q)}`, { cookie })).json.results;
+  assert.deepEqual((await search("b")).map((r) => r.kind).sort(), ["maintenance", "ride"]);
+  assert.deepEqual((await search("rapido")).map((r) => r.title), ["Rapido"]);
+  assert.equal((await search("wak"))[0].trip_no, 1);
+  assert.deepEqual(await search("%"), []);
+});

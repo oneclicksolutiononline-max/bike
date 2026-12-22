@@ -20,7 +20,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
   Map<String, dynamic> _status = {};
   bool _loading = true;
   bool _analyzing = false;
-  String? _error;
+  ApiResult? _failed;
   String? _analysisText;
   String? _analysisTopic;
 
@@ -33,7 +33,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
   Future<void> _load() async {
     final res = await widget.api.get('/api/ai/status');
     if (res.ok) _status = res.data;
-    _error = res.ok ? null : res.error;
+    _failed = res.ok ? null : res;
     if (mounted) setState(() => _loading = false);
   }
 
@@ -145,8 +145,8 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
       onRefresh: _load,
       children: _loading
           ? const [LoadingBlock()]
-          : _error != null
-              ? [const LoadFailed()]
+          : _failed != null
+              ? [LoadFailed(status: _failed!.status, error: _failed!.error)]
               : [
                   Section(
                     header: 'Ask about your bike',

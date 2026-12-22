@@ -26,7 +26,7 @@ class _ApiIntegrationsScreenState extends State<ApiIntegrationsScreen> {
   List<Map<String, dynamic>> _items = [];
   bool _masterKeyConfigured = false;
   bool _loading = true;
-  bool _failed = false;
+  ApiResult? _failed;
   String? _stepUpToken;
   DateTime? _stepUpExpiry;
   String? _testingId;
@@ -39,7 +39,7 @@ class _ApiIntegrationsScreenState extends State<ApiIntegrationsScreen> {
 
   Future<void> _load() async {
     final res = await widget.api.get('/api/integrations');
-    _failed = !res.ok;
+    _failed = res.ok ? null : res;
     if (res.ok) {
       _masterKeyConfigured = res.data['master_key_configured'] == true;
       _items = ((res.data['integrations'] as List?) ?? [])
@@ -304,8 +304,8 @@ class _ApiIntegrationsScreenState extends State<ApiIntegrationsScreen> {
       onRefresh: _load,
       children: _loading
           ? const [LoadingBlock()]
-          : _failed
-              ? const [LoadFailed()]
+          : _failed != null
+              ? [LoadFailed(status: _failed!.status, error: _failed!.error)]
               : [
                   if (!_masterKeyConfigured) ...[
                     Callout(

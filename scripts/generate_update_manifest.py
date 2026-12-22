@@ -83,13 +83,28 @@ def extract_abis(apk_path: Path) -> list[str]:
     return sorted(abis)
 
 
+def parse_signer_sha256(out: str) -> str:
+    """Read the one signing certificate from `apksigner verify --print-certs`.
+
+    Older versions print "Signer #1 certificate ...", newer ones print one
+    "V2 Signer: certificate ..." line per signature scheme.
+    """
+    found = {
+        d.lower()
+        for d in re.findall(
+            r"^(?:V[\d.]+ )?Signer(?: #\d+)?:? certificate SHA-256 digest:\s*([0-9a-fA-F]{64})\s*$",
+            out,
+            re.MULTILINE,
+        )
+    }
+    if len(found) != 1:
+        raise RuntimeError(f"Expected one signing certificate, found {len(found)} in apksigner output:\n{out}")
+    return found.pop()
+
+
 def extract_signer_sha256(apk_path: Path) -> str:
     apksigner = find_build_tool("apksigner")
-    out = run([apksigner, "verify", "--verbose", "--print-certs", str(apk_path)])
-    m = re.search(r"Signer #1 certificate SHA-256 digest:\s*([0-9a-fA-F]{64})", out)
-    if not m:
-        raise RuntimeError(f"Could not extract signer SHA-256 from apksigner output:\n{out}")
-    return m.group(1).lower()
+    return parse_signer_sha256(run([apksigner, "verify", "--verbose", "--print-certs", str(apk_path)]))
 
 
 def main() -> int:

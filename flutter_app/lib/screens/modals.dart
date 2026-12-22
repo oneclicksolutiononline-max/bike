@@ -19,61 +19,52 @@ export '../widgets/ios_ui.dart' show showSnack;
 
 const _uuid = Uuid();
 
-/// Bottom sheet above the tab bar. Close it from inside with its own context.
+/// Full-screen form above the tab bar. Close it from inside with its own
+/// context.
 Future<T?> showBikeSheet<T>(BuildContext context, String title, Widget child) {
-  return showModalBottomSheet<T>(
-    context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    useRootNavigator: true,
-    backgroundColor: context.palette.surface,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-    ),
-    builder: (ctx) => Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 36,
-            height: 5,
-            margin: const EdgeInsets.only(top: 8),
-            decoration: BoxDecoration(
-                color: ctx.palette.muted.withValues(alpha: 0.35),
-                borderRadius: BorderRadius.circular(99)),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 8, 12, 6),
-            child: Row(
-              children: [
-                Expanded(
-                    child: Text(title,
-                        style: const TextStyle(
-                            fontSize: 21,
-                            letterSpacing: -0.6,
-                            fontWeight: FontWeight.w700))),
-                IconButton(
+  return Navigator.of(context, rootNavigator: true).push<T>(
+    CupertinoPageRoute(
+      fullscreenDialog: true,
+      title: title,
+      builder: (ctx) => Scaffold(
+        backgroundColor: ctx.palette.surface,
+        body: SafeArea(
+          bottom: false,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Align(
+                alignment: Alignment.centerLeft,
+                child: IconButton(
                     tooltip: 'Close',
-                    style: IconButton.styleFrom(
-                        backgroundColor: ctx.palette.fill,
-                        minimumSize: const Size(32, 32),
-                        padding: EdgeInsets.zero),
+                    padding: const EdgeInsets.all(14),
                     onPressed: () => Navigator.pop(ctx),
                     icon: Icon(CupertinoIcons.xmark,
-                        size: 15, color: ctx.palette.muted)),
-              ],
-            ),
+                        size: 22, color: ctx.palette.accent)),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 2, 20, 10),
+                child: Semantics(
+                  header: true,
+                  child: Text(title,
+                      style: const TextStyle(
+                          fontSize: 30,
+                          letterSpacing: -1,
+                          fontWeight: FontWeight.w700)),
+                ),
+              ),
+              Expanded(
+                child: SingleChildScrollView(
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  padding: EdgeInsets.fromLTRB(
+                      20, 8, 20, 24 + MediaQuery.paddingOf(ctx).bottom),
+                  child: child,
+                ),
+              ),
+            ],
           ),
-          Flexible(
-            child: SingleChildScrollView(
-              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-              padding: EdgeInsets.fromLTRB(
-                  20, 8, 20, 20 + MediaQuery.paddingOf(ctx).bottom),
-              child: child,
-            ),
-          ),
-        ],
+        ),
       ),
     ),
   );

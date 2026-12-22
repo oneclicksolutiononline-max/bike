@@ -533,12 +533,29 @@ class BigNumber extends StatelessWidget {
       );
 }
 
+/// Says why a page could not load. [status] is the HTTP status, or 0/null when
+/// the server was not reached.
 class LoadFailed extends StatelessWidget {
-  const LoadFailed({super.key});
+  final int? status;
+  final String? error;
+  const LoadFailed({super.key, this.status, this.error});
+
   @override
-  Widget build(BuildContext context) => const EmptyState(
+  Widget build(BuildContext context) {
+    final code = status ?? 0;
+    if (code == 0) {
+      return const EmptyState(
         icon: CupertinoIcons.wifi_slash,
         title: 'Could not load this page',
         message: 'My Bike keeps trying. Pull down to try again now.',
       );
+    }
+    return EmptyState(
+      icon: CupertinoIcons.exclamationmark_triangle,
+      title: code == 404 ? 'Server update needed' : 'Could not load this page',
+      message: code == 404
+          ? 'Your internet is fine. This page needs a newer My Bike server.'
+          : error,
+    );
+  }
 }

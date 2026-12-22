@@ -363,7 +363,8 @@ class HomeTab extends StatelessWidget {
     final (gpsLabel, gpsColor) = switch (gps.gpsQuality) {
       'good' => (l.gpsGood, p.success),
       'denied' => (l.gpsDenied, p.danger),
-      'acquiring' => (l.gpsAcquiring, p.warning),
+      'acquiring' => (l.gpsAcquiring, p.muted),
+      'approximate' => ('Not precise', p.warning),
       _ => (l.gpsWeak, p.warning),
     };
 

@@ -50,6 +50,7 @@ void mockPlugins() {
       (call) async => switch (call.method) {
             'isLocationServiceEnabled' => true,
             'checkPermission' || 'requestPermission' => locationAllowed ? 2 : 0,
+            'getLocationAccuracy' => approximateOnly ? 0 : 1,
             _ => null,
           });
 }
@@ -120,3 +121,6 @@ String? _takeLink() {
   codeLink = null;
   return l;
 }
+
+/// The rider switched precise location off.
+bool approximateOnly = false;

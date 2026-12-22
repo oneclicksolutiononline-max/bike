@@ -427,7 +427,7 @@ abstract class AppLocalizations {
   /// No description provided for @gpsAcquiring.
   ///
   /// In en, this message translates to:
-  /// **'Acquiring GPS'**
+  /// **'Finding GPS'**
   String get gpsAcquiring;
 
   /// No description provided for @gpsDenied.

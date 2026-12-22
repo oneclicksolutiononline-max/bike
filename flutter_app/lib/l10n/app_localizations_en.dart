@@ -174,7 +174,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get gpsWeak => 'Weak GPS';
 
   @override
-  String get gpsAcquiring => 'Acquiring GPS';
+  String get gpsAcquiring => 'Finding GPS';
 
   @override
   String get gpsDenied => 'Location denied';

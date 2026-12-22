@@ -206,21 +206,23 @@ class RideLocationService : Service(), LocationListener {
         }
 
         try {
-            if (hasFine && lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+            if (hasFine) {
+                // Satellites only. Guesses from phone masts and Wi-Fi are tens of metres off; mixed
+                // in, they made a good signal look weak and pushed real fixes out of order.
                 // Fixes also arrive while standing still, so a red light is not seen as a lost signal.
                 lm.requestLocationUpdates(
                     LocationManager.GPS_PROVIDER,
-                    2000L,
+                    1000L,
                     0f,
                     this,
                     Looper.getMainLooper(),
                 )
-            }
-            if (lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
+            } else {
+                // The rider allowed only an approximate location.
                 lm.requestLocationUpdates(
                     LocationManager.NETWORK_PROVIDER,
                     8000L,
-                    15f,
+                    0f,
                     this,
                     Looper.getMainLooper(),
                 )

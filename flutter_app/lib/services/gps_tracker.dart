@@ -54,7 +54,12 @@ class GpsTracker extends ChangeNotifier {
   double? lastAccuracyM;
   double? lastSpeedMps;
   DateTime? lastFixAt;
-  String gpsQuality = 'acquiring'; // good | weak | acquiring | denied
+  // good | weak | acquiring | approximate | denied
+  String gpsQuality = 'acquiring';
+
+  /// Last fix exact enough to be recorded. A single poor one is not a weak signal.
+  DateTime? _lastUsableAt;
+  static const _weakAfter = Duration(seconds: 10);
   bool locationDenied = false;
   bool serviceOff = false;
 
@@ -248,8 +253,45 @@ class GpsTracker extends ChangeNotifier {
         perm == LocationPermission.always;
     locationDenied = !ok;
     if (!ok) gpsQuality = 'denied';
+    _approximateOnly = ok && await _isApproximate();
+    if (_approximateOnly) {
+      // Android then offers to change it to precise.
+      await Geolocator.requestPermission();
+      _approximateOnly = await _isApproximate();
+    }
     notifyListeners();
     return (granted: ok, permanentlyDenied: false, serviceEnabled: true);
+  }
+
+  bool _approximateOnly = false;
+  static Future<bool> _isApproximate() async {
+    try {
+      return await Geolocator.getLocationAccuracy() ==
+          LocationAccuracyStatus.reduced;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  void _noteAccuracy(double accuracyM, DateTime at) {
+    if (_approximateOnly) {
+      gpsQuality = 'approximate';
+    } else if (accuracyM > 0 && accuracyM <= _filter.maxAccuracyM) {
+      _lastUsableAt = at;
+      gpsQuality = 'good';
+    } else {
+      _checkSignal(at);
+    }
+  }
+
+  void _checkSignal(DateTime now) {
+    final last = _lastUsableAt;
+    if (gpsQuality == 'good' &&
+        last != null &&
+        now.difference(last) > _weakAfter) {
+      gpsQuality = 'weak';
+      lastSpeedMps = null;
+    }
   }
 
   Future<String> startRide({
@@ -295,6 +337,7 @@ class GpsTracker extends ChangeNotifier {
     lastAccuracyM = null;
     lastSpeedMps = null;
     lastFixAt = null;
+    _lastUsableAt = null;
     segments.clear();
     segments.add([]);
     stops = [];
@@ -336,7 +379,7 @@ class GpsTracker extends ChangeNotifier {
       final perm = await requestForegroundLocation();
       if (perm.granted) {
         state = RideTrackState.acquiring;
-        gpsQuality = 'acquiring';
+        gpsQuality = _approximateOnly ? 'approximate' : 'acquiring';
         // Recording first, so that the very first fix is not dropped.
         state = RideTrackState.recording;
         await LocalDb.updateLocalRide(id, {'track_state': 'recording'});
@@ -381,6 +424,7 @@ class GpsTracker extends ChangeNotifier {
     segments.add([]);
     _filter.breakSegment();
     state = RideTrackState.recording;
+    if (gpsQuality == 'good' || gpsQuality == 'weak') gpsQuality = 'acquiring';
     await _persistSummary();
     await _startNative();
     _startClock();
@@ -504,15 +548,17 @@ class GpsTracker extends ChangeNotifier {
         segmentIndex: segmentIndex,
       );
       final res = _filter.ingest(sample);
-      gpsQuality = acc <= 15 ? 'good' : (acc <= 35 ? 'weak' : 'weak');
+      final fixAt = DateTime.fromMillisecondsSinceEpoch(timeMs);
+      _noteAccuracy(acc, fixAt);
+      // Also at a red light, where the position itself is not recorded again.
+      if (gpsQuality == 'good') lastSpeedMps = spd;
 
       if (res.outcome == GpsFilterOutcome.accepted ||
           res.outcome == GpsFilterOutcome.gapStarted) {
         lastLat = lat;
         lastLng = lng;
         lastAccuracyM = acc;
-        lastSpeedMps = spd;
-        lastFixAt = DateTime.fromMillisecondsSinceEpoch(timeMs);
+        lastFixAt = fixAt;
         if (segments.isEmpty) segments.add([]);
         if (res.isNewGap) {
           segments.add([]);
@@ -579,6 +625,7 @@ class GpsTracker extends ChangeNotifier {
     _clockTimer?.cancel();
     _clockTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (state == RideTrackState.recording) {
+        _checkSignal(DateTime.now());
         if (elapsedSec % 5 == 0) {
           _method.invokeMethod('updateNotification', {
             'distance_m': distanceM.round(),

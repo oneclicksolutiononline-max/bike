@@ -55,7 +55,7 @@
   "speed": "Speed",
   "gpsGood": "GPS good",
   "gpsWeak": "Weak GPS",
-  "gpsAcquiring": "Acquiring GPS",
+  "gpsAcquiring": "Finding GPS",
   "gpsDenied": "Location denied",
   "gapWarning": "GPS gap detected",
   "offlineMode": "Offline",

@@ -7,8 +7,12 @@ import 'package:printing/printing.dart';
 import 'package:share_plus/share_plus.dart';
 import '../utils.dart';
 
+/// Privacy-safe A4 PDF & numeric Excel (.xlsx) ledger exporters.
+/// Reconciles directly to the same Summary, Daily, Fuel, Paid Jobs, and Parts data.
+/// Omits exact GPS coordinates, private document numbers, and photos by default.
 class ExportService {
-  static Future<void> shareExcel(Map<String, dynamic> report, String bikeName) async {
+  static Future<void> shareExcel(
+      Map<String, dynamic> report, String bikeName) async {
     final wb = Excel.createExcel();
     wb.delete('Sheet1');
 
@@ -16,24 +20,82 @@ class ExportService {
     final sumSheet = wb['Summary'];
     sumSheet.appendRow([TextCellValue('Field'), TextCellValue('Value')]);
     sumSheet.appendRow([TextCellValue('Bike'), TextCellValue(bikeName)]);
-    sumSheet.appendRow([TextCellValue('Period'), TextCellValue('${report['from']} to ${report['to']}')]);
-    sumSheet.appendRow([TextCellValue('Total Rides'), IntCellValue((s['total_rides'] as num? ?? 0).toInt())]);
-    sumSheet.appendRow([TextCellValue('Total Distance (km)'), DoubleCellValue(((s['total_distance_m'] as num? ?? 0) / 1000.0))]);
-    sumSheet.appendRow([TextCellValue('Unrecorded Gap (km)'), DoubleCellValue(((s['unrecorded_gap_m'] as num? ?? 0) / 1000.0))]);
-    sumSheet.appendRow([TextCellValue('Total Fuel (L)'), DoubleCellValue(((s['total_fuel_ml'] as num? ?? 0) / 1000.0))]);
-    sumSheet.appendRow([TextCellValue('Fuel Spend (INR)'), DoubleCellValue(((s['total_fuel_paise'] as num? ?? 0) / 100.0))]);
-    sumSheet.appendRow([TextCellValue('Maintenance Spend (INR)'), DoubleCellValue(((s['total_maint_paise'] as num? ?? 0) / 100.0))]);
-    sumSheet.appendRow([TextCellValue('Total Spend (INR)'), DoubleCellValue(((s['total_spend_paise'] as num? ?? 0) / 100.0))]);
+    sumSheet.appendRow([
+      TextCellValue('Period'),
+      TextCellValue('${report['from']} to ${report['to']}')
+    ]);
+    sumSheet.appendRow([
+      TextCellValue('Total Rides'),
+      IntCellValue((s['total_rides'] as num? ?? 0).toInt())
+    ]);
+    sumSheet.appendRow([
+      TextCellValue('Total Distance (km)'),
+      DoubleCellValue((s['total_distance_m'] as num? ?? 0) / 1000.0)
+    ]);
+    sumSheet.appendRow([
+      TextCellValue('Personal Distance (km)'),
+      DoubleCellValue((s['personal_distance_m'] as num? ?? 0) / 1000.0)
+    ]);
+    sumSheet.appendRow([
+      TextCellValue('Work Distance (km)'),
+      DoubleCellValue((s['work_distance_m'] as num? ?? 0) / 1000.0)
+    ]);
+    sumSheet.appendRow([
+      TextCellValue('Unrecorded Gap (km)'),
+      DoubleCellValue((s['unrecorded_gap_m'] as num? ?? 0) / 1000.0)
+    ]);
+    sumSheet.appendRow([
+      TextCellValue('Est. Fuel Used (L)'),
+      DoubleCellValue((s['est_fuel_used_ml'] as num? ?? 0) / 1000.0)
+    ]);
+    sumSheet.appendRow([
+      TextCellValue('Est. Fuel Used (INR)'),
+      DoubleCellValue((s['est_fuel_used_paise'] as num? ?? 0) / 100.0)
+    ]);
+    sumSheet.appendRow([
+      TextCellValue('Actual Fuel Purchased (L)'),
+      DoubleCellValue((s['total_fuel_ml'] as num? ?? 0) / 1000.0)
+    ]);
+    sumSheet.appendRow([
+      TextCellValue('Actual Fuel Spend (INR)'),
+      DoubleCellValue((s['total_fuel_paise'] as num? ?? 0) / 100.0)
+    ]);
+    sumSheet.appendRow([
+      TextCellValue('Maintenance Spend (INR)'),
+      DoubleCellValue((s['total_maint_paise'] as num? ?? 0) / 100.0)
+    ]);
+    sumSheet.appendRow([
+      TextCellValue('Ride Expenses (INR)'),
+      DoubleCellValue((s['total_ride_exp_paise'] as num? ?? 0) / 100.0)
+    ]);
+    sumSheet.appendRow([
+      TextCellValue('Total Spend (INR)'),
+      DoubleCellValue((s['total_spend_paise'] as num? ?? 0) / 100.0)
+    ]);
+    sumSheet.appendRow([
+      TextCellValue('Gross Work Receipts (INR)'),
+      DoubleCellValue((s['gross_receipts_paise'] as num? ?? 0) / 100.0)
+    ]);
+    sumSheet.appendRow([
+      TextCellValue('Platform Deductions (INR)'),
+      DoubleCellValue((s['deductions_paise'] as num? ?? 0) / 100.0)
+    ]);
+    sumSheet.appendRow([
+      TextCellValue('Net Work Earnings (INR)'),
+      DoubleCellValue((s['net_earnings_paise'] as num? ?? 0) / 100.0)
+    ]);
 
     final dSheet = wb['Daily'];
     dSheet.appendRow([
       TextCellValue('Date'),
       TextCellValue('Rides'),
       TextCellValue('Distance km'),
-      TextCellValue('Places'),
+      TextCellValue('Personal km'),
+      TextCellValue('Work km'),
       TextCellValue('Fuel L'),
       TextCellValue('Fuel INR'),
       TextCellValue('Maint INR'),
+      TextCellValue('Net Earnings INR'),
     ]);
     for (final raw in (report['daily'] as List? ?? [])) {
       final d = raw as Map;
@@ -41,10 +103,45 @@ class ExportService {
         TextCellValue('${d['date']}'),
         IntCellValue((d['rides'] as num? ?? 0).toInt()),
         DoubleCellValue((d['distance_m'] as num? ?? 0) / 1000.0),
-        TextCellValue(((d['places'] as List?) ?? []).join(' -> ')),
+        DoubleCellValue((d['personal_m'] as num? ?? 0) / 1000.0),
+        DoubleCellValue((d['work_m'] as num? ?? 0) / 1000.0),
         DoubleCellValue((d['fuel_ml'] as num? ?? 0) / 1000.0),
         DoubleCellValue((d['fuel_paise'] as num? ?? 0) / 100.0),
         DoubleCellValue((d['maint_paise'] as num? ?? 0) / 100.0),
+        DoubleCellValue((d['net_earnings_paise'] as num? ?? 0) / 100.0),
+      ]);
+    }
+
+    final jSheet = wb['PaidJobs'];
+    jSheet.appendRow([
+      TextCellValue('Date'),
+      TextCellValue('Platform'),
+      TextCellValue('Work km'),
+      TextCellValue('Paid km'),
+      TextCellValue('Gross INR'),
+      TextCellValue('Deductions INR'),
+      TextCellValue('Est Fuel INR'),
+      TextCellValue('Direct Costs INR'),
+      TextCellValue('Net Earnings INR'),
+    ]);
+    for (final raw in (report['jobs'] as List? ?? [])) {
+      final j = raw as Map;
+      final workM = (j['pickup_m'] as num? ?? 0) +
+          (j['paid_m'] as num? ?? 0) +
+          (j['empty_return_m'] as num? ?? 0);
+      final directP = (j['tolls_paise'] as num? ?? 0) +
+          (j['parking_paise'] as num? ?? 0) +
+          (j['other_cost_paise'] as num? ?? 0);
+      jSheet.appendRow([
+        TextCellValue('${j['business_date']}'),
+        TextCellValue('${j['platform'] ?? 'rapido'}'),
+        DoubleCellValue(workM / 1000.0),
+        DoubleCellValue((j['paid_m'] as num? ?? 0) / 1000.0),
+        DoubleCellValue((j['gross_fare_paise'] as num? ?? 0) / 100.0),
+        DoubleCellValue((j['deductions_paise'] as num? ?? 0) / 100.0),
+        DoubleCellValue((j['est_fuel_cost_paise'] as num? ?? 0) / 100.0),
+        DoubleCellValue(directP / 100.0),
+        DoubleCellValue((j['net_earnings_paise'] as num? ?? 0) / 100.0),
       ]);
     }
 
@@ -62,7 +159,9 @@ class ExportService {
       final f = raw as Map;
       fSheet.appendRow([
         TextCellValue('${f['business_date']}'),
-        DoubleCellValue((f['odo_m'] as num? ?? 0) / 1000.0),
+        f['odo_m'] != null
+            ? DoubleCellValue((f['odo_m'] as num) / 1000.0)
+            : TextCellValue('N/A'),
         DoubleCellValue((f['qty_ml'] as num? ?? 0) / 1000.0),
         DoubleCellValue((f['rate_paise'] as num? ?? 0) / 100.0),
         DoubleCellValue((f['amount_paise'] as num? ?? 0) / 100.0),
@@ -95,13 +194,15 @@ class ExportService {
     final bytes = wb.encode();
     if (bytes == null) return;
     final dir = await getTemporaryDirectory();
-    final path = '${dir.path}/my-bike-${report['from']}-to-${report['to']}.xlsx';
+    final path =
+        '${dir.path}/my-bike-${report['from']}-to-${report['to']}.xlsx';
     final file = File(path);
     await file.writeAsBytes(bytes, flush: true);
     await Share.shareXFiles([XFile(path)], text: 'My Bike Report — $bikeName');
   }
 
-  static Future<void> printPdf(Map<String, dynamic> report, String bikeName) async {
+  static Future<void> printPdf(
+      Map<String, dynamic> report, String bikeName) async {
     final doc = pw.Document();
     final s = (report['summary'] as Map?) ?? {};
     final daily = (report['daily'] as List?) ?? [];
@@ -112,29 +213,59 @@ class ExportService {
         build: (_) => [
           pw.Header(
             level: 0,
-            child: pw.Text('My Bike Report — $bikeName', style: pw.TextStyle(fontSize: 20, fontWeight: pw.FontWeight.bold)),
+            child: pw.Text('My Bike Report — $bikeName',
+                style:
+                    pw.TextStyle(fontSize: 20, fontWeight: pw.FontWeight.bold)),
           ),
-          pw.Text('Period: ${Fmt.date(report['from'])} to ${Fmt.date(report['to'])}'),
+          pw.Text(
+              'Period: ${Fmt.date(report['from']?.toString())} to ${Fmt.date(report['to']?.toString())}'),
+          pw.Text(
+              'Note: Exact GPS coordinates, document numbers, and photos are omitted for privacy.',
+              style: const pw.TextStyle(fontSize: 9)),
           pw.SizedBox(height: 12),
           pw.Row(
             mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
             children: [
               pw.Text('Distance: ${Fmt.km(s['total_distance_m'])} km'),
-              pw.Text('Rides: ${s['total_rides']}'),
+              pw.Text('Rides: ${s['total_rides'] ?? 0}'),
               pw.Text('Fuel: ${Fmt.litres(s['total_fuel_ml'])} L'),
-              pw.Text('Total: ${Fmt.rsShort(s['total_spend_paise'])}'),
+              pw.Text('Spent: ${Fmt.rsShort(s['total_spend_paise'])}'),
+            ],
+          ),
+          pw.SizedBox(height: 6),
+          pw.Row(
+            mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+            children: [
+              pw.Text('Personal: ${Fmt.km(s['personal_distance_m'])} km'),
+              pw.Text('Work: ${Fmt.km(s['work_distance_m'])} km'),
+              pw.Text('Gross: ${Fmt.rsShort(s['gross_receipts_paise'])}'),
+              pw.Text('Net Earn: ${Fmt.rsShort(s['net_earnings_paise'])}'),
             ],
           ),
           pw.SizedBox(height: 14),
           pw.TableHelper.fromTextArray(
-            headers: ['Date', 'Places', 'Distance (km)', 'Spend (INR)'],
+            headers: [
+              'Date',
+              'Distance (km)',
+              'Personal',
+              'Work',
+              'Spend (INR)',
+              'Net Earn (INR)'
+            ],
             data: daily.map((raw) {
               final d = raw as Map;
+              final spend = ((d['fuel_paise'] as num? ?? 0) +
+                      (d['maint_paise'] as num? ?? 0) +
+                      (d['ride_exp_paise'] as num? ?? 0)) /
+                  100.0;
               return [
                 Fmt.date(d['date']?.toString()),
-                ((d['places'] as List?) ?? []).join(' -> '),
                 Fmt.km(d['distance_m']),
-                (((d['fuel_paise'] as num? ?? 0) + (d['maint_paise'] as num? ?? 0)) / 100.0).toStringAsFixed(2),
+                Fmt.km(d['personal_m']),
+                Fmt.km(d['work_m']),
+                spend.toStringAsFixed(2),
+                ((d['net_earnings_paise'] as num? ?? 0) / 100.0)
+                    .toStringAsFixed(2),
               ];
             }).toList(),
           ),

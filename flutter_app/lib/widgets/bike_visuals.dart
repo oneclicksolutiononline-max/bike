@@ -34,12 +34,15 @@ class BrandMonogram extends StatelessWidget {
 class SegmentedFuelBar extends StatelessWidget {
   final double? percent; // 0..100
   final int segments;
-  const SegmentedFuelBar({super.key, required this.percent, this.segments = 12});
+  const SegmentedFuelBar(
+      {super.key, required this.percent, this.segments = 12});
 
   @override
   Widget build(BuildContext context) {
     final p = (percent ?? 0).clamp(0, 100);
-    final filledCount = percent == null ? 0 : ((p / 100.0) * segments).round().clamp(0, segments);
+    final filledCount = percent == null
+        ? 0
+        : ((p / 100.0) * segments).round().clamp(0, segments);
     final isLow = percent != null && percent! <= 20;
     final fillColor = isLow ? BikeColors.danger : BikeColors.primary;
     final emptyColor = Theme.of(context).brightness == Brightness.dark
@@ -64,199 +67,12 @@ class SegmentedFuelBar extends StatelessWidget {
   }
 }
 
-/// Dark stylized vector route map card for Ride Active state (60fps CustomPainter, zero API keys).
-class ActiveRouteMapCard extends StatelessWidget {
-  final String startLabel;
-  final String endLabel;
-  final VoidCallback? onRecenter;
-
-  const ActiveRouteMapCard({
-    super.key,
-    required this.startLabel,
-    required this.endLabel,
-    this.onRecenter,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(22),
-      child: Container(
-        height: 205,
-        decoration: const BoxDecoration(
-          color: Color(0xFF192438),
-        ),
-        child: Stack(
-          children: [
-            Positioned.fill(
-              child: CustomPaint(painter: _VectorMapPainter()),
-            ),
-            // Ride active pill (top-left)
-            Positioned(
-              left: 12,
-              top: 12,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF0E2921).withValues(alpha: 0.92),
-                  borderRadius: BorderRadius.circular(99),
-                  border: Border.all(color: BikeColors.activeGreen.withValues(alpha: 0.35)),
-                ),
-                child: const Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.circle, size: 7, color: BikeColors.activeGreen),
-                    SizedBox(width: 6),
-                    Text(
-                      'Ride active',
-                      style: TextStyle(color: Color(0xFF6EE7B7), fontSize: 12, fontWeight: FontWeight.w700),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            // Start label
-            Positioned(
-              left: 18,
-              bottom: 54,
-              child: _MapLabel(text: startLabel),
-            ),
-            // Destination / last stop label
-            Positioned(
-              right: 18,
-              top: 94,
-              child: _MapLabel(text: endLabel),
-            ),
-            // Recenter target button
-            Positioned(
-              right: 12,
-              bottom: 12,
-              child: Material(
-                color: const Color(0xFF121A2A).withValues(alpha: 0.92),
-                shape: CircleBorder(side: BorderSide(color: Colors.white.withValues(alpha: 0.14))),
-                child: InkWell(
-                  customBorder: const CircleBorder(),
-                  onTap: onRecenter,
-                  child: const Padding(
-                    padding: EdgeInsets.all(9),
-                    child: Icon(Icons.my_location_rounded, size: 18, color: Colors.white70),
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _MapLabel extends StatelessWidget {
-  final String text;
-  const _MapLabel({required this.text});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(
-        color: const Color(0xFF0C121E).withValues(alpha: 0.88),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
-      ),
-      child: Text(
-        text.length > 16 ? '${text.substring(0, 15)}…' : text,
-        style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w700),
-      ),
-    );
-  }
-}
-
-class _VectorMapPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    // Subtle dark land/park blocks
-    final park = Paint()..color = const Color(0xFF1E2D45);
-    canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(size.width * 0.56, 0, size.width * 0.25, size.height * 0.42), const Radius.circular(18)), park);
-    canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(size.width * 0.04, size.height * 0.55, size.width * 0.30, size.height * 0.42), const Radius.circular(16)), park);
-
-    // Subtle river ribbon
-    final river = Paint()
-      ..color = const Color(0xFF12233E)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 22
-      ..strokeCap = StrokeCap.round;
-    final rPath = Path()
-      ..moveTo(-10, size.height * 0.85)
-      ..quadraticBezierTo(size.width * 0.28, size.height * 0.45, size.width * 0.48, size.height * 0.28)
-      ..quadraticBezierTo(size.width * 0.72, size.height * 0.08, size.width + 10, size.height * 0.14);
-    canvas.drawPath(rPath, river);
-
-    // Subtle city road grid
-    final road = Paint()
-      ..color = Colors.white.withValues(alpha: 0.08)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.0;
-    for (double x = 24; x < size.width; x += 58) {
-      canvas.drawLine(Offset(x, 0), Offset(x + 26, size.height), road);
-    }
-    for (double y = 26; y < size.height; y += 44) {
-      canvas.drawLine(Offset(0, y), Offset(size.width, y - 14), road);
-    }
-
-    // Active route polyline (Home -> Stop)
-    final p1 = Offset(size.width * 0.17, size.height * 0.78);
-    final route = Path()
-      ..moveTo(p1.dx, p1.dy)
-      ..lineTo(size.width * 0.27, size.height * 0.67)
-      ..lineTo(size.width * 0.25, size.height * 0.50)
-      ..lineTo(size.width * 0.36, size.height * 0.42)
-      ..lineTo(size.width * 0.56, size.height * 0.58)
-      ..lineTo(size.width * 0.80, size.height * 0.31);
-    final pEnd = Offset(size.width * 0.80, size.height * 0.31);
-
-    final casing = Paint()
-      ..color = Colors.white.withValues(alpha: 0.92)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 9
-      ..strokeJoin = StrokeJoin.round
-      ..strokeCap = StrokeCap.round;
-    canvas.drawPath(route, casing);
-
-    final line = Paint()
-      ..color = const Color(0xFF2563EB)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 5
-      ..strokeJoin = StrokeJoin.round
-      ..strokeCap = StrokeCap.round;
-    canvas.drawPath(route, line);
-
-    // Start circle marker
-    canvas.drawCircle(p1, 9, Paint()..color = Colors.white);
-    canvas.drawCircle(p1, 5.5, Paint()..color = const Color(0xFF2563EB));
-
-    // Current arrow puck marker
-    canvas.drawCircle(pEnd, 14, Paint()..color = Colors.white.withValues(alpha: 0.22));
-    canvas.drawCircle(pEnd, 11, Paint()..color = Colors.white);
-    canvas.drawCircle(pEnd, 8.5, Paint()..color = const Color(0xFF1748C9));
-    final arrow = Path()
-      ..moveTo(pEnd.dx + 4, pEnd.dy - 4)
-      ..lineTo(pEnd.dx - 5, pEnd.dy - 0.5)
-      ..lineTo(pEnd.dx - 1, pEnd.dy + 1)
-      ..lineTo(pEnd.dx + 0.5, pEnd.dy + 5)
-      ..close();
-    canvas.drawPath(arrow, Paint()..color = Colors.white);
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
-}
-
 /// Clean rounded bar chart matching the Reports screen reference.
 class WeeklyDistanceChart extends StatelessWidget {
   final List<double> values; // 5 buckets (1-7, 8-14, 15-21, 22-28, 29-31)
   final List<String> labels;
-  const WeeklyDistanceChart({super.key, required this.values, required this.labels});
+  const WeeklyDistanceChart(
+      {super.key, required this.values, required this.labels});
 
   @override
   Widget build(BuildContext context) {
@@ -284,8 +100,12 @@ class WeeklyDistanceChart extends StatelessWidget {
                       fontSize: 12,
                       fontWeight: isPeak ? FontWeight.w800 : FontWeight.w600,
                       color: isPeak
-                          ? (isDark ? BikeColors.darkEndRideBg : BikeColors.primary)
-                          : (isDark ? BikeColors.darkMuted : BikeColors.lightMuted),
+                          ? (isDark
+                              ? BikeColors.darkEndRideBg
+                              : BikeColors.primary)
+                          : (isDark
+                              ? BikeColors.darkMuted
+                              : BikeColors.lightMuted),
                       fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
@@ -301,8 +121,11 @@ class WeeklyDistanceChart extends StatelessWidget {
                         decoration: BoxDecoration(
                           color: isPeak
                               ? BikeColors.primary
-                              : (isDark ? const Color(0xFF2B4478) : BikeColors.primaryLightBar),
-                          borderRadius: const BorderRadius.vertical(top: Radius.circular(8)),
+                              : (isDark
+                                  ? const Color(0xFF2B4478)
+                                  : BikeColors.primaryLightBar),
+                          borderRadius: const BorderRadius.vertical(
+                              top: Radius.circular(8)),
                         ),
                       ),
                     ),
@@ -313,7 +136,8 @@ class WeeklyDistanceChart extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 11.5,
                       fontWeight: FontWeight.w500,
-                      color: isDark ? BikeColors.darkMuted : BikeColors.lightMuted,
+                      color:
+                          isDark ? BikeColors.darkMuted : BikeColors.lightMuted,
                     ),
                   ),
                 ],
@@ -333,7 +157,12 @@ class StatusBadge extends StatelessWidget {
   final Color color;
   final Color? bg;
   final IconData? icon;
-  const StatusBadge({super.key, required this.label, required this.color, this.bg, this.icon});
+  const StatusBadge(
+      {super.key,
+      required this.label,
+      required this.color,
+      this.bg,
+      this.icon});
 
   @override
   Widget build(BuildContext context) {
@@ -352,7 +181,8 @@ class StatusBadge extends StatelessWidget {
           ],
           Text(
             label,
-            style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: color),
+            style: TextStyle(
+                fontSize: 11.5, fontWeight: FontWeight.w700, color: color),
           ),
         ],
       ),
@@ -448,7 +278,13 @@ class _BikeArtPainter extends CustomPainter {
     }
 
     // Swingarm & Exhaust
-    canvas.drawLine(const Offset(86, 70), rear, Paint()..color = const Color(0xFF475569)..strokeWidth = 5..strokeCap = StrokeCap.round);
+    canvas.drawLine(
+        const Offset(86, 70),
+        rear,
+        Paint()
+          ..color = const Color(0xFF475569)
+          ..strokeWidth = 5
+          ..strokeCap = StrokeCap.round);
     final exhaust = Path()
       ..moveTo(76, 74)
       ..lineTo(138, 66)
@@ -456,15 +292,33 @@ class _BikeArtPainter extends CustomPainter {
       ..lineTo(80, 79)
       ..close();
     canvas.drawPath(exhaust, Paint()..color = const Color(0xFF334155));
-    canvas.drawLine(const Offset(88, 73), const Offset(136, 68), chrome..strokeWidth = 2.0);
+    canvas.drawLine(
+        const Offset(88, 73), const Offset(136, 68), chrome..strokeWidth = 2.0);
 
     // Engine block
-    canvas.drawRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(64, 54, 30, 24), const Radius.circular(6)), darkMetal);
-    canvas.drawRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(70, 60, 18, 12), const Radius.circular(3)), alloy);
+    canvas.drawRRect(
+        RRect.fromRectAndRadius(
+            const Rect.fromLTWH(64, 54, 30, 24), const Radius.circular(6)),
+        darkMetal);
+    canvas.drawRRect(
+        RRect.fromRectAndRadius(
+            const Rect.fromLTWH(70, 60, 18, 12), const Radius.circular(3)),
+        alloy);
 
     // Front forks
-    canvas.drawLine(const Offset(54, 29), front, Paint()..color = const Color(0xFFCBD5E1)..strokeWidth = 4.2..strokeCap = StrokeCap.round);
-    canvas.drawLine(const Offset(57, 30), Offset(front.dx + 4, front.dy), Paint()..color = const Color(0xFF64748B)..strokeWidth = 2.2);
+    canvas.drawLine(
+        const Offset(54, 29),
+        front,
+        Paint()
+          ..color = const Color(0xFFCBD5E1)
+          ..strokeWidth = 4.2
+          ..strokeCap = StrokeCap.round);
+    canvas.drawLine(
+        const Offset(57, 30),
+        Offset(front.dx + 4, front.dy),
+        Paint()
+          ..color = const Color(0xFF64748B)
+          ..strokeWidth = 2.2);
 
     // Front fender
     final fender = Path()
@@ -483,7 +337,13 @@ class _BikeArtPainter extends CustomPainter {
       ..close();
     canvas.drawPath(tank, bodyBlue);
     // Tank highlight stripe
-    canvas.drawLine(const Offset(60, 36), const Offset(86, 36), Paint()..color = const Color(0xFF93C5FD)..strokeWidth = 2.2..strokeCap = StrokeCap.round);
+    canvas.drawLine(
+        const Offset(60, 36),
+        const Offset(86, 36),
+        Paint()
+          ..color = const Color(0xFF93C5FD)
+          ..strokeWidth = 2.2
+          ..strokeCap = StrokeCap.round);
 
     // Seat
     final seat = Path()
@@ -502,7 +362,8 @@ class _BikeArtPainter extends CustomPainter {
       ..lineTo(94, 54)
       ..close();
     canvas.drawPath(tail, bodyBlue);
-    canvas.drawLine(const Offset(130, 31), const Offset(146, 28), chrome..strokeWidth = 2.6);
+    canvas.drawLine(const Offset(130, 31), const Offset(146, 28),
+        chrome..strokeWidth = 2.6);
 
     // Headlight cowl & lens
     final cowl = Path()
@@ -512,15 +373,31 @@ class _BikeArtPainter extends CustomPainter {
       ..lineTo(40, 44)
       ..close();
     canvas.drawPath(cowl, bodyBlue);
-    canvas.drawOval(const Rect.fromLTWH(34, 30, 8, 13), Paint()..color = const Color(0xFFE0F2FE));
+    canvas.drawOval(const Rect.fromLTWH(34, 30, 8, 13),
+        Paint()..color = const Color(0xFFE0F2FE));
 
     // Handlebar & Mirror
-    canvas.drawLine(const Offset(53, 25), const Offset(63, 18), Paint()..color = const Color(0xFF0F172A)..strokeWidth = 3.2..strokeCap = StrokeCap.round);
-    canvas.drawLine(const Offset(61, 19), const Offset(66, 9), Paint()..color = const Color(0xFF334155)..strokeWidth = 2.0);
-    canvas.drawOval(const Rect.fromLTWH(61, 5, 11, 7), Paint()..color = const Color(0xFF0F172A));
+    canvas.drawLine(
+        const Offset(53, 25),
+        const Offset(63, 18),
+        Paint()
+          ..color = const Color(0xFF0F172A)
+          ..strokeWidth = 3.2
+          ..strokeCap = StrokeCap.round);
+    canvas.drawLine(
+        const Offset(61, 19),
+        const Offset(66, 9),
+        Paint()
+          ..color = const Color(0xFF334155)
+          ..strokeWidth = 2.0);
+    canvas.drawOval(const Rect.fromLTWH(61, 5, 11, 7),
+        Paint()..color = const Color(0xFF0F172A));
 
     // Red tail lamp hint
-    canvas.drawRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(139, 34, 6, 5), const Radius.circular(2)), Paint()..color = const Color(0xFFEF4444));
+    canvas.drawRRect(
+        RRect.fromRectAndRadius(
+            const Rect.fromLTWH(139, 34, 6, 5), const Radius.circular(2)),
+        Paint()..color = const Color(0xFFEF4444));
 
     canvas.restore();
   }

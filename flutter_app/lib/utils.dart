@@ -1,4 +1,5 @@
 import 'package:intl/intl.dart';
+import '../l10n/strings.dart';
 
 class Fmt {
   static final _num1 = NumberFormat('#,##0.0', 'en_IN');
@@ -11,6 +12,11 @@ class Fmt {
   static String km(num? meters) {
     if (meters == null) return '—';
     return _num1.format(meters / 1000.0);
+  }
+
+  static String km2(num? meters) {
+    if (meters == null) return '—';
+    return _num2.format(meters / 1000.0);
   }
 
   static String litres(num? ml) {
@@ -42,18 +48,30 @@ class Fmt {
   }
 
   static String time(String? iso) {
-    if (iso == null || iso.isEmpty) return 'No time';
+    if (iso == null || iso.isEmpty) return '—';
     final d = DateTime.tryParse(iso)?.toLocal();
-    return d == null ? 'No time' : _timeFmt.format(d);
+    return d == null ? '—' : _timeFmt.format(d);
   }
 
   static String todayRelativeTime(String? iso) {
-    if (iso == null || iso.isEmpty) return 'Opening reading';
+    if (iso == null || iso.isEmpty) return 'No verified reading';
     final d = DateTime.tryParse(iso)?.toLocal();
-    if (d == null) return 'Opening reading';
+    if (d == null) return 'No verified reading';
     final now = DateTime.now();
-    final sameDay = d.year == now.year && d.month == now.month && d.day == now.day;
-    return sameDay ? 'Today, ${_timeFmt.format(d)}' : '${DateFormat('d MMM').format(d)}, ${_timeFmt.format(d)}';
+    final sameDay =
+        d.year == now.year && d.month == now.month && d.day == now.day;
+    return sameDay
+        ? 'Today, ${_timeFmt.format(d)}'
+        : '${DateFormat('d MMM').format(d)}, ${_timeFmt.format(d)}';
+  }
+
+  static String duration(int? seconds) {
+    if (seconds == null || seconds < 0) return '—';
+    final h = seconds ~/ 3600;
+    final m = (seconds % 3600) ~/ 60;
+    final s = seconds % 60;
+    if (h > 0) return '${h}h ${m.toString().padLeft(2, '0')}m';
+    return '${m.toString().padLeft(2, '0')}:${s.toString().padLeft(2, '0')}';
   }
 
   static String elapsedMinutes(String? startIso) {
@@ -61,8 +79,7 @@ class Fmt {
     final d = DateTime.tryParse(startIso)?.toLocal();
     if (d == null) return '0';
     final mins = DateTime.now().difference(d).inMinutes;
-    if (mins < 0) return '0';
-    return '$mins';
+    return mins < 0 ? '0' : '$mins';
   }
 
   static String monthTitle(String ym) {
@@ -86,8 +103,17 @@ class Fmt {
     return '•••• ${s.substring(s.length - 4)}';
   }
 
+  static String bytesHuman(int bytes) {
+    if (bytes <= 0) return '0 B';
+    if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(0)} KB';
+    return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+  }
+
   static double? extractOdoFromText(String raw) {
-    final cleaned = raw.replaceAll(',', '').replaceAll('O', '0').replaceAll('o', '0');
+    final cleaned = AppStrings.normalizeDigits(raw)
+        .replaceAll(',', '')
+        .replaceAll('O', '0')
+        .replaceAll('o', '0');
     final matches = RegExp(r'\b\d{1,6}(?:\.\d)?\b').allMatches(cleaned);
     double? best;
     for (final m in matches) {

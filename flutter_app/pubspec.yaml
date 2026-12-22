@@ -1,7 +1,7 @@
 name: my_bike
-description: "My Bike — Fast, offline-ready native Android motorcycle log connected to Cloudflare Workers, D1, R2, and Claude AI."
+description: "My Bike — GPS tracking, two-wheeler route comparison, paid ride profit, offline SQLite sync, and verified in-app updates."
 publish_to: "none"
-version: 1.0.0+1
+version: 2.0.0+20000
 
 environment:
   sdk: ">=3.4.0 <4.0.0"
@@ -9,8 +9,18 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  flutter_localizations:
+    sdk: flutter
   http: ^1.2.2
   shared_preferences: ^2.3.2
+  flutter_secure_storage: ^9.2.2
+  sqflite: ^2.4.1
+  path: ^1.9.0
+  crypto: ^3.0.6
+  uuid: ^4.5.1
+  package_info_plus: ^8.1.2
+  geolocator: ^13.0.2
+  google_maps_flutter: ^2.9.0
   image_picker: ^1.1.2
   google_mlkit_text_recognition: ^0.14.0
   speech_to_text: ^7.0.0
@@ -30,3 +40,4 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  generate: true

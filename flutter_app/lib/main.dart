@@ -4,16 +4,33 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'api_client.dart';
+import 'core/calc.dart';
+import 'l10n/app_localizations.dart';
+import 'l10n/strings.dart';
+import 'screens/ai_assistant_screen.dart';
+import 'screens/api_integrations_screen.dart';
+import 'screens/language_picker_screen.dart';
 import 'screens/modals.dart';
 import 'screens/pin_screen.dart';
+import 'screens/route_planner_screen.dart';
+import 'screens/settings_screen.dart';
+import 'screens/trip_detail_screen.dart';
+import 'screens/updates_sheet.dart';
 import 'services/export_service.dart';
+import 'services/gps_tracker.dart';
 import 'services/notification_service.dart';
 import 'services/ocr_service.dart';
+import 'services/secure_session.dart';
+import 'services/sync_engine.dart';
+import 'services/updater_service.dart';
 import 'theme.dart';
 import 'utils.dart';
 import 'widgets/bike_visuals.dart';
+import 'widgets/live_ride_map.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -29,9 +46,17 @@ class MyBikeNativeApp extends StatefulWidget {
 
 class _MyBikeNativeAppState extends State<MyBikeNativeApp> {
   final BikeApi _api = BikeApi();
-  ThemeMode _themeMode = ThemeMode.light;
+  late final SyncEngine _sync = SyncEngine(_api);
+  final GpsTracker _gps = GpsTracker();
+  final UpdaterService _updater = UpdaterService();
+
+  ThemeMode _themeMode = ThemeMode.system;
+  String _lang = 'mr'; // Marathi is the default language
+  bool _langChosen = false;
   bool _booted = false;
   bool _pinSet = false;
+  bool _offline = false;
+  bool _enrolledLocally = false;
   bool _authed = false;
 
   @override
@@ -40,69 +65,138 @@ class _MyBikeNativeAppState extends State<MyBikeNativeApp> {
     _boot();
   }
 
+  @override
+  void dispose() {
+    _gps.dispose();
+    _updater.dispose();
+    super.dispose();
+  }
+
   Future<void> _boot() async {
     await _api.init();
+    await _gps.initAndRecover();
+    await _updater.init();
     final prefs = await SharedPreferences.getInstance();
-    final t = prefs.getString('mb_theme') ?? 'light';
-    _themeMode = t == 'dark' ? ThemeMode.dark : (t == 'system' ? ThemeMode.system : ThemeMode.light);
+    final t = prefs.getString('mb_theme') ?? 'system';
+    _themeMode = t == 'dark'
+        ? ThemeMode.dark
+        : (t == 'light' ? ThemeMode.light : ThemeMode.system);
+    _lang = prefs.getString('mb_lang') ?? 'mr';
+    _langChosen = prefs.getBool('mb_lang_chosen') ?? false;
+    _enrolledLocally = await SecureSession.isDeviceEnrolled();
+
     final res = await _api.get('/api/auth/status');
     setState(() {
       _booted = true;
+      _offline = res.isOffline;
       _pinSet = res.data['pin_set'] == true;
-      _authed = res.data['authenticated'] == true;
+      _authed = res.ok && res.data['authenticated'] == true;
     });
+
+    if (_authed) {
+      unawaited(_sync.flush());
+      unawaited(_updater.checkForUpdate(manual: false));
+    }
   }
 
   Future<void> _setTheme(ThemeMode mode) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('mb_theme', mode == ThemeMode.dark ? 'dark' : (mode == ThemeMode.system ? 'system' : 'light'));
+    await prefs.setString(
+        'mb_theme',
+        mode == ThemeMode.dark
+            ? 'dark'
+            : (mode == ThemeMode.light ? 'light' : 'system'));
     setState(() => _themeMode = mode);
+  }
+
+  Future<void> _setLang(String lang) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('mb_lang', lang);
+    await prefs.setBool('mb_lang_chosen', true);
+    setState(() {
+      _lang = lang;
+      _langChosen = true;
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'My Bike',
+      title: _lang == 'mr' ? 'माझी बाईक' : 'My Bike',
       debugShowCheckedModeBanner: false,
+      locale: Locale(_lang),
+      supportedLocales: AppLocalizations.supportedLocales,
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
       theme: BikeTheme.light(),
       darkTheme: BikeTheme.dark(),
       themeMode: _themeMode,
       home: !_booted
           ? const Scaffold(body: Center(child: CircularProgressIndicator()))
-          : !_authed
-              ? PinUnlockScreen(
-                  api: _api,
-                  pinSet: _pinSet,
-                  onUnlocked: () => setState(() {
-                    _pinSet = true;
-                    _authed = true;
-                  }),
+          : !_langChosen
+              ? LanguagePickerScreen(
+                  initialLang: _lang,
+                  onSelected: _setLang,
                 )
-              : HomeShell(
-                  api: _api,
-                  themeMode: _themeMode,
-                  onThemeChanged: _setTheme,
-                  onLogout: () async {
-                    await _api.send('POST', '/api/auth/logout');
-                    await _api.clearSession();
-                    setState(() => _authed = false);
-                  },
-                ),
+              : !_authed
+                  ? PinUnlockScreen(
+                      api: _api,
+                      pinSet: _pinSet,
+                      offlineMode: _offline,
+                      enrolledLocally: _enrolledLocally,
+                      onRetryOnline: _boot,
+                      onUnlocked: () {
+                        setState(() {
+                          _pinSet = true;
+                          _enrolledLocally = true;
+                          _authed = true;
+                        });
+                        unawaited(_sync.flush());
+                        unawaited(_updater.checkForUpdate(manual: false));
+                      },
+                    )
+                  : HomeShell(
+                      api: _api,
+                      sync: _sync,
+                      gps: _gps,
+                      updater: _updater,
+                      strings: AppStrings(_lang),
+                      themeMode: _themeMode,
+                      onThemeChanged: _setTheme,
+                      onLangChanged: _setLang,
+                      onLogout: () async {
+                        if (_gps.state == RideTrackState.recording) {
+                          return;
+                        }
+                        await _api.send('POST', '/api/auth/logout');
+                        await _api.clearSession();
+                        setState(() => _authed = false);
+                      },
+                    ),
     );
   }
 }
 
 class HomeShell extends StatefulWidget {
   final BikeApi api;
+  final SyncEngine sync;
+  final GpsTracker gps;
+  final UpdaterService updater;
+  final AppStrings strings;
   final ThemeMode themeMode;
   final ValueChanged<ThemeMode> onThemeChanged;
+  final ValueChanged<String> onLangChanged;
   final VoidCallback onLogout;
 
   const HomeShell({
     super.key,
     required this.api,
+    required this.sync,
+    required this.gps,
+    required this.updater,
+    required this.strings,
     required this.themeMode,
     required this.onThemeChanged,
+    required this.onLangChanged,
     required this.onLogout,
   });
 
@@ -110,10 +204,12 @@ class HomeShell extends StatefulWidget {
   State<HomeShell> createState() => _HomeShellState();
 }
 
-class _HomeShellState extends State<HomeShell> {
-  int _tab = 0; // 0 Home, 1 Trips, 2 Costs, 3 Reports, 4 More
-  int _costsSub = 0; // 0 Fuel, 1 Maintenance
+class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
+  int _tab = 0;
+  int _costsSub = 0;
   String? _bikeId;
+  String _lastPurpose = 'personal';
+  String _lastMode = 'gps_only';
   Map<String, dynamic>? _dash;
   List _history = [];
   Map<String, dynamic>? _fuel;
@@ -123,80 +219,101 @@ class _HomeShellState extends State<HomeShell> {
   List _items = [];
   List _vendors = [];
   Map<String, dynamic>? _report;
-  String _reportPeriod = 'monthly'; // daily | monthly | range
+  String _reportPeriod = 'monthly';
   String _reportMonth = Fmt.thisMonth();
   String _reportDate = Fmt.todayYmd();
   DateTimeRange? _customRange;
   bool _loading = true;
   final Set<String> _revealedDocs = {};
-  Timer? _tickTimer;
+
+  AppStrings get s => widget.strings;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _initLoad();
-    // Live ride-time counter refresh every 30s while a ride is active
-    _tickTimer = Timer.periodic(const Duration(seconds: 30), (_) {
-      if (mounted && _openRide != null && _tab == 0) setState(() {});
-    });
   }
 
   @override
   void dispose() {
-    _tickTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(widget.sync.flush());
+      unawaited(widget.updater.checkForUpdate(manual: false));
+    }
   }
 
   Future<void> _initLoad() async {
     final prefs = await SharedPreferences.getInstance();
     _bikeId = prefs.getString('mb_selected_bike');
+    _lastPurpose = prefs.getString('mb_last_purpose') ?? 'personal';
+    _lastMode = prefs.getString('mb_last_mode') ?? 'gps_only';
+    await widget.sync.refreshCounts();
     await _refreshAll();
   }
 
   Future<void> _refreshAll() async {
-    setState(() => _loading = true);
-    final bq = _bikeId != null ? '?bike_id=${Uri.encodeComponent(_bikeId!)}' : '';
-    final dRes = await widget.api.get('/api/dashboard$bq', cacheKey: 'dashboard');
+    if (mounted) setState(() => _loading = true);
+    final bq =
+        _bikeId != null ? '?bike_id=${Uri.encodeComponent(_bikeId!)}' : '';
+    final dRes = await widget.api.get('/api/dashboard$bq',
+        cacheKey: 'dashboard_${_bikeId ?? 'default'}');
     if (dRes.ok) {
       _dash = dRes.data;
       final sel = _dash?['selected_bike'] as Map?;
       if (sel != null) {
         _bikeId = sel['id']?.toString();
+        _lastMode = sel['distance_mode']?.toString() ?? _lastMode;
         final prefs = await SharedPreferences.getInstance();
         await prefs.setString('mb_selected_bike', _bikeId!);
       }
       final alerts = (_dash?['alerts'] as List?) ?? [];
-      await NotificationService.syncAlertSummary(alerts);
+      await NotificationService.syncAlertSummary(alerts, lang: s.lang);
     }
 
     if (_bikeId != null) {
       final q = '?bike_id=${Uri.encodeComponent(_bikeId!)}';
       if (_tab == 1) {
-        final r = await widget.api.get('/api/history$q&month=$_reportMonth', cacheKey: 'history');
+        final r = await widget.api.get('/api/history$q&month=$_reportMonth',
+            cacheKey: 'history_${_bikeId}_$_reportMonth');
         if (r.ok) _history = (r.data['groups'] as List?) ?? [];
       } else if (_tab == 2) {
-        final f = await widget.api.get('/api/fuel$q', cacheKey: 'fuel');
-        final m = await widget.api.get('/api/maintenance$q', cacheKey: 'maint');
+        final f =
+            await widget.api.get('/api/fuel$q', cacheKey: 'fuel_$_bikeId');
+        final m = await widget.api
+            .get('/api/maintenance$q', cacheKey: 'maint_$_bikeId');
         if (f.ok) _fuel = f.data;
         if (m.ok) _bills = (m.data['bills'] as List?) ?? [];
       } else if (_tab == 3) {
         String rq = '/api/reports$q&period=$_reportPeriod';
-        if (_reportPeriod == 'daily') {
+        if (_reportPeriod == 'daily' || _reportPeriod == 'weekly') {
           rq += '&date=$_reportDate';
+        } else if (_reportPeriod == 'yearly') {
+          rq += '&year=${_reportMonth.substring(0, 4)}';
         } else if (_reportPeriod == 'range' && _customRange != null) {
-          rq += '&from=${_customRange!.start.toIso8601String().substring(0, 10)}&to=${_customRange!.end.toIso8601String().substring(0, 10)}';
+          rq +=
+              '&from=${_customRange!.start.toIso8601String().substring(0, 10)}&to=${_customRange!.end.toIso8601String().substring(0, 10)}';
         } else {
           rq += '&month=$_reportMonth';
         }
-        final r = await widget.api.get(rq, cacheKey: 'report');
+        final r = await widget.api.get(rq,
+            cacheKey: 'report_${_bikeId}_${_reportPeriod}_$_reportMonth');
         if (r.ok) _report = r.data;
       } else if (_tab == 4) {
-        final d = await widget.api.get('/api/documents$q', cacheKey: 'docs');
-        final s = await widget.api.get('/api/services$q', cacheKey: 'svcs');
+        final d =
+            await widget.api.get('/api/documents$q', cacheKey: 'docs_$_bikeId');
+        final sv =
+            await widget.api.get('/api/services$q', cacheKey: 'svcs_$_bikeId');
         final i = await widget.api.get('/api/items', cacheKey: 'items');
         final v = await widget.api.get('/api/vendors', cacheKey: 'vendors');
         if (d.ok) _docs = (d.data['documents'] as List?) ?? [];
-        if (s.ok) _services = (s.data['services'] as List?) ?? [];
+        if (sv.ok) _services = (sv.data['services'] as List?) ?? [];
         if (i.ok) _items = (i.data['items'] as List?) ?? [];
         if (v.ok) _vendors = (v.data['vendors'] as List?) ?? [];
       }
@@ -204,23 +321,145 @@ class _HomeShellState extends State<HomeShell> {
     if (mounted) setState(() => _loading = false);
   }
 
-  Map<String, dynamic>? get _selectedBike => _dash?['selected_bike'] as Map<String, dynamic>?;
-  num get _latestOdoM => (_dash?['latest_odo_m'] as num?) ?? 0;
-  Map<String, dynamic>? get _openRide => _dash?['open_ride'] as Map<String, dynamic>?;
+  Map<String, dynamic>? get _selectedBike =>
+      _dash?['selected_bike'] as Map<String, dynamic>?;
+  num? get _latestOdoM => _dash?['latest_odo_m'] as num?;
+  Map<String, dynamic>? get _openRide =>
+      _dash?['open_ride'] as Map<String, dynamic>?;
+  Map<String, dynamic> get _fuelAnalytics =>
+      (_dash?['fuel_analytics'] as Map<String, dynamic>?) ?? {};
+  double? get _activeMileageKmpl =>
+      (_fuelAnalytics['active_mileage_kmpl'] as num?)?.toDouble();
+  int? get _activeFuelPricePaise =>
+      (_fuelAnalytics['active_fuel_price_paise'] as num?)?.toInt();
+
+  bool get _isRideActiveOnDevice =>
+      widget.gps.state == RideTrackState.recording ||
+      widget.gps.state == RideTrackState.acquiring ||
+      widget.gps.state == RideTrackState.paused ||
+      widget.gps.state == RideTrackState.interrupted;
+
+  Future<void> _launchStartRide({RoutePlannerResult? planned}) async {
+    final bike = _selectedBike;
+    if (bike == null) return;
+    final sel = await openStartRideSheet(
+      context,
+      widget.api,
+      sync: widget.sync,
+      bike: bike,
+      latestOdoM: _latestOdoM,
+      defaultMode: bike['distance_mode']?.toString() ?? _lastMode,
+      defaultPurpose: _lastPurpose,
+      prefilledDestination: planned?.destinationLabel,
+    );
+    if (sel == null) return;
+    final prefs = await SharedPreferences.getInstance();
+    _lastPurpose = sel.purpose;
+    _lastMode = sel.distanceMode;
+    await prefs.setString('mb_last_purpose', _lastPurpose);
+    await prefs.setString('mb_last_mode', _lastMode);
+
+    await widget.gps.startRide(
+      targetBikeId: bike['id'].toString(),
+      purpose: sel.purpose,
+      mode: sel.distanceMode,
+      startOdoM: sel.startOdoM,
+      startPlace: sel.destination,
+      note: sel.note,
+      destLat: planned?.destLat,
+      destLng: planned?.destLng,
+      plannedDistanceM: planned?.plannedDistanceM,
+      plannedDurationSec: planned?.plannedDurationSec,
+      plannedPolyline: planned?.plannedPolyline,
+      existingServerId: sel.serverRideId,
+    );
+    await _refreshAll();
+  }
+
+  Future<void> _launchEndRide() async {
+    final bike = _selectedBike;
+    final open = _openRide ??
+        (widget.gps.localRideId != null
+            ? {
+                'id': widget.gps.serverRideId ?? widget.gps.localRideId,
+                'start_odo_m': null,
+                'distance_mode': widget.gps.distanceMode,
+              }
+            : null);
+    if (bike == null || open == null) return;
+
+    final closed = await openEndRideReviewSheet(
+      context,
+      widget.api,
+      sync: widget.sync,
+      bike: bike,
+      openRide: open,
+      gpsDistanceM: widget.gps.distanceM,
+      elapsedSec: widget.gps.elapsedSec,
+      movingSec: widget.gps.movingSec,
+      pausedSec: widget.gps.pausedSec,
+      gapCount: widget.gps.gapCount,
+      distanceMode:
+          open['distance_mode']?.toString() ?? widget.gps.distanceMode,
+      mileageKmpl: _activeMileageKmpl,
+      fuelPricePaise: _activeFuelPricePaise,
+    );
+    if (closed) {
+      await widget.gps.stopAndFinalize();
+      widget.gps.clearClosed();
+      await _refreshAll();
+    }
+  }
+
+  void _openRoutePlanner() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => RoutePlannerScreen(
+          api: widget.api,
+          s: s,
+          mileageKmpl: _activeMileageKmpl,
+          fuelPricePaise: _activeFuelPricePaise,
+          onStartWithRoute: (res) => _launchStartRide(planned: res),
+        ),
+      ),
+    );
+  }
 
   void _handleVoiceParsed(Map<String, dynamic> p) {
     final bike = _selectedBike;
     if (bike == null) return;
     final intent = p['intent']?.toString() ?? 'note';
     if (intent == 'refuel') {
-      openFuelSheet(context, widget.api, bike: bike, latestOdoM: _latestOdoM, prefill: p, onSaved: _refreshAll);
+      openFuelSheet(context, widget.api,
+          bike: bike,
+          latestOdoM: _latestOdoM,
+          prefill: p,
+          onSaved: _refreshAll);
     } else if (intent == 'maintenance') {
-      openMaintSheet(context, widget.api, bike: bike, latestOdoM: _latestOdoM, onSaved: _refreshAll);
-    } else if (intent == 'ride_close' && _openRide != null) {
-      openRideSheet(context, widget.api, bike: bike, latestOdoM: _latestOdoM, openRide: _openRide, isClose: true, prefill: p, onSaved: _refreshAll);
+      openMaintSheet(context, widget.api,
+          bike: bike, latestOdoM: _latestOdoM, onSaved: _refreshAll);
+    } else if (intent == 'ride_close' &&
+        (_openRide != null || _isRideActiveOnDevice)) {
+      _launchEndRide();
     } else {
-      openRideSheet(context, widget.api, bike: bike, latestOdoM: _latestOdoM, isClose: false, prefill: p, onSaved: _refreshAll);
+      _launchStartRide();
     }
+  }
+
+  Future<void> _exportBackupJson() async {
+    final res = await widget.api.get('/api/backup/export');
+    if (!mounted) return;
+    if (!res.ok) {
+      showSnack(context, res.error, error: true);
+      return;
+    }
+    final dir = await getTemporaryDirectory();
+    final f = File('${dir.path}/my-bike-backup-${Fmt.todayYmd()}.json');
+    await f.writeAsString(const JsonEncoder.withIndent('  ').convert(res.data),
+        flush: true);
+    await Share.shareXFiles([XFile(f.path)],
+        text: 'My Bike Backup JSON (metadata only)');
   }
 
   Future<void> _openExportSheet() async {
@@ -250,6 +489,10 @@ class _HomeShellState extends State<HomeShell> {
             icon: const Icon(Icons.picture_as_pdf_rounded),
             label: const Text('Print / Save PDF (A4)'),
           ),
+          const SizedBox(height: 8),
+          const Text(
+              'Privacy: exact GPS coordinates, document numbers, and photos are hidden in standard reports.',
+              style: TextStyle(fontSize: 12, color: BikeColors.lightMuted)),
         ],
       ),
     );
@@ -261,14 +504,19 @@ class _HomeShellState extends State<HomeShell> {
       context,
       'Alerts (${alerts.length})',
       alerts.isEmpty
-          ? const Padding(padding: EdgeInsets.all(24), child: Center(child: Text('All clear! No upcoming or overdue alerts.')))
+          ? const Padding(
+              padding: EdgeInsets.all(24),
+              child: Center(
+                  child: Text('All clear! No upcoming or overdue alerts.')))
           : Column(
               children: alerts.map((raw) {
                 final a = raw as Map;
                 return ListTile(
                   contentPadding: EdgeInsets.zero,
-                  leading: Icon(Icons.warning_amber_rounded, color: severityColor('${a['severity']}')),
-                  title: Text('${a['title']}', style: const TextStyle(fontWeight: FontWeight.w700)),
+                  leading: Icon(Icons.warning_amber_rounded,
+                      color: severityColor('${a['severity']}')),
+                  title: Text('${a['title']}',
+                      style: const TextStyle(fontWeight: FontWeight.w700)),
                   subtitle: Text('${a['bike_name']} · ${a['subtitle']}'),
                 );
               }).toList(),
@@ -289,10 +537,27 @@ class _HomeShellState extends State<HomeShell> {
             final active = b['id'] == _bikeId;
             return ListTile(
               contentPadding: EdgeInsets.zero,
-              leading: BrandMonogram(letter: '${b['name'] ?? 'R'}'),
-              title: Text('${b['name']}', style: const TextStyle(fontWeight: FontWeight.w700)),
-              subtitle: Text('${b['reg_number'] ?? 'No plate yet'}${b['tank_capacity_ml'] != null ? ' · ${(b['tank_capacity_ml'] as num) / 1000} L tank' : ''}'),
-              trailing: active ? const Icon(Icons.check_circle_rounded, color: BikeColors.primary) : null,
+              leading: BrandMonogram(letter: '${b['name'] ?? 'B'}'),
+              title: Text('${b['name']}',
+                  style: const TextStyle(fontWeight: FontWeight.w700)),
+              subtitle: Text(
+                  '${b['distance_mode'] == 'gps_only' ? s.meterUnavailable : (b['reg_number'] ?? 'No plate')}${b['tank_capacity_ml'] != null ? ' · ${(b['tank_capacity_ml'] as num) / 1000} L' : ''}'),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    icon: const Icon(Icons.edit_outlined, size: 19),
+                    onPressed: () {
+                      Navigator.pop(context);
+                      openBikeSheet(context, widget.api,
+                          existing: b, onSaved: _refreshAll);
+                    },
+                  ),
+                  if (active)
+                    const Icon(Icons.check_circle_rounded,
+                        color: BikeColors.primary),
+                ],
+              ),
               onTap: () {
                 Navigator.pop(context);
                 setState(() => _bikeId = b['id']?.toString());
@@ -317,9 +582,12 @@ class _HomeShellState extends State<HomeShell> {
   Future<void> _openAddDoc({Map<String, dynamic>? renewFrom}) async {
     final bike = _selectedBike;
     if (bike == null) return;
-    final typeCtrl = ValueNotifier<String>(renewFrom?['doc_type']?.toString() ?? 'PUC');
-    final titleCtrl = TextEditingController(text: renewFrom?['title']?.toString() ?? '');
-    final numCtrl = TextEditingController(text: renewFrom?['doc_number']?.toString() ?? '');
+    final typeCtrl =
+        ValueNotifier<String>(renewFrom?['doc_type']?.toString() ?? 'PUC');
+    final titleCtrl =
+        TextEditingController(text: renewFrom?['title']?.toString() ?? '');
+    final numCtrl =
+        TextEditingController(text: renewFrom?['doc_number']?.toString() ?? '');
     final expCtrl = TextEditingController();
     final costCtrl = TextEditingController(text: '0');
     String? fileKey;
@@ -332,12 +600,14 @@ class _HomeShellState extends State<HomeShell> {
       renewFrom != null ? 'Renew Document' : 'Add Government Document',
       StatefulBuilder(builder: (ctx, setS) {
         Future<void> scanDoc() async {
-          final x = await picker.pickImage(source: ImageSource.camera, maxWidth: 1400, imageQuality: 80);
+          final x = await picker.pickImage(
+              source: ImageSource.camera, maxWidth: 1400, imageQuality: 80);
           if (x == null) return;
           final f = File(x.path);
           setS(() => scanMsg = 'Uploading & scanning expiry date...');
           try {
-            fileKey = await widget.api.uploadFile(f, 'doc', bikeId: bike['id']?.toString());
+            fileKey = await widget.api
+                .uploadFile(f, 'doc', bikeId: bike['id']?.toString());
           } catch (_) {}
           final res = await OcrService.scanDocument(f, widget.api);
           if (res.docType != null) typeCtrl.value = res.docType!;
@@ -352,27 +622,57 @@ class _HomeShellState extends State<HomeShell> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            OutlinedButton.icon(onPressed: scanDoc, icon: const Icon(Icons.document_scanner_rounded), label: const Text('Scan Document (Auto Expiry)')),
+            OutlinedButton.icon(
+                onPressed: scanDoc,
+                icon: const Icon(Icons.document_scanner_rounded),
+                label: const Text('Scan Document (Auto Expiry)')),
             if (scanMsg != null) ...[
               const SizedBox(height: 8),
-              Text(scanMsg!, style: const TextStyle(fontSize: 12, color: BikeColors.primary, fontWeight: FontWeight.w600)),
+              Text(scanMsg!,
+                  style: const TextStyle(
+                      fontSize: 12,
+                      color: BikeColors.primary,
+                      fontWeight: FontWeight.w600)),
             ],
             const SizedBox(height: 10),
             ValueListenableBuilder<String>(
               valueListenable: typeCtrl,
               builder: (_, val, __) => DropdownButtonFormField<String>(
-                value: ['RC', 'PUC', 'INSURANCE', 'LICENSE', 'INVOICE', 'WARRANTY', 'OTHER'].contains(val) ? val : 'OTHER',
+                value: [
+                  'RC',
+                  'PUC',
+                  'INSURANCE',
+                  'LICENSE',
+                  'INVOICE',
+                  'WARRANTY',
+                  'OTHER'
+                ].contains(val)
+                    ? val
+                    : 'OTHER',
                 decoration: const InputDecoration(labelText: 'Document Type'),
-                items: const ['RC', 'PUC', 'INSURANCE', 'LICENSE', 'INVOICE', 'WARRANTY', 'OTHER']
+                items: const [
+                  'RC',
+                  'PUC',
+                  'INSURANCE',
+                  'LICENSE',
+                  'INVOICE',
+                  'WARRANTY',
+                  'OTHER'
+                ]
                     .map((t) => DropdownMenuItem(value: t, child: Text(t)))
                     .toList(),
                 onChanged: (v) => typeCtrl.value = v ?? 'OTHER',
               ),
             ),
             const SizedBox(height: 10),
-            TextField(controller: titleCtrl, decoration: const InputDecoration(labelText: 'Title *')),
+            TextField(
+                controller: titleCtrl,
+                decoration: const InputDecoration(labelText: 'Title *')),
             const SizedBox(height: 10),
-            TextField(controller: numCtrl, decoration: const InputDecoration(labelText: 'Document No. (masked)')),
+            TextField(
+                controller: numCtrl,
+                decoration:
+                    const InputDecoration(labelText: 'Document No. (masked)')),
             const SizedBox(height: 10),
             Row(children: [
               Expanded(
@@ -381,13 +681,24 @@ class _HomeShellState extends State<HomeShell> {
                   readOnly: true,
                   decoration: const InputDecoration(labelText: 'Expiry Date'),
                   onTap: () async {
-                    final d = await showDatePicker(context: ctx, initialDate: DateTime.now().add(const Duration(days: 180)), firstDate: DateTime(2020), lastDate: DateTime(2045));
-                    if (d != null) expCtrl.text = d.toIso8601String().substring(0, 10);
+                    final d = await showDatePicker(
+                        context: ctx,
+                        initialDate:
+                            DateTime.now().add(const Duration(days: 180)),
+                        firstDate: DateTime(2020),
+                        lastDate: DateTime(2045));
+                    if (d != null)
+                      expCtrl.text = d.toIso8601String().substring(0, 10);
                   },
                 ),
               ),
               const SizedBox(width: 10),
-              Expanded(child: TextField(controller: costCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Cost (₹)'))),
+              Expanded(
+                  child: TextField(
+                      controller: costCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration:
+                          const InputDecoration(labelText: 'Cost (₹)'))),
             ]),
             const SizedBox(height: 16),
             FilledButton(
@@ -395,13 +706,19 @@ class _HomeShellState extends State<HomeShell> {
                   ? null
                   : () async {
                       setS(() => busy = true);
-                      final r = await widget.api.send('POST', '/api/documents', body: {
+                      final r = await widget.api
+                          .send('POST', '/api/documents', body: {
                         'bike_id': bike['id'],
                         'doc_type': typeCtrl.value,
-                        'title': titleCtrl.text.trim().isEmpty ? typeCtrl.value : titleCtrl.text.trim(),
+                        'title': titleCtrl.text.trim().isEmpty
+                            ? typeCtrl.value
+                            : titleCtrl.text.trim(),
                         'doc_number': numCtrl.text.trim(),
-                        'expiry_date': expCtrl.text.trim().isEmpty ? null : expCtrl.text.trim(),
-                        'cost': costCtrl.text.trim(),
+                        'expiry_date': expCtrl.text.trim().isEmpty
+                            ? null
+                            : expCtrl.text.trim(),
+                        'cost':
+                            AppStrings.normalizeDigits(costCtrl.text.trim()),
                         'file_key': fileKey,
                         'renew_from_id': renewFrom?['id'],
                       });
@@ -440,7 +757,10 @@ class _HomeShellState extends State<HomeShell> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            TextField(controller: titleCtrl, decoration: const InputDecoration(labelText: 'Service Title *')),
+            TextField(
+                controller: titleCtrl,
+                decoration:
+                    const InputDecoration(labelText: 'Service Title *')),
             const SizedBox(height: 10),
             Row(children: [
               Expanded(
@@ -449,19 +769,40 @@ class _HomeShellState extends State<HomeShell> {
                   readOnly: true,
                   decoration: const InputDecoration(labelText: 'Due Date'),
                   onTap: () async {
-                    final d = await showDatePicker(context: ctx, initialDate: DateTime.now().add(const Duration(days: 30)), firstDate: DateTime.now(), lastDate: DateTime(2035));
-                    if (d != null) dateCtrl.text = d.toIso8601String().substring(0, 10);
+                    final d = await showDatePicker(
+                        context: ctx,
+                        initialDate:
+                            DateTime.now().add(const Duration(days: 30)),
+                        firstDate: DateTime.now(),
+                        lastDate: DateTime(2035));
+                    if (d != null)
+                      dateCtrl.text = d.toIso8601String().substring(0, 10);
                   },
                 ),
               ),
               const SizedBox(width: 10),
-              Expanded(child: TextField(controller: kmCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Due Odo (km)'))),
+              Expanded(
+                  child: TextField(
+                      controller: kmCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration:
+                          const InputDecoration(labelText: 'Due Odo (km)'))),
             ]),
             const SizedBox(height: 10),
             Row(children: [
-              Expanded(child: TextField(controller: intDaysCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Repeat Days'))),
+              Expanded(
+                  child: TextField(
+                      controller: intDaysCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration:
+                          const InputDecoration(labelText: 'Repeat Days'))),
               const SizedBox(width: 10),
-              Expanded(child: TextField(controller: intKmCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Repeat km'))),
+              Expanded(
+                  child: TextField(
+                      controller: intKmCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration:
+                          const InputDecoration(labelText: 'Repeat km'))),
             ]),
             const SizedBox(height: 16),
             FilledButton(
@@ -470,13 +811,23 @@ class _HomeShellState extends State<HomeShell> {
                   : () async {
                       if (titleCtrl.text.trim().isEmpty) return;
                       setS(() => busy = true);
-                      final r = await widget.api.send('POST', '/api/services', body: {
+                      final r =
+                          await widget.api.send('POST', '/api/services', body: {
                         'bike_id': bike['id'],
                         'title': titleCtrl.text.trim(),
-                        'due_date': dateCtrl.text.trim().isEmpty ? null : dateCtrl.text.trim(),
-                        'due_odo_km': kmCtrl.text.trim().isEmpty ? null : kmCtrl.text.trim(),
-                        'interval_days': intDaysCtrl.text.trim().isEmpty ? null : intDaysCtrl.text.trim(),
-                        'interval_km': intKmCtrl.text.trim().isEmpty ? null : intKmCtrl.text.trim(),
+                        'due_date': dateCtrl.text.trim().isEmpty
+                            ? null
+                            : dateCtrl.text.trim(),
+                        'due_odo_km': kmCtrl.text.trim().isEmpty
+                            ? null
+                            : AppStrings.normalizeDigits(kmCtrl.text.trim()),
+                        'interval_days': intDaysCtrl.text.trim().isEmpty
+                            ? null
+                            : AppStrings.normalizeDigits(
+                                intDaysCtrl.text.trim()),
+                        'interval_km': intKmCtrl.text.trim().isEmpty
+                            ? null
+                            : AppStrings.normalizeDigits(intKmCtrl.text.trim()),
                       });
                       if (!ctx.mounted) return;
                       if (r.ok) {
@@ -496,14 +847,24 @@ class _HomeShellState extends State<HomeShell> {
     );
   }
 
+  String _syncBadgeLabel() {
+    if (widget.sync.attentionCount > 0)
+      return '${s.needsAttention} (${widget.sync.attentionCount})';
+    if (widget.sync.pendingCount > 0)
+      return '${s.syncPending} (${widget.sync.pendingCount})';
+    if (widget.api.isOffline) return s.savedOnPhone;
+    return s.synced;
+  }
+
   @override
   Widget build(BuildContext context) {
     final isSystemDark = Theme.of(context).brightness == Brightness.dark;
-    // Automatically use deep midnight navy theme on Screen 2 (Home when a ride is ACTIVE!)
-    final activeDark = (_tab == 0 && _openRide != null) || isSystemDark;
+    final activeRidePresent = _openRide != null || _isRideActiveOnDevice;
+    final activeDark = (_tab == 0 && activeRidePresent) || isSystemDark;
     final bg = activeDark ? BikeColors.darkBg : BikeColors.lightBg;
     final fg = activeDark ? BikeColors.darkText : BikeColors.lightText;
-    final surface = activeDark ? BikeColors.darkSurface : BikeColors.lightSurface;
+    final surface =
+        activeDark ? BikeColors.darkSurface : BikeColors.lightSurface;
     final border = activeDark ? BikeColors.darkBorder : BikeColors.lightBorder;
     final alertCount = (_dash?['alert_count'] as num?)?.toInt() ?? 0;
     final bike = _selectedBike;
@@ -512,98 +873,156 @@ class _HomeShellState extends State<HomeShell> {
       data: activeDark ? BikeTheme.dark() : BikeTheme.light(),
       child: Scaffold(
         backgroundColor: bg,
-        appBar: _tab == 3
-            ? AppBar(
-                backgroundColor: bg,
-                leading: IconButton(
-                  icon: Icon(Icons.chevron_left_rounded, size: 30, color: fg),
-                  onPressed: () {
-                    setState(() => _tab = 0);
-                    _refreshAll();
-                  },
-                ),
-                centerTitle: true,
-                title: Text('Reports', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: fg)),
-                actions: [
-                  IconButton(
-                    icon: Icon(Icons.download_rounded, color: fg),
-                    onPressed: _openExportSheet,
-                  ),
-                ],
-              )
-            : AppBar(
-                backgroundColor: bg,
-                titleSpacing: 16,
-                title: GestureDetector(
-                  onTap: _openBikePicker,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      BrandMonogram(letter: bike?['name']?.toString() ?? 'R'),
-                      const SizedBox(width: 10),
-                      Flexible(
-                        child: Text(
-                          bike?['name']?.toString() ?? 'My Bike',
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 18.5, fontWeight: FontWeight.w800, color: fg),
-                        ),
-                      ),
-                      const SizedBox(width: 4),
-                      Icon(Icons.keyboard_arrow_down_rounded, color: fg, size: 22),
-                    ],
+        appBar: AppBar(
+          backgroundColor: bg,
+          titleSpacing: 16,
+          title: GestureDetector(
+            onTap: _openBikePicker,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                BrandMonogram(letter: bike?['name']?.toString() ?? 'M'),
+                const SizedBox(width: 10),
+                Flexible(
+                  child: Text(
+                    bike?['name']?.toString() ?? 'My Bike',
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                        fontSize: 18.5, fontWeight: FontWeight.w800, color: fg),
                   ),
                 ),
-                actions: [
-                  Padding(
-                    padding: const EdgeInsets.only(right: 14),
-                    child: Stack(
-                      children: [
-                        Container(
-                          width: 42,
-                          height: 42,
-                          decoration: BoxDecoration(
-                            color: surface,
-                            shape: BoxShape.circle,
-                            border: Border.all(color: border),
-                          ),
-                          child: IconButton(
-                            padding: EdgeInsets.zero,
-                            icon: Icon(Icons.notifications_none_rounded, color: fg, size: 22),
-                            onPressed: _openAlertsSheet,
-                          ),
-                        ),
-                        if (alertCount > 0)
-                          Positioned(
-                            right: 9,
-                            top: 8,
-                            child: Container(
-                              width: 8,
-                              height: 8,
-                              decoration: const BoxDecoration(color: BikeColors.danger, shape: BoxShape.circle),
-                            ),
-                          ),
-                      ],
+                const SizedBox(width: 4),
+                Icon(Icons.keyboard_arrow_down_rounded, color: fg, size: 22),
+              ],
+            ),
+          ),
+          actions: [
+            if (_tab == 3)
+              IconButton(
+                  icon: Icon(Icons.download_rounded, color: fg),
+                  onPressed: _openExportSheet),
+            IconButton(
+              tooltip: AppLocalizations.of(context).settingsTitle,
+              icon: Icon(Icons.settings_outlined, color: fg),
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => SettingsScreen(
+                    api: widget.api,
+                    sync: widget.sync,
+                    updater: widget.updater,
+                    bikeId: _bikeId,
+                    lang: s.lang,
+                    themeMode: widget.themeMode,
+                    isRideActive: _isRideActiveOnDevice,
+                    onLangChanged: widget.onLangChanged,
+                    onThemeChanged: widget.onThemeChanged,
+                    onManageVehicles: _openBikePicker,
+                    onExportBackup: _exportBackupJson,
+                    onLogout: widget.onLogout,
+                  ),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(right: 14),
+              child: Stack(
+                children: [
+                  Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                        color: surface,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: border)),
+                    child: IconButton(
+                      padding: EdgeInsets.zero,
+                      icon: Icon(Icons.notifications_none_rounded,
+                          color: fg, size: 22),
+                      onPressed: _openAlertsSheet,
                     ),
                   ),
+                  if (alertCount > 0)
+                    Positioned(
+                      right: 10,
+                      top: 9,
+                      child: Container(
+                          width: 8,
+                          height: 8,
+                          decoration: const BoxDecoration(
+                              color: BikeColors.danger,
+                              shape: BoxShape.circle)),
+                    ),
                 ],
               ),
-        body: RefreshIndicator(
-          onRefresh: _refreshAll,
-          child: _loading && _dash == null
-              ? const Center(child: CircularProgressIndicator())
-              : ListView(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 26),
-                  children: _buildTabBody(activeDark),
-                ),
+            ),
+          ],
         ),
-        bottomNavigationBar: _CleanBottomNav(
+        body: ListenableBuilder(
+          listenable:
+              Listenable.merge([widget.gps, widget.sync, widget.updater]),
+          builder: (context, _) {
+            return RefreshIndicator(
+              onRefresh: _refreshAll,
+              child: _loading && _dash == null
+                  ? const Center(child: CircularProgressIndicator())
+                  : ListView(
+                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 26),
+                      children: [
+                        if (widget.updater.whatsNewBanner != null)
+                          Card(
+                            margin: const EdgeInsets.only(bottom: 12),
+                            child: ListTile(
+                              leading: const Icon(Icons.check_circle_rounded,
+                                  color: BikeColors.success),
+                              title: Text(widget.updater.whatsNewBanner!,
+                                  style: const TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w700)),
+                              trailing: IconButton(
+                                  icon: const Icon(Icons.close_rounded),
+                                  onPressed: widget.updater.dismissWhatsNew),
+                            ),
+                          ),
+                        ..._buildTabBody(activeDark),
+                      ],
+                    ),
+            );
+          },
+        ),
+        bottomNavigationBar: NavigationBar(
           selectedIndex: _tab,
-          isDark: activeDark,
-          onTap: (i) {
+          backgroundColor: surface,
+          indicatorColor: activeDark
+              ? BikeColors.darkEndRideBg.withValues(alpha: 0.22)
+              : BikeColors.primarySoft,
+          onDestinationSelected: (i) {
             HapticFeedback.selectionClick();
             setState(() => _tab = i);
             _refreshAll();
           },
+          destinations: [
+            NavigationDestination(
+                icon: const Icon(Icons.home_outlined),
+                selectedIcon: const Icon(Icons.home_rounded),
+                label: s.tabHome),
+            NavigationDestination(
+                icon: const Icon(Icons.route_outlined),
+                selectedIcon: const Icon(Icons.route_rounded),
+                label: s.tabTrips),
+            NavigationDestination(
+                icon: const Icon(Icons.local_gas_station_outlined),
+                selectedIcon: const Icon(Icons.local_gas_station_rounded),
+                label: s.tabCosts),
+            NavigationDestination(
+                icon: const Icon(Icons.bar_chart_outlined),
+                selectedIcon: const Icon(Icons.bar_chart_rounded),
+                label: s.tabReports),
+            NavigationDestination(
+                icon: const Icon(Icons.more_horiz_rounded),
+                selectedIcon: const Icon(Icons.more_horiz_rounded),
+                label: s.tabMore),
+          ],
         ),
       ),
     );
@@ -612,7 +1031,7 @@ class _HomeShellState extends State<HomeShell> {
   List<Widget> _buildTabBody(bool activeDark) {
     if (_selectedBike == null) {
       return [
-        const SizedBox(height: 50),
+        const SizedBox(height: 44),
         Card(
           child: Padding(
             padding: const EdgeInsets.all(24),
@@ -620,12 +1039,17 @@ class _HomeShellState extends State<HomeShell> {
               children: [
                 const BikeHeroArtwork(width: 170, height: 118),
                 const SizedBox(height: 16),
-                const Text('Add your motorcycle', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+                const Text('Add your motorcycle',
+                    style:
+                        TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
                 const SizedBox(height: 6),
-                const Text('Set bike name, tank size, and opening odometer to begin.', textAlign: TextAlign.center),
+                const Text(
+                    'Works with GPS only (broken meter), odometer, or both.',
+                    textAlign: TextAlign.center),
                 const SizedBox(height: 18),
                 FilledButton.icon(
-                  onPressed: () => openBikeSheet(context, widget.api, onSaved: _refreshAll),
+                  onPressed: () =>
+                      openBikeSheet(context, widget.api, onSaved: _refreshAll),
                   icon: const Icon(Icons.add_rounded),
                   label: const Text('Add bike'),
                 ),
@@ -635,10 +1059,11 @@ class _HomeShellState extends State<HomeShell> {
         ),
       ];
     }
-
     switch (_tab) {
       case 0:
-        return _openRide != null ? _buildActiveRideHome() : _buildParkedHome();
+        return (_openRide != null || _isRideActiveOnDevice)
+            ? _buildActiveRideHome()
+            : _buildParkedHome();
       case 1:
         return _buildTripsTab();
       case 2:
@@ -650,25 +1075,34 @@ class _HomeShellState extends State<HomeShell> {
     }
   }
 
-  // ---------- SCREEN 1: HOME (PARKED) ----------
+  // ---------- HOME (PARKED) ----------
   List<Widget> _buildParkedHome() {
     final bike = _selectedBike!;
-    final fa = (_dash?['fuel_analytics'] as Map?) ?? {};
+    final fa = _fuelAnalytics;
     final latestReading = _dash?['latest_reading'] as Map?;
+    final isMeterOff = bike['distance_mode'] == 'gps_only' ||
+        bike['meter_working'] == 0 ||
+        _latestOdoM == null;
     final pct = (fa['estimated_fuel_percent'] as num?)?.toDouble();
-    final capL = bike['tank_capacity_ml'] != null ? Fmt.litresShort(bike['tank_capacity_ml']) : null;
-    final leftL = fa['estimated_fuel_ml'] != null ? Fmt.litresShort(fa['estimated_fuel_ml']) : null;
-    final rangeKm = fa['estimated_range_km'];
-    final mileageVal = fa['active_mileage_kmpl'] != null ? (fa['active_mileage_kmpl'] as num).toStringAsFixed(1) : '—';
+    final capL = bike['tank_capacity_ml'] != null
+        ? Fmt.litresShort(bike['tank_capacity_ml'])
+        : null;
+    final leftL = fa['estimated_fuel_ml'] != null
+        ? Fmt.litresShort(fa['estimated_fuel_ml'])
+        : null;
+    final mileageVal = fa['active_mileage_kmpl'] != null
+        ? (fa['active_mileage_kmpl'] as num).toStringAsFixed(1)
+        : null;
     final bikeAlerts = (_dash?['bike_alerts'] as List?) ?? [];
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final syncLabel = _syncBadgeLabel();
 
     return [
-      // Odometer Hero Card (Soft Blue Gradient + Studio Bike Illustration)
+      // Hero Status Card
       Container(
-        padding: const EdgeInsets.fromLTRB(18, 16, 10, 14),
+        padding: const EdgeInsets.fromLTRB(18, 16, 12, 16),
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(22),
+          borderRadius: BorderRadius.circular(18),
           gradient: LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
@@ -676,7 +1110,8 @@ class _HomeShellState extends State<HomeShell> {
                 ? const [Color(0xFF152036), Color(0xFF0F182A)]
                 : const [BikeColors.lightHeroStart, BikeColors.lightHeroEnd],
           ),
-          border: Border.all(color: isDark ? BikeColors.darkBorder : const Color(0xFFD5E2F7)),
+          border: Border.all(
+              color: isDark ? BikeColors.darkBorder : const Color(0xFFD5E2F7)),
         ),
         child: Row(
           children: [
@@ -685,89 +1120,114 @@ class _HomeShellState extends State<HomeShell> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(children: [
-                    Icon(Icons.speed_rounded, size: 17, color: isDark ? BikeColors.darkMuted : BikeColors.lightMuted),
-                    const SizedBox(width: 5),
-                    Text('Odometer', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: isDark ? BikeColors.darkMuted : BikeColors.lightMuted)),
-                  ]),
-                  const SizedBox(height: 6),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.baseline,
-                    textBaseline: TextBaseline.alphabetic,
-                    children: [
-                      Flexible(
-                        child: Text(
-                          Fmt.km(_latestOdoM),
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 31, fontWeight: FontWeight.w800, letterSpacing: -0.6, fontFeatures: [FontFeature.tabularFigures()]),
-                        ),
-                      ),
-                      const SizedBox(width: 4),
-                      Text('km', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: isDark ? BikeColors.darkMuted : BikeColors.lightMuted)),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  Row(children: [
-                    const Icon(Icons.check_circle_outline_rounded, size: 15, color: BikeColors.success),
-                    const SizedBox(width: 4),
-                    Flexible(
-                      child: Text(
-                        Fmt.todayRelativeTime(latestReading?['reading_at']?.toString()),
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500, color: isDark ? BikeColors.darkMuted : BikeColors.lightMuted),
-                      ),
+                    StatusBadge(
+                      label: syncLabel,
+                      icon: widget.sync.pendingCount > 0
+                          ? Icons.sync_rounded
+                          : Icons.cloud_done_outlined,
+                      color: widget.sync.attentionCount > 0
+                          ? BikeColors.danger
+                          : (widget.sync.pendingCount > 0
+                              ? BikeColors.warning
+                              : BikeColors.success),
                     ),
                   ]),
-                  const SizedBox(height: 12),
-                  StatusBadge(
-                    label: 'Parked',
-                    icon: Icons.circle,
-                    color: BikeColors.success,
-                    bg: isDark ? BikeColors.success.withValues(alpha: 0.18) : BikeColors.successSoft,
-                  ),
+                  const SizedBox(height: 10),
+                  if (isMeterOff) ...[
+                    Text(s.meterUnavailable,
+                        style: const TextStyle(
+                            fontSize: 23, fontWeight: FontWeight.w800)),
+                    if (_dash?['virtual_odo_m'] != null)
+                      Text(
+                          'Est. virtual ODO: ${Fmt.km(_dash?['virtual_odo_m'])} km',
+                          style: TextStyle(
+                              fontSize: 12.5,
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .onSurfaceVariant)),
+                  ] else ...[
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.baseline,
+                      textBaseline: TextBaseline.alphabetic,
+                      children: [
+                        Flexible(
+                          child: Text(Fmt.km(_latestOdoM),
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                  fontSize: 36,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: -0.6,
+                                  fontFeatures: [
+                                    FontFeature.tabularFigures()
+                                  ])),
+                        ),
+                        const SizedBox(width: 4),
+                        const Text('km',
+                            style: TextStyle(
+                                fontSize: 14, fontWeight: FontWeight.w600)),
+                      ],
+                    ),
+                    Text(
+                        Fmt.todayRelativeTime(
+                            latestReading?['reading_at']?.toString()),
+                        style: TextStyle(
+                            fontSize: 12.5,
+                            color: Theme.of(context)
+                                .colorScheme
+                                .onSurfaceVariant)),
+                  ],
                 ],
               ),
             ),
-            bike['photo_key'] != null
-                ? ClipRRect(
-                    borderRadius: BorderRadius.circular(14),
-                    child: Image.network(
-                      widget.api.mediaUrl('${bike['photo_key']}'),
-                      headers: widget.api.mediaHeaders(),
-                      width: 132,
-                      height: 98,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) => const BikeHeroArtwork(width: 136, height: 98),
-                    ),
-                  )
-                : const BikeHeroArtwork(width: 136, height: 98),
+            const BikeHeroArtwork(width: 118, height: 84),
           ],
         ),
       ),
-      const SizedBox(height: 14),
+      const SizedBox(height: 16),
 
-      // Two Side-by-Side Action Buttons: [Start ride] [Add fuel]
+      // Dominant Start Ride Primary Action (56 dp)
+      SizedBox(
+        height: 56,
+        child: FilledButton.icon(
+          onPressed: () => _launchStartRide(),
+          icon: const Icon(Icons.play_arrow_rounded, size: 26),
+          label: Text(s.startRide,
+              style:
+                  const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+        ),
+      ),
+      const SizedBox(height: 10),
+
+      // Secondary quick actions: Plan route | Add fuel
       Row(
         children: [
           Expanded(
-            child: FilledButton.icon(
-              onPressed: () => openRideSheet(context, widget.api, bike: bike, latestOdoM: _latestOdoM, isClose: false, onSaved: _refreshAll),
-              icon: const Icon(Icons.camera_alt_outlined, size: 20),
-              label: const Text('Start ride'),
+            child: SizedBox(
+              height: 50,
+              child: OutlinedButton.icon(
+                onPressed: _openRoutePlanner,
+                icon: const Icon(Icons.alt_route_rounded, size: 20),
+                label: Text(s.planRoute),
+              ),
             ),
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: 10),
           Expanded(
-            child: OutlinedButton.icon(
-              onPressed: () => openFuelSheet(context, widget.api, bike: bike, latestOdoM: _latestOdoM, onSaved: _refreshAll),
-              icon: const Icon(Icons.local_gas_station_outlined, size: 20),
-              label: const Text('Add fuel'),
+            child: SizedBox(
+              height: 50,
+              child: OutlinedButton.icon(
+                onPressed: () => openFuelSheet(context, widget.api,
+                    bike: bike, latestOdoM: _latestOdoM, onSaved: _refreshAll),
+                icon: const Icon(Icons.local_gas_station_outlined, size: 20),
+                label: Text(s.addFuel),
+              ),
             ),
           ),
         ],
       ),
-      const SizedBox(height: 14),
+      const SizedBox(height: 16),
 
-      // Combined Today + Mileage + Segmented Fuel Gauge Card
+      // Today KPIs (distance, est fuel cost, net earnings)
       Card(
         child: Padding(
           padding: const EdgeInsets.all(16),
@@ -776,125 +1236,80 @@ class _HomeShellState extends State<HomeShell> {
               Row(
                 children: [
                   Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(children: [
-                          Container(
-                            padding: const EdgeInsets.all(6),
-                            decoration: BoxDecoration(color: BikeColors.primarySoft, borderRadius: BorderRadius.circular(10)),
-                            child: const Icon(Icons.route_rounded, size: 16, color: BikeColors.primary),
-                          ),
-                          const SizedBox(width: 8),
-                          const Text('Today', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
-                        ]),
-                        const SizedBox(height: 10),
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.baseline,
-                          textBaseline: TextBaseline.alphabetic,
-                          children: [
-                            Text(Fmt.km(_dash?['today_completed_m']), style: const TextStyle(fontSize: 25, fontWeight: FontWeight.w800, fontFeatures: [FontFeature.tabularFigures()])),
-                            const SizedBox(width: 4),
-                            Text('km', style: TextStyle(fontSize: 13.5, color: Theme.of(context).colorScheme.onSurfaceVariant)),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                  Container(width: 1, height: 64, color: Theme.of(context).dividerColor.withValues(alpha: 0.4)),
-                  const SizedBox(width: 16),
+                      child: _kpiTile(
+                          s.todayDistance,
+                          '${Fmt.km(_dash?['today_completed_m'])} km',
+                          BikeColors.primary)),
                   Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(children: [
-                          Container(
-                            padding: const EdgeInsets.all(6),
-                            decoration: BoxDecoration(color: BikeColors.successSoft, borderRadius: BorderRadius.circular(10)),
-                            child: const Icon(Icons.speed_rounded, size: 16, color: BikeColors.success),
-                          ),
-                          const SizedBox(width: 8),
-                          const Text('Mileage', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
-                        ]),
-                        const SizedBox(height: 10),
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.baseline,
-                          textBaseline: TextBaseline.alphabetic,
-                          children: [
-                            Text(mileageVal, style: const TextStyle(fontSize: 25, fontWeight: FontWeight.w800, fontFeatures: [FontFeature.tabularFigures()])),
-                            const SizedBox(width: 4),
-                            Text('km/L', style: TextStyle(fontSize: 13.5, color: Theme.of(context).colorScheme.onSurfaceVariant)),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
+                      child: _kpiTile(
+                          s.estFuelCost,
+                          Fmt.rsShort(_dash?['today_est_fuel_paise']),
+                          BikeColors.warning)),
+                  Expanded(
+                      child: _kpiTile(
+                          s.netEarnings,
+                          Fmt.rsShort(_dash?['today_net_earnings_paise']),
+                          BikeColors.success)),
                 ],
               ),
-              const SizedBox(height: 14),
-              Divider(height: 1, color: Theme.of(context).dividerColor.withValues(alpha: 0.35)),
-              const SizedBox(height: 14),
+              const SizedBox(height: 12),
+              const Divider(height: 1),
+              const SizedBox(height: 12),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Row(children: [
-                    const Icon(Icons.local_gas_station_outlined, size: 18),
-                    const SizedBox(width: 6),
-                    const Text('Fuel left', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
-                    const SizedBox(width: 6),
-                    Text('Est.', style: TextStyle(fontSize: 12.5, color: Theme.of(context).colorScheme.onSurfaceVariant)),
-                  ]),
                   Text(
-                    leftL != null ? '$leftL${capL != null ? ' / $capL' : ''} L' : 'Not set',
-                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, fontFeatures: [FontFeature.tabularFigures()]),
-                  ),
+                      '${s.mileage}: ${mileageVal != null ? '$mileageVal km/L' : s.setMileage}',
+                      style: const TextStyle(
+                          fontSize: 13.5, fontWeight: FontWeight.w700)),
+                  Text(
+                      leftL != null
+                          ? '$leftL${capL != null ? ' / $capL' : ''} L (est.)'
+                          : 'Tank est. pending',
+                      style: const TextStyle(fontSize: 13)),
                 ],
               ),
-              const SizedBox(height: 10),
-              SegmentedFuelBar(percent: pct, segments: 12),
-              const SizedBox(height: 10),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text('Estimated range', style: TextStyle(fontSize: 13, color: Theme.of(context).colorScheme.onSurfaceVariant)),
-                  Text(
-                    rangeKm != null ? '$rangeKm km' : 'Fill full tank',
-                    style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: BikeColors.primary),
-                  ),
-                ],
-              ),
+              if (pct != null) ...[
+                const SizedBox(height: 8),
+                SegmentedFuelBar(percent: pct, segments: 12),
+              ],
             ],
           ),
         ),
       ),
-      const SizedBox(height: 18),
+      const SizedBox(height: 10),
+      OutlinedButton.icon(
+        onPressed: () => openOfferCalculatorSheet(context,
+            mileageKmpl: _activeMileageKmpl,
+            fuelPricePaise: _activeFuelPricePaise),
+        icon: const Icon(Icons.calculate_outlined),
+        label: Text(s.offerCalc),
+      ),
+      const SizedBox(height: 16),
 
-      // Coming up section header + Next service card
+      // Service warnings below ride actions
       Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          const Text('Coming up', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+          Text(s.comingUp,
+              style:
+                  const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
           TextButton(
-            onPressed: () {
-              setState(() => _tab = 4);
-              _refreshAll();
-            },
-            child: const Text('View all', style: TextStyle(color: BikeColors.primary, fontWeight: FontWeight.w700)),
-          ),
+              onPressed: () {
+                setState(() => _tab = 4);
+                _refreshAll();
+              },
+              child: const Text('View all')),
         ],
       ),
       if (bikeAlerts.isEmpty)
         Card(
           child: ListTile(
-            leading: Container(
-              width: 44,
-              height: 44,
-              decoration: BoxDecoration(color: BikeColors.warningSoft, borderRadius: BorderRadius.circular(14)),
-              child: const Icon(Icons.build_outlined, color: BikeColors.warning),
-            ),
-            title: const Text('Next service', style: TextStyle(fontWeight: FontWeight.w700)),
-            subtitle: const Text('All caught up · tap to add schedule'),
-            trailing: const Icon(Icons.chevron_right_rounded),
+            leading: const Icon(Icons.check_circle_outline_rounded,
+                color: BikeColors.success),
+            title: const Text('All caught up',
+                style: TextStyle(fontWeight: FontWeight.w700)),
+            subtitle: const Text('Tap More to manage service & documents'),
             onTap: () {
               setState(() => _tab = 4);
               _refreshAll();
@@ -904,32 +1319,18 @@ class _HomeShellState extends State<HomeShell> {
       else
         ...bikeAlerts.take(2).map((raw) {
           final a = raw as Map;
-          final isDoc = a['kind'] == 'document';
           return Padding(
             padding: const EdgeInsets.only(bottom: 8),
             child: Card(
               child: ListTile(
-                contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                leading: Container(
-                  width: 46,
-                  height: 46,
-                  decoration: BoxDecoration(color: BikeColors.warningSoft, borderRadius: BorderRadius.circular(14)),
-                  child: Icon(isDoc ? Icons.description_outlined : Icons.build_outlined, color: BikeColors.warning),
-                ),
-                title: Text('${a['title']}', style: const TextStyle(fontWeight: FontWeight.w700)),
+                leading: Icon(
+                    a['kind'] == 'document'
+                        ? Icons.description_outlined
+                        : Icons.build_outlined,
+                    color: severityColor('${a['severity']}')),
+                title: Text('${a['title']}',
+                    style: const TextStyle(fontWeight: FontWeight.w700)),
                 subtitle: Text('${a['subtitle']}'),
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    StatusBadge(
-                      label: a['severity'] == 'error' ? 'Overdue' : 'Due soon',
-                      color: a['severity'] == 'error' ? BikeColors.danger : BikeColors.warning,
-                      bg: a['severity'] == 'error' ? BikeColors.danger.withValues(alpha: 0.14) : BikeColors.warningSoft,
-                    ),
-                    const SizedBox(width: 4),
-                    const Icon(Icons.chevron_right_rounded, color: BikeColors.lightMuted),
-                  ],
-                ),
                 onTap: () {
                   setState(() => _tab = 4);
                   _refreshAll();
@@ -938,285 +1339,97 @@ class _HomeShellState extends State<HomeShell> {
             ),
           );
         }),
+      if (widget.updater.state == UpdaterState.available &&
+          widget.updater.availableUpdate != null) ...[
+        const SizedBox(height: 10),
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.system_update_rounded,
+                color: BikeColors.primary),
+            title: Text(
+                'Update available: v${widget.updater.availableUpdate!.versionName}',
+                style: const TextStyle(fontWeight: FontWeight.w700)),
+            subtitle:
+                const Text('Tap More → App updates to install inside My Bike.'),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () {
+              setState(() => _tab = 4);
+              _refreshAll();
+            },
+          ),
+        ),
+      ],
     ];
   }
 
-  // ---------- SCREEN 2: HOME (RIDE ACTIVE — DARK COCKPIT!) ----------
+  Widget _kpiTile(String label, String val, Color accent) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                  fontSize: 12,
+                  color: BikeColors.lightMuted,
+                  fontWeight: FontWeight.w600)),
+          const SizedBox(height: 4),
+          Text(val,
+              style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800,
+                  color: accent,
+                  fontFeatures: const [FontFeature.tabularFigures()])),
+        ],
+      );
+
+  // ---------- ACTIVE RIDE COCKPIT (Live Google Map + Controls) ----------
   List<Widget> _buildActiveRideHome() {
     final bike = _selectedBike!;
-    final open = _openRide!;
-    final stopsRaw = open['stops_json'];
-    List stops = [];
-    if (stopsRaw is String && stopsRaw.isNotEmpty) {
-      try {
-        final decoded = jsonDecode(stopsRaw);
-        if (decoded is List) stops = decoded;
-      } catch (_) {}
-    }
-    final startName = (open['start_place']?.toString().isNotEmpty == true) ? open['start_place'].toString() : 'Home';
-    final endLabel = stops.isNotEmpty ? '${(stops.last as Map)['name'] ?? 'Stop'}' : 'In progress';
+    final open = _openRide;
+    final rideId = open?['id']?.toString() ??
+        widget.gps.serverRideId ??
+        widget.gps.localRideId ??
+        '';
+    final isPaused = widget.gps.state == RideTrackState.paused;
+    final isInterrupted = widget.gps.state == RideTrackState.interrupted;
+    final spdKmh = widget.gps.lastSpeedMps != null
+        ? (widget.gps.lastSpeedMps! * 3.6).round()
+        : 0;
+    final plannedPoly = open?['planned_polyline']?.toString() ?? '';
+    final plannedPts = plannedPoly.isNotEmpty
+        ? BikeCalc.decodePolyline(plannedPoly)
+        : const <({double lat, double lng})>[];
 
     return [
-      ActiveRouteMapCard(
-        startLabel: startName,
-        endLabel: endLabel,
-        onRecenter: _refreshAll,
-      ),
-      const SizedBox(height: 14),
-
-      // Dark Elevated Ride Stats + Live Connected Timeline
-      Card(
-        child: Padding(
-          padding: const EdgeInsets.all(18),
-          child: Column(
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text('Ride time', style: TextStyle(color: BikeColors.darkMuted, fontSize: 13)),
-                      const SizedBox(height: 2),
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.baseline,
-                        textBaseline: TextBaseline.alphabetic,
-                        children: [
-                          Text(Fmt.elapsedMinutes(open['start_at']?.toString()), style: const TextStyle(color: Colors.white, fontSize: 30, fontWeight: FontWeight.w800, fontFeatures: [FontFeature.tabularFigures()])),
-                          const SizedBox(width: 5),
-                          const Text('min', style: TextStyle(color: BikeColors.darkMuted, fontSize: 15)),
-                        ],
-                      ),
-                    ],
-                  ),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      const Text('Opening', style: TextStyle(color: BikeColors.darkMuted, fontSize: 13)),
-                      const SizedBox(height: 6),
-                      Text('${Fmt.km(open['start_odo_m'])} km', style: const TextStyle(color: Colors.white, fontSize: 21, fontWeight: FontWeight.w800, fontFeatures: [FontFeature.tabularFigures()])),
-                    ],
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              const Divider(height: 1, color: BikeColors.darkBorder),
-              const SizedBox(height: 16),
-
-              // Timeline Node 1: Start
-              _TimelineRow(
-                icon: const Icon(Icons.circle, size: 10, color: Color(0xFF6B93FF)),
-                title: startName,
-                subtitle: 'Ride started',
-                time: Fmt.time(open['start_at']?.toString()),
-                showLineBelow: true,
-              ),
-              ...stops.asMap().entries.map((entry) {
-                final st = entry.value as Map;
-                final isLast = entry.key == stops.length - 1;
-                return _TimelineRow(
-                  icon: const Icon(Icons.local_gas_station_rounded, size: 15, color: Color(0xFF34D399)),
-                  title: '${st['name'] ?? 'Stop'}',
-                  subtitle: (st['note']?.toString().isNotEmpty == true) ? '${st['note']}' : 'Next reading pending',
-                  time: Fmt.time(st['time']?.toString()),
-                  showLineBelow: !isLast,
-                );
-              }),
-              if (stops.isEmpty)
-                const _TimelineRow(
-                  icon: Icon(Icons.location_on_outlined, size: 16, color: Color(0xFF34D399)),
-                  title: 'Current ride',
-                  subtitle: 'Next reading pending',
-                  time: 'Now',
-                  showLineBelow: false,
-                ),
-            ],
+      if (isInterrupted)
+        Card(
+          margin: const EdgeInsets.only(bottom: 10),
+          color: BikeColors.warningSoft,
+          child: ListTile(
+            leading: const Icon(Icons.warning_amber_rounded,
+                color: BikeColors.warning),
+            title: const Text('Ride interrupted — resume or finish',
+                style: TextStyle(
+                    fontWeight: FontWeight.w800, color: BikeColors.lightText)),
+            subtitle: Text(
+                '${Fmt.km2(widget.gps.distanceM)} km saved locally on phone.',
+                style: const TextStyle(color: BikeColors.lightText)),
           ),
         ),
-      ),
-      const SizedBox(height: 14),
-
-      // Add stop | Add fuel
-      Row(
-        children: [
-          Expanded(
-            child: OutlinedButton.icon(
-              onPressed: () => openAddStopSheet(context, widget.api, rideId: '${open['id']}', onSaved: _refreshAll),
-              icon: const Icon(Icons.add_location_alt_outlined, size: 19),
-              label: const Text('Add stop'),
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: OutlinedButton.icon(
-              onPressed: () => openFuelSheet(context, widget.api, bike: bike, latestOdoM: _latestOdoM, onSaved: _refreshAll),
-              icon: const Icon(Icons.local_gas_station_outlined, size: 19),
-              label: const Text('Add fuel'),
-            ),
-          ),
-        ],
+      LiveRideMapCard(
+        recordedSegments: widget.gps.segments,
+        plannedPath: plannedPts,
+        currentLat: widget.gps.lastLat,
+        currentLng: widget.gps.lastLng,
+        badgeLabel: isPaused
+            ? s.ridePaused
+            : (widget.gps.gpsQuality == 'denied' ? s.gpsDenied : s.rideActive),
+        isPaused: isPaused || isInterrupted,
+        height: 245,
       ),
       const SizedBox(height: 12),
 
-      // Full-width Ice-Blue End ride button (exact match to Screen 2!)
-      FilledButton.icon(
-        style: FilledButton.styleFrom(
-          backgroundColor: BikeColors.darkEndRideBg,
-          foregroundColor: BikeColors.darkEndRideFg,
-          minimumSize: const Size.fromHeight(54),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        ),
-        onPressed: () => openRideSheet(context, widget.api, bike: bike, latestOdoM: _latestOdoM, openRide: open, isClose: true, onSaved: _refreshAll),
-        icon: const Icon(Icons.camera_alt_outlined, size: 20),
-        label: const Text('End ride', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
-      ),
-      const SizedBox(height: 10),
-      Center(
-        child: TextButton.icon(
-          onPressed: () => openVoiceSheet(context, widget.api, onParsed: _handleVoiceParsed),
-          icon: const Icon(Icons.mic_rounded, size: 18, color: BikeColors.darkMuted),
-          label: const Text('Voice note / quick refuel', style: TextStyle(color: BikeColors.darkMuted)),
-        ),
-      ),
-    ];
-  }
-
-  // ---------- SCREEN 3: REPORTS ----------
-  List<Widget> _buildReportsTab() {
-    final s = (_report?['summary'] as Map?) ?? {};
-    final daily = (_report?['daily'] as List?) ?? [];
-
-    // Bucket monthly daily distances into 5 clean weekly bars: 1-7, 8-14, 15-21, 22-28, 29-31
-    final buckets = [0.0, 0.0, 0.0, 0.0, 0.0];
-    for (final raw in daily) {
-      final d = raw as Map;
-      final ds = '${d['date'] ?? ''}';
-      final km = ((d['distance_m'] as num?) ?? 0) / 1000.0;
-      if (ds.length >= 10) {
-        final day = int.tryParse(ds.substring(8, 10)) ?? 1;
-        final idx = day <= 7 ? 0 : (day <= 14 ? 1 : (day <= 21 ? 2 : (day <= 28 ? 3 : 4)));
-        buckets[idx] += km;
-      }
-    }
-
-    return [
-      // 3-Way Segmented Switcher: Daily | Monthly | Custom
-      Container(
-        padding: const EdgeInsets.all(4),
-        decoration: BoxDecoration(
-          color: Theme.of(context).brightness == Brightness.dark ? BikeColors.darkSurface : BikeColors.lightSurfaceAlt,
-          borderRadius: BorderRadius.circular(14),
-        ),
-        child: Row(
-          children: [
-            _SegPill(label: 'Daily', active: _reportPeriod == 'daily', onTap: () { setState(() => _reportPeriod = 'daily'); _refreshAll(); }),
-            _SegPill(label: 'Monthly', active: _reportPeriod == 'monthly', onTap: () { setState(() => _reportPeriod = 'monthly'); _refreshAll(); }),
-            _SegPill(
-              label: 'Custom',
-              active: _reportPeriod == 'range',
-              onTap: () async {
-                final picked = await showDateRangePicker(context: context, firstDate: DateTime(2024), lastDate: DateTime.now().add(const Duration(days: 30)));
-                if (picked != null) {
-                  setState(() {
-                    _reportPeriod = 'range';
-                    _customRange = picked;
-                  });
-                  _refreshAll();
-                }
-              },
-            ),
-          ],
-        ),
-      ),
-      const SizedBox(height: 12),
-
-      // Month navigator (< December 2026 >)
-      Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          IconButton(
-            icon: const Icon(Icons.chevron_left_rounded),
-            onPressed: () {
-              setState(() => _reportMonth = Fmt.shiftMonth(_reportMonth, -1));
-              _refreshAll();
-            },
-          ),
-          Text(
-            _reportPeriod == 'daily'
-                ? Fmt.date(_reportDate)
-                : (_reportPeriod == 'range' && _customRange != null
-                    ? '${Fmt.date(_customRange!.start.toIso8601String().substring(0, 10))} – ${Fmt.date(_customRange!.end.toIso8601String().substring(0, 10))}'
-                    : Fmt.monthTitle(_reportMonth)),
-            style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800),
-          ),
-          IconButton(
-            icon: const Icon(Icons.chevron_right_rounded),
-            onPressed: () {
-              setState(() => _reportMonth = Fmt.shiftMonth(_reportMonth, 1));
-              _refreshAll();
-            },
-          ),
-        ],
-      ),
-      const SizedBox(height: 6),
-
-      // Distance Travelled + Weekly Bar Chart Card
-      Card(
-        child: Padding(
-          padding: const EdgeInsets.all(18),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(children: [
-                const Icon(Icons.route_rounded, size: 17, color: BikeColors.lightMuted),
-                const SizedBox(width: 6),
-                Text('Distance travelled', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: Theme.of(context).colorScheme.onSurfaceVariant)),
-              ]),
-              const SizedBox(height: 6),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.baseline,
-                    textBaseline: TextBaseline.alphabetic,
-                    children: [
-                      Text(Fmt.km(s['total_distance_m']), style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w800, fontFeatures: [FontFeature.tabularFigures()])),
-                      const SizedBox(width: 5),
-                      Text('km', style: TextStyle(fontSize: 15, color: Theme.of(context).colorScheme.onSurfaceVariant)),
-                    ],
-                  ),
-                  StatusBadge(
-                    label: '${s['total_rides'] ?? 0} rides',
-                    color: BikeColors.primary,
-                    bg: BikeColors.primarySoft,
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              WeeklyDistanceChart(
-                values: buckets,
-                labels: const ['1–7', '8–14', '15–21', '22–28', '29–31'],
-              ),
-            ],
-          ),
-        ),
-      ),
-      const SizedBox(height: 18),
-
-      // Expenses Breakdown Card
-      Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          const Text('Expenses', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
-          TextButton(
-            onPressed: () {
-              setState(() => _tab = 2);
-              _refreshAll();
-            },
-            child: const Text('Breakdown', style: TextStyle(color: BikeColors.primary, fontWeight: FontWeight.w700)),
-          ),
-        ],
-      ),
+      // Glanceable live metrics card
       Card(
         child: Padding(
           padding: const EdgeInsets.all(16),
@@ -1225,39 +1438,157 @@ class _HomeShellState extends State<HomeShell> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text('Petrol · ${Fmt.litres(s['total_fuel_ml'])} L', style: TextStyle(fontSize: 14.5, color: Theme.of(context).colorScheme.onSurfaceVariant)),
-                  Text(Fmt.rs(s['total_fuel_paise']), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, fontFeatures: [FontFeature.tabularFigures()])),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(s.liveKm,
+                          style: const TextStyle(
+                              color: BikeColors.darkMuted, fontSize: 12.5)),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.baseline,
+                        textBaseline: TextBaseline.alphabetic,
+                        children: [
+                          Text(Fmt.km2(widget.gps.distanceM),
+                              style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 38,
+                                  fontWeight: FontWeight.w800,
+                                  fontFeatures: [
+                                    FontFeature.tabularFigures()
+                                  ])),
+                          const SizedBox(width: 4),
+                          const Text('km',
+                              style: TextStyle(
+                                  color: BikeColors.darkMuted, fontSize: 15)),
+                        ],
+                      ),
+                    ],
+                  ),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Text(s.elapsedTime,
+                          style: const TextStyle(
+                              color: BikeColors.darkMuted, fontSize: 12.5)),
+                      Text(Fmt.duration(widget.gps.elapsedSec),
+                          style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 24,
+                              fontWeight: FontWeight.w800,
+                              fontFeatures: [FontFeature.tabularFigures()])),
+                      Text(
+                          '${s.movingTime}: ${Fmt.duration(widget.gps.movingSec)} · $spdKmh km/h',
+                          style: const TextStyle(
+                              color: BikeColors.darkMuted, fontSize: 12)),
+                    ],
+                  ),
                 ],
               ),
-              const SizedBox(height: 12),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
                 children: [
-                  Text('Maintenance', style: TextStyle(fontSize: 14.5, color: Theme.of(context).colorScheme.onSurfaceVariant)),
-                  Text(Fmt.rs(s['total_maint_paise']), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, fontFeatures: [FontFeature.tabularFigures()])),
-                ],
-              ),
-              const SizedBox(height: 14),
-              const Divider(height: 1),
-              const SizedBox(height: 14),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Text('Total spent', style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800)),
-                  Text(Fmt.rs(s['total_spend_paise']), style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, fontFeatures: [FontFeature.tabularFigures()])),
+                  StatusBadge(
+                    label: widget.gps.gpsQuality == 'good'
+                        ? s.gpsGood
+                        : (widget.gps.gpsQuality == 'denied'
+                            ? s.gpsDenied
+                            : s.gpsWeak),
+                    color: widget.gps.gpsQuality == 'good'
+                        ? BikeColors.activeGreen
+                        : Colors.amber,
+                  ),
+                  if (widget.gps.gapCount > 0)
+                    StatusBadge(
+                        label: '${s.gapWarning}: ${widget.gps.gapCount}',
+                        color: Colors.amber),
+                  if (widget.api.isOffline)
+                    StatusBadge(
+                        label: s.offlineMode, color: Colors.orangeAccent),
                 ],
               ),
             ],
           ),
         ),
       ),
-      const SizedBox(height: 16),
+      const SizedBox(height: 12),
 
-      // Export report button (Excel .xlsx / Print PDF)
-      FilledButton.icon(
-        onPressed: _openExportSheet,
-        icon: const Icon(Icons.file_download_outlined, size: 20),
-        label: const Text('Export report'),
+      // Fixed-height Pause/Resume & End ride controls (56 dp touch targets)
+      Row(
+        children: [
+          Expanded(
+            child: SizedBox(
+              height: 56,
+              child: OutlinedButton.icon(
+                onPressed: (isPaused || isInterrupted)
+                    ? widget.gps.resume
+                    : widget.gps.pause,
+                icon: Icon((isPaused || isInterrupted)
+                    ? Icons.play_arrow_rounded
+                    : Icons.pause_rounded),
+                label:
+                    Text((isPaused || isInterrupted) ? s.resume : s.pauseRide),
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: SizedBox(
+              height: 56,
+              child: FilledButton.icon(
+                style: FilledButton.styleFrom(
+                    backgroundColor: BikeColors.darkEndRideBg,
+                    foregroundColor: BikeColors.darkEndRideFg),
+                onPressed: _launchEndRide,
+                icon: const Icon(Icons.stop_rounded),
+                label: Text(s.endRide,
+                    style: const TextStyle(
+                        fontSize: 16, fontWeight: FontWeight.w800)),
+              ),
+            ),
+          ),
+        ],
+      ),
+      const SizedBox(height: 10),
+
+      // Secondary actions when stopped
+      Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        alignment: WrapAlignment.center,
+        children: [
+          OutlinedButton.icon(
+            onPressed: () => openAddStopSheet(context, widget.api,
+                rideId: rideId,
+                lat: widget.gps.lastLat,
+                lng: widget.gps.lastLng,
+                onSaved: _refreshAll),
+            icon: const Icon(Icons.add_location_alt_outlined, size: 18),
+            label: Text(s.addStop),
+          ),
+          OutlinedButton.icon(
+            onPressed: () => openFuelSheet(context, widget.api,
+                bike: bike, latestOdoM: _latestOdoM, onSaved: _refreshAll),
+            icon: const Icon(Icons.local_gas_station_outlined, size: 18),
+            label: Text(s.addFuel),
+          ),
+          OutlinedButton.icon(
+            onPressed: () => openExpenseSheet(context, widget.api,
+                rideId: rideId, onSaved: _refreshAll),
+            icon: const Icon(Icons.receipt_long_outlined, size: 18),
+            label: Text(s.addExpense),
+          ),
+          OutlinedButton.icon(
+            onPressed: () => openJobSheet(context, widget.api,
+                rideId: rideId,
+                mileageKmpl: _activeMileageKmpl,
+                fuelPricePaise: _activeFuelPricePaise,
+                onSaved: _refreshAll),
+            icon: const Icon(Icons.payments_outlined, size: 18),
+            label: Text(s.addJob),
+          ),
+        ],
       ),
     ];
   }
@@ -1265,7 +1596,13 @@ class _HomeShellState extends State<HomeShell> {
   // ---------- TRIPS TAB ----------
   List<Widget> _buildTripsTab() {
     if (_history.isEmpty) {
-      return [const Card(child: Padding(padding: EdgeInsets.all(28), child: Center(child: Text('No trips logged for this month yet.'))))];
+      return [
+        const Card(
+            child: Padding(
+                padding: EdgeInsets.all(28),
+                child:
+                    Center(child: Text('No trips logged for this month yet.'))))
+      ];
     }
     return _history.expand<Widget>((raw) {
       final grp = raw as Map;
@@ -1276,27 +1613,51 @@ class _HomeShellState extends State<HomeShell> {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(Fmt.date(grp['date']?.toString()), style: const TextStyle(fontWeight: FontWeight.w800)),
-              Text('${Fmt.km(grp['total_distance_m'])} km', style: const TextStyle(fontWeight: FontWeight.w700, color: BikeColors.primary)),
+              Text(Fmt.date(grp['date']?.toString()),
+                  style: const TextStyle(fontWeight: FontWeight.w800)),
+              Text('${Fmt.km(grp['total_distance_m'])} km',
+                  style: const TextStyle(
+                      fontWeight: FontWeight.w700, color: BikeColors.primary)),
             ],
           ),
         ),
         ...items.map((rawIt) {
-          final it = rawIt as Map;
+          final it = rawIt as Map<String, dynamic>;
           if (it['kind'] == 'ride') {
+            final src = it['distance_source']?.toString() ?? 'odo';
             return Padding(
               padding: const EdgeInsets.only(bottom: 8),
               child: Card(
                 child: ListTile(
                   leading: Container(
-                    width: 40,
-                    height: 40,
-                    decoration: BoxDecoration(color: BikeColors.primarySoft, borderRadius: BorderRadius.circular(12)),
-                    child: const Icon(Icons.route_rounded, color: BikeColors.primary, size: 20),
+                    width: 42,
+                    height: 42,
+                    decoration: BoxDecoration(
+                        color: BikeColors.primarySoft,
+                        borderRadius: BorderRadius.circular(12)),
+                    child: const Icon(Icons.route_rounded,
+                        color: BikeColors.primary, size: 20),
                   ),
-                  title: Text('${it['start_place'] ?? 'Start'}${it['end_place'] != null ? ' → ${it['end_place']}' : ''}', style: const TextStyle(fontWeight: FontWeight.w700)),
-                  subtitle: Text('${Fmt.km(it['start_odo_m'])}${it['end_odo_m'] != null ? ' → ${Fmt.km(it['end_odo_m'])}' : ''} km${it['close_method'] == 'rollover' ? ' · Auto-closed' : ''}'),
-                  trailing: Text(it['distance_m'] != null ? '${Fmt.km(it['distance_m'])} km' : 'Active', style: const TextStyle(fontWeight: FontWeight.w800)),
+                  title: Text(
+                      '${it['ride_purpose'] ?? 'personal'} · ${it['start_place'] ?? 'Ride'}${it['end_place'] != null ? ' → ${it['end_place']}' : ''}',
+                      style: const TextStyle(fontWeight: FontWeight.w700)),
+                  subtitle: Text(
+                      '${it['start_odo_m'] != null ? '${Fmt.km(it['start_odo_m'])} → ${Fmt.km(it['end_odo_m'])} km' : 'GPS track'} · $src'),
+                  trailing: Text(
+                      it['distance_m'] != null
+                          ? '${Fmt.km2(it['distance_m'])} km'
+                          : 'Active',
+                      style: const TextStyle(fontWeight: FontWeight.w800)),
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => TripDetailScreen(
+                          api: widget.api,
+                          rideId: '${it['id']}',
+                          initialRide: it,
+                          onChanged: _refreshAll),
+                    ),
+                  ),
                 ),
               ),
             );
@@ -1307,14 +1668,19 @@ class _HomeShellState extends State<HomeShell> {
               child: Card(
                 child: ListTile(
                   leading: Container(
-                    width: 40,
-                    height: 40,
-                    decoration: BoxDecoration(color: BikeColors.warningSoft, borderRadius: BorderRadius.circular(12)),
-                    child: const Icon(Icons.local_gas_station_outlined, color: BikeColors.warning, size: 20),
-                  ),
-                  title: Text('Fuel · ${Fmt.litres(it['qty_ml'])} L', style: const TextStyle(fontWeight: FontWeight.w700)),
-                  subtitle: Text('${it['pump_name'] ?? 'Pump'} · ODO ${Fmt.km(it['odo_m'])} km'),
-                  trailing: Text(Fmt.rsShort(it['amount_paise']), style: const TextStyle(fontWeight: FontWeight.w800)),
+                      width: 42,
+                      height: 42,
+                      decoration: BoxDecoration(
+                          color: BikeColors.warningSoft,
+                          borderRadius: BorderRadius.circular(12)),
+                      child: const Icon(Icons.local_gas_station_outlined,
+                          color: BikeColors.warning, size: 20)),
+                  title: Text('Fuel · ${Fmt.litres(it['qty_ml'])} L',
+                      style: const TextStyle(fontWeight: FontWeight.w700)),
+                  subtitle: Text(
+                      '${it['pump_name'] ?? 'Pump'} · ${it['odo_m'] != null ? 'ODO ${Fmt.km(it['odo_m'])} km' : s.meterUnavailable}'),
+                  trailing: Text(Fmt.rsShort(it['amount_paise']),
+                      style: const TextStyle(fontWeight: FontWeight.w800)),
                 ),
               ),
             );
@@ -1324,14 +1690,20 @@ class _HomeShellState extends State<HomeShell> {
             child: Card(
               child: ListTile(
                 leading: Container(
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(color: BikeColors.danger.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(12)),
-                  child: const Icon(Icons.build_outlined, color: BikeColors.danger, size: 20),
-                ),
-                title: Text('${it['vendor_name'] ?? 'Maintenance'}', style: const TextStyle(fontWeight: FontWeight.w700)),
-                subtitle: Text('Bill #${it['bill_number'] ?? '-'}'),
-                trailing: Text(Fmt.rsShort(it['total_paise']), style: const TextStyle(fontWeight: FontWeight.w800)),
+                    width: 42,
+                    height: 42,
+                    decoration: BoxDecoration(
+                        color: BikeColors.danger.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(12)),
+                    child: const Icon(Icons.receipt_long_outlined,
+                        color: BikeColors.danger, size: 20)),
+                title: Text(
+                    '${it['vendor_name'] ?? it['category'] ?? 'Expense'}',
+                    style: const TextStyle(fontWeight: FontWeight.w700)),
+                subtitle: Text('${it['note'] ?? it['kind']}'),
+                trailing: Text(
+                    Fmt.rsShort(it['total_paise'] ?? it['amount_paise']),
+                    style: const TextStyle(fontWeight: FontWeight.w800)),
               ),
             ),
           );
@@ -1346,20 +1718,39 @@ class _HomeShellState extends State<HomeShell> {
     return [
       Container(
         padding: const EdgeInsets.all(4),
-        decoration: BoxDecoration(color: BikeColors.lightSurfaceAlt, borderRadius: BorderRadius.circular(14)),
+        decoration: BoxDecoration(
+            color: Theme.of(context).brightness == Brightness.dark
+                ? BikeColors.darkSurface
+                : BikeColors.lightSurfaceAlt,
+            borderRadius: BorderRadius.circular(14)),
         child: Row(
           children: [
-            _SegPill(label: 'Petrol', active: _costsSub == 0, onTap: () => setState(() => _costsSub = 0)),
-            _SegPill(label: 'Maintenance', active: _costsSub == 1, onTap: () => setState(() => _costsSub = 1)),
+            _SegPill(
+                label: 'Petrol',
+                active: _costsSub == 0,
+                onTap: () => setState(() => _costsSub = 0)),
+            _SegPill(
+                label: 'Maintenance',
+                active: _costsSub == 1,
+                onTap: () => setState(() => _costsSub = 1)),
           ],
         ),
       ),
-      const SizedBox(height: 12),
+      const SizedBox(height: 10),
+      OutlinedButton.icon(
+        onPressed: () => openOfferCalculatorSheet(context,
+            mileageKmpl: _activeMileageKmpl,
+            fuelPricePaise: _activeFuelPricePaise),
+        icon: const Icon(Icons.calculate_outlined),
+        label: Text(s.offerCalc),
+      ),
+      const SizedBox(height: 10),
       if (_costsSub == 0) ...[
         FilledButton.icon(
-          onPressed: () => openFuelSheet(context, widget.api, bike: bike, latestOdoM: _latestOdoM, onSaved: _refreshAll),
+          onPressed: () => openFuelSheet(context, widget.api,
+              bike: bike, latestOdoM: _latestOdoM, onSaved: _refreshAll),
           icon: const Icon(Icons.add_rounded),
-          label: const Text('Add fuel'),
+          label: Text(s.addFuel),
         ),
         const SizedBox(height: 12),
         ...((_fuel?['fuel_logs'] as List?) ?? []).map((raw) {
@@ -1368,20 +1759,31 @@ class _HomeShellState extends State<HomeShell> {
             padding: const EdgeInsets.only(bottom: 8),
             child: Card(
               child: ListTile(
-                leading: const Icon(Icons.local_gas_station_outlined, color: BikeColors.warning),
+                leading: const Icon(Icons.local_gas_station_outlined,
+                    color: BikeColors.warning),
                 title: Row(children: [
-                  Text(Fmt.date(f['business_date']?.toString()), style: const TextStyle(fontWeight: FontWeight.w700)),
-                  if (f['is_full_tank'] == 1) ...[const SizedBox(width: 6), const StatusBadge(label: 'Full', color: BikeColors.primary, bg: BikeColors.primarySoft)],
+                  Text(Fmt.date(f['business_date']?.toString()),
+                      style: const TextStyle(fontWeight: FontWeight.w700)),
+                  if (f['is_full_tank'] == 1) ...[
+                    const SizedBox(width: 6),
+                    const StatusBadge(
+                        label: 'Full',
+                        color: BikeColors.primary,
+                        bg: BikeColors.primarySoft)
+                  ],
                 ]),
-                subtitle: Text('${Fmt.litres(f['qty_ml'])} L × ${Fmt.rs(f['rate_paise'])} · ${Fmt.km(f['odo_m'])} km'),
-                trailing: Text(Fmt.rsShort(f['amount_paise']), style: const TextStyle(fontWeight: FontWeight.w800)),
+                subtitle: Text(
+                    '${Fmt.litres(f['qty_ml'])} L × ${Fmt.rs(f['rate_paise'])} · ${f['odo_m'] != null ? '${Fmt.km(f['odo_m'])} km' : s.meterUnavailable}'),
+                trailing: Text(Fmt.rsShort(f['amount_paise']),
+                    style: const TextStyle(fontWeight: FontWeight.w800)),
               ),
             ),
           );
         }),
       ] else ...[
         FilledButton.icon(
-          onPressed: () => openMaintSheet(context, widget.api, bike: bike, latestOdoM: _latestOdoM, onSaved: _refreshAll),
+          onPressed: () => openMaintSheet(context, widget.api,
+              bike: bike, latestOdoM: _latestOdoM, onSaved: _refreshAll),
           icon: const Icon(Icons.add_rounded),
           label: const Text('Add part / maintenance'),
         ),
@@ -1393,10 +1795,14 @@ class _HomeShellState extends State<HomeShell> {
             padding: const EdgeInsets.only(bottom: 8),
             child: Card(
               child: ListTile(
-                leading: const Icon(Icons.build_outlined, color: BikeColors.danger),
-                title: Text('${b['vendor_name'] ?? 'Maintenance'}', style: const TextStyle(fontWeight: FontWeight.w700)),
-                subtitle: Text('${Fmt.date(b['business_date']?.toString())} · ${items.map((x) => x['item_name']).join(', ')}'),
-                trailing: Text(Fmt.rsShort(b['total_paise']), style: const TextStyle(fontWeight: FontWeight.w800)),
+                leading:
+                    const Icon(Icons.build_outlined, color: BikeColors.danger),
+                title: Text('${b['vendor_name'] ?? 'Maintenance'}',
+                    style: const TextStyle(fontWeight: FontWeight.w700)),
+                subtitle: Text(
+                    '${Fmt.date(b['business_date']?.toString())} · ${items.map((x) => x['item_name']).join(', ')}'),
+                trailing: Text(Fmt.rsShort(b['total_paise']),
+                    style: const TextStyle(fontWeight: FontWeight.w800)),
               ),
             ),
           );
@@ -1405,25 +1811,308 @@ class _HomeShellState extends State<HomeShell> {
     ];
   }
 
-  // ---------- MORE TAB (Docs, Service, Auto Lists, Theme & Settings) ----------
+  // ---------- REPORTS TAB ----------
+  List<Widget> _buildReportsTab() {
+    final st = (_report?['summary'] as Map?) ?? {};
+    final daily = (_report?['daily'] as List?) ?? [];
+    final buckets = [0.0, 0.0, 0.0, 0.0, 0.0];
+    for (final raw in daily) {
+      final d = raw as Map;
+      final ds = '${d['date'] ?? ''}';
+      final km = ((d['distance_m'] as num?) ?? 0) / 1000.0;
+      if (ds.length >= 10) {
+        final day = int.tryParse(ds.substring(8, 10)) ?? 1;
+        final idx = day <= 7
+            ? 0
+            : (day <= 14 ? 1 : (day <= 21 ? 2 : (day <= 28 ? 3 : 4)));
+        buckets[idx] += km;
+      }
+    }
+
+    return [
+      Wrap(
+        spacing: 6,
+        children: ['daily', 'weekly', 'monthly', 'yearly', 'range'].map((p) {
+          return ChoiceChip(
+            label: Text(p[0].toUpperCase() + p.substring(1)),
+            selected: _reportPeriod == p,
+            onSelected: (_) async {
+              if (p == 'range') {
+                final picked = await showDateRangePicker(
+                    context: context,
+                    firstDate: DateTime(2024),
+                    lastDate: DateTime.now().add(const Duration(days: 30)));
+                if (picked != null) {
+                  setState(() {
+                    _reportPeriod = 'range';
+                    _customRange = picked;
+                  });
+                  _refreshAll();
+                }
+              } else {
+                setState(() => _reportPeriod = p);
+                _refreshAll();
+              }
+            },
+          );
+        }).toList(),
+      ),
+      const SizedBox(height: 8),
+      Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          IconButton(
+              icon: const Icon(Icons.chevron_left_rounded),
+              onPressed: () {
+                setState(() => _reportMonth = Fmt.shiftMonth(_reportMonth, -1));
+                _refreshAll();
+              }),
+          Text(Fmt.monthTitle(_reportMonth),
+              style:
+                  const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800)),
+          IconButton(
+              icon: const Icon(Icons.chevron_right_rounded),
+              onPressed: () {
+                setState(() => _reportMonth = Fmt.shiftMonth(_reportMonth, 1));
+                _refreshAll();
+              }),
+        ],
+      ),
+      Card(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('${Fmt.km(st['total_distance_m'])} km',
+                  style: const TextStyle(
+                      fontSize: 32,
+                      fontWeight: FontWeight.w800,
+                      fontFeatures: [FontFeature.tabularFigures()])),
+              Text(
+                  'Personal ${Fmt.km(st['personal_distance_m'])} km · Work ${Fmt.km(st['work_distance_m'])} km · ${st['total_rides'] ?? 0} rides'),
+              const SizedBox(height: 14),
+              WeeklyDistanceChart(
+                  values: buckets,
+                  labels: const ['1–7', '8–14', '15–21', '22–28', '29–31']),
+            ],
+          ),
+        ),
+      ),
+      const SizedBox(height: 12),
+      Card(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            children: [
+              _rowKv('Gross work receipts', Fmt.rs(st['gross_receipts_paise'])),
+              _rowKv('Platform deductions', Fmt.rs(st['deductions_paise'])),
+              _rowKv('Est. fuel used', Fmt.rs(st['est_fuel_used_paise'])),
+              _rowKv('Net work earnings', Fmt.rs(st['net_earnings_paise'])),
+              _rowKv(
+                  '₹ / work km',
+                  st['earn_per_work_km_paise'] != null
+                      ? Fmt.rs(st['earn_per_work_km_paise'])
+                      : '—'),
+              _rowKv(
+                  '₹ / paid km',
+                  st['earn_per_paid_km_paise'] != null
+                      ? Fmt.rs(st['earn_per_paid_km_paise'])
+                      : '—'),
+              _rowKv(
+                  '₹ / work hour',
+                  st['earn_per_work_hour_paise'] != null
+                      ? Fmt.rs(st['earn_per_work_hour_paise'])
+                      : '—'),
+              const Divider(height: 16),
+              _rowKv('Actual petrol purchased',
+                  '${Fmt.rs(st['total_fuel_paise'])} (${Fmt.litres(st['total_fuel_ml'])} L)'),
+              _rowKv(
+                  'Maintenance + ride exp.',
+                  Fmt.rs((st['total_maint_paise'] as num? ?? 0) +
+                      (st['total_ride_exp_paise'] as num? ?? 0))),
+              _rowKv('Total spent', Fmt.rs(st['total_spend_paise']),
+                  bold: true),
+            ],
+          ),
+        ),
+      ),
+      const SizedBox(height: 14),
+      FilledButton.icon(
+          onPressed: _openExportSheet,
+          icon: const Icon(Icons.file_download_outlined),
+          label: const Text('Export report (PDF / Excel)')),
+    ];
+  }
+
+  Widget _rowKv(String k, String v, {bool bold = false}) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(k,
+                style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: bold ? FontWeight.w800 : FontWeight.w500)),
+            Text(v,
+                style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: bold ? FontWeight.w800 : FontWeight.w700,
+                    fontFeatures: const [FontFeature.tabularFigures()])),
+          ],
+        ),
+      );
+
+  // ---------- MORE TAB ----------
   List<Widget> _buildMoreTab() {
     final ai = (_dash?['ai'] as Map?) ?? {};
     final currentDocs = _docs.where((d) => d['is_current'] == 1).toList();
 
     return [
       Card(
+        child: ListTile(
+          leading:
+              const Icon(Icons.settings_rounded, color: BikeColors.primary),
+          title: Text(AppLocalizations.of(context).settingsTitle,
+              style: const TextStyle(fontWeight: FontWeight.w800)),
+          subtitle: Text(
+              s.isMr
+                  ? 'भाषा, थीम, API, AI, बॅकअप आणि अपडेट्स'
+                  : 'Language, Theme, API, AI, Backup & Updates',
+              style: const TextStyle(fontSize: 12.5)),
+          trailing: const Icon(Icons.chevron_right_rounded),
+          onTap: () => Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => SettingsScreen(
+                api: widget.api,
+                sync: widget.sync,
+                updater: widget.updater,
+                bikeId: _bikeId,
+                lang: s.lang,
+                themeMode: widget.themeMode,
+                isRideActive: _isRideActiveOnDevice,
+                onLangChanged: widget.onLangChanged,
+                onThemeChanged: widget.onThemeChanged,
+                onManageVehicles: _openBikePicker,
+                onExportBackup: _exportBackupJson,
+                onLogout: widget.onLogout,
+              ),
+            ),
+          ),
+        ),
+      ),
+      const SizedBox(height: 10),
+      Card(
+        child: ListTile(
+          leading:
+              const Icon(Icons.vpn_key_outlined, color: BikeColors.primary),
+          title: Text(AppLocalizations.of(context).secApiIntegrations,
+              style: const TextStyle(fontWeight: FontWeight.w700)),
+          subtitle: Text(
+              s.isMr
+                  ? 'Claude, Maps, Routes, Places की सुरक्षितपणे जोडा'
+                  : 'Manage Claude, Maps, Routes & Places keys securely',
+              style: const TextStyle(fontSize: 12)),
+          trailing: const Icon(Icons.chevron_right_rounded),
+          onTap: () => Navigator.push(
+            context,
+            MaterialPageRoute(
+                builder: (_) => ApiIntegrationsScreen(api: widget.api)),
+          ),
+        ),
+      ),
+      const SizedBox(height: 10),
+      Card(
+        child: ListTile(
+          leading: const Icon(Icons.auto_awesome_outlined,
+              color: BikeColors.primary),
+          title: Text(AppLocalizations.of(context).secAiAssistant,
+              style: const TextStyle(fontWeight: FontWeight.w700)),
+          subtitle: Text(
+              s.isMr
+                  ? 'खर्च, मायलेज, नफा आणि सर्व्हिस विश्लेषण'
+                  : 'Expense, mileage, profit & maintenance insights',
+              style: const TextStyle(fontSize: 12)),
+          trailing: const Icon(Icons.chevron_right_rounded),
+          onTap: () => Navigator.push(
+            context,
+            MaterialPageRoute(
+                builder: (_) =>
+                    AiAssistantScreen(api: widget.api, bikeId: _bikeId)),
+          ),
+        ),
+      ),
+      const SizedBox(height: 12),
+      AppUpdatesCard(
+          updater: widget.updater, s: s, isRideActive: _isRideActiveOnDevice),
+      const SizedBox(height: 12),
+      Card(
+        child: ListTile(
+          leading: const Icon(Icons.sync_rounded, color: BikeColors.primary),
+          title: Text('Sync status: ${_syncBadgeLabel()}',
+              style: const TextStyle(fontWeight: FontWeight.w700)),
+          subtitle: Text(
+              '${widget.sync.pendingCount} pending · ${widget.sync.attentionCount} need attention'),
+          trailing: TextButton(
+              onPressed: () => widget.sync.flush(force: true),
+              child: const Text('Sync now')),
+        ),
+      ),
+      const SizedBox(height: 12),
+      Card(
         child: Padding(
           padding: const EdgeInsets.all(16),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            const Text('Language / भाषा',
+                style: TextStyle(fontWeight: FontWeight.w800)),
+            const SizedBox(height: 8),
+            SegmentedButton<String>(
+              segments: const [
+                ButtonSegment(value: 'en', label: Text('English')),
+                ButtonSegment(value: 'mr', label: Text('मराठी')),
+              ],
+              selected: {s.lang},
+              onSelectionChanged: (v) => widget.onLangChanged(v.first),
+            ),
+            const SizedBox(height: 14),
+            const Text('Theme', style: TextStyle(fontWeight: FontWeight.w800)),
+            const SizedBox(height: 8),
+            SegmentedButton<ThemeMode>(
+              segments: const [
+                ButtonSegment(value: ThemeMode.light, label: Text('Light')),
+                ButtonSegment(value: ThemeMode.dark, label: Text('Dark')),
+                ButtonSegment(value: ThemeMode.system, label: Text('System')),
+              ],
+              selected: {widget.themeMode},
+              onSelectionChanged: (v) => widget.onThemeChanged(v.first),
+            ),
+          ]),
+        ),
+      ),
+      const SizedBox(height: 12),
+      Card(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Text('RC, PUC & Insurance', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
-                TextButton.icon(onPressed: () => _openAddDoc(), icon: const Icon(Icons.add_rounded, size: 18), label: const Text('Add')),
+                const Text('RC, PUC & Insurance',
+                    style:
+                        TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                TextButton.icon(
+                    onPressed: () => _openAddDoc(),
+                    icon: const Icon(Icons.add_rounded, size: 18),
+                    label: const Text('Add')),
               ],
             ),
             if (currentDocs.isEmpty)
-              const Text('Upload documents — expiry dates auto-fetch with AI.', style: TextStyle(fontSize: 12.5, color: BikeColors.lightMuted))
+              const Text('Upload documents — numbers stay masked until tapped.',
+                  style:
+                      TextStyle(fontSize: 12.5, color: BikeColors.lightMuted))
             else
               ...currentDocs.map((raw) {
                 final d = raw as Map<String, dynamic>;
@@ -1432,19 +2121,28 @@ class _HomeShellState extends State<HomeShell> {
                 final rev = _revealedDocs.contains(id);
                 return ListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: Text('${d['title']} (${d['doc_type']})', style: const TextStyle(fontWeight: FontWeight.w700)),
+                  title: Text('${d['title']} (${d['doc_type']})',
+                      style: const TextStyle(fontWeight: FontWeight.w700)),
                   subtitle: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      StatusBadge(label: '${comp['label'] ?? 'Verify'}', color: severityColor('${comp['status']}')),
+                      StatusBadge(
+                          label: '${comp['label'] ?? 'Verify'}',
+                          color: severityColor('${comp['status']}')),
                       if (d['doc_number'] != null)
                         GestureDetector(
-                          onTap: () => setState(() => rev ? _revealedDocs.remove(id) : _revealedDocs.add(id)),
-                          child: Text('No.: ${rev ? d['doc_number'] : Fmt.maskDoc(d['doc_number']?.toString())} ${rev ? '' : '(tap)'}', style: const TextStyle(fontSize: 12)),
+                          onTap: () => setState(() => rev
+                              ? _revealedDocs.remove(id)
+                              : _revealedDocs.add(id)),
+                          child: Text(
+                              'No.: ${rev ? d['doc_number'] : Fmt.maskDoc(d['doc_number']?.toString())} ${rev ? '' : '(tap)'}',
+                              style: const TextStyle(fontSize: 12)),
                         ),
                     ],
                   ),
-                  trailing: TextButton(onPressed: () => _openAddDoc(renewFrom: d), child: const Text('Renew')),
+                  trailing: TextButton(
+                      onPressed: () => _openAddDoc(renewFrom: d),
+                      child: const Text('Renew')),
                 );
               }),
           ]),
@@ -1454,29 +2152,48 @@ class _HomeShellState extends State<HomeShell> {
       Card(
         child: Padding(
           padding: const EdgeInsets.all(16),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Text('Service schedule', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
-                TextButton.icon(onPressed: _openAddService, icon: const Icon(Icons.add_rounded, size: 18), label: const Text('Add')),
+                const Text('Service schedule',
+                    style:
+                        TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                TextButton.icon(
+                    onPressed: _openAddService,
+                    icon: const Icon(Icons.add_rounded, size: 18),
+                    label: const Text('Add')),
               ],
             ),
             if (_services.isEmpty)
-              const Text('Add your service due date or odometer km.', style: TextStyle(fontSize: 12.5, color: BikeColors.lightMuted))
+              const Text('Add your service due date or odometer km.',
+                  style:
+                      TextStyle(fontSize: 12.5, color: BikeColors.lightMuted))
             else
               ..._services.map((raw) {
-                final s = raw as Map;
-                final comp = (s['computed'] as Map?) ?? {};
+                final sv = raw as Map;
+                final comp = (sv['computed'] as Map?) ?? {};
                 return ListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: Text('${s['title']}', style: const TextStyle(fontWeight: FontWeight.w700)),
-                  subtitle: StatusBadge(label: '${comp['label'] ?? ''}', color: severityColor('${comp['status']}')),
-                  trailing: s['status'] != 'completed'
+                  title: Text('${sv['title']}',
+                      style: const TextStyle(fontWeight: FontWeight.w700)),
+                  subtitle: StatusBadge(
+                      label: '${comp['label'] ?? ''}',
+                      color: severityColor('${comp['status']}')),
+                  trailing: sv['status'] != 'completed'
                       ? IconButton(
-                          icon: const Icon(Icons.check_circle_outline_rounded, color: BikeColors.success),
+                          icon: const Icon(Icons.check_circle_outline_rounded,
+                              color: BikeColors.success),
                           onPressed: () async {
-                            await widget.api.send('POST', '/api/services/${s['id']}/complete', body: {'completed_date': Fmt.todayYmd(), 'completed_odo_km': (_latestOdoM / 1000).toStringAsFixed(1)});
+                            await widget.api.send(
+                                'POST', '/api/services/${sv['id']}/complete',
+                                body: {
+                                  'completed_date': Fmt.todayYmd(),
+                                  if (_latestOdoM != null)
+                                    'completed_odo_km': (_latestOdoM! / 1000)
+                                        .toStringAsFixed(1),
+                                });
                             _refreshAll();
                           },
                         )
@@ -1489,104 +2206,46 @@ class _HomeShellState extends State<HomeShell> {
       const SizedBox(height: 12),
       Card(
         child: ListTile(
-          leading: const Icon(Icons.inventory_2_outlined, color: BikeColors.primary),
-          title: const Text('Auto-built lists', style: TextStyle(fontWeight: FontWeight.w700)),
-          subtitle: Text('${_items.length} parts · ${_vendors.length} vendors/pumps'),
+          leading:
+              const Icon(Icons.inventory_2_outlined, color: BikeColors.primary),
+          title: const Text('Auto-built lists',
+              style: TextStyle(fontWeight: FontWeight.w700)),
+          subtitle:
+              Text('${_items.length} parts · ${_vendors.length} vendors/pumps'),
         ),
       ),
-      const SizedBox(height: 12),
+      const SizedBox(height: 10),
       Card(
         child: ListTile(
           leading: const Icon(Icons.mic_rounded, color: BikeColors.primary),
-          title: const Text('Voice entry', style: TextStyle(fontWeight: FontWeight.w700)),
+          title: const Text('Voice entry',
+              style: TextStyle(fontWeight: FontWeight.w700)),
           subtitle: const Text('Speak in English, Marathi or Hindi'),
           trailing: const Icon(Icons.chevron_right_rounded),
-          onTap: () => openVoiceSheet(context, widget.api, onParsed: _handleVoiceParsed),
+          onTap: () =>
+              openVoiceSheet(context, widget.api, onParsed: _handleVoiceParsed),
+        ),
+      ),
+      const SizedBox(height: 10),
+      Card(
+        child: ListTile(
+          leading: const Icon(Icons.backup_outlined, color: BikeColors.primary),
+          title: const Text('Export backup JSON',
+              style: TextStyle(fontWeight: FontWeight.w700)),
+          subtitle: Text(ai['claude_configured'] == true
+              ? 'Claude OCR connected'
+              : 'On-device ML Kit OCR active'),
+          onTap: _exportBackupJson,
         ),
       ),
       const SizedBox(height: 12),
-      Card(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            const Text('Theme', style: TextStyle(fontWeight: FontWeight.w800)),
-            const SizedBox(height: 8),
-            SegmentedButton<ThemeMode>(
-              segments: const [
-                ButtonSegment(value: ThemeMode.light, label: Text('Light')),
-                ButtonSegment(value: ThemeMode.dark, label: Text('Dark')),
-                ButtonSegment(value: ThemeMode.system, label: Text('Auto')),
-              ],
-              selected: {widget.themeMode},
-              onSelectionChanged: (s) => widget.onThemeChanged(s.first),
-            ),
-            const SizedBox(height: 12),
-            Text(
-              ai['claude_configured'] == true
-                  ? 'Claude Vision AI connected (${ai['used'] ?? 0}/${ai['limit'] ?? 50} today)'
-                  : 'On-device ML Kit OCR active. Add ANTHROPIC_API_KEY secret on Cloudflare bike-api for cloud AI OCR.',
-              style: const TextStyle(fontSize: 12),
-            ),
-            const SizedBox(height: 12),
-            OutlinedButton.icon(onPressed: widget.onLogout, icon: const Icon(Icons.logout_rounded), label: const Text('Log out')),
-          ]),
-        ),
+      OutlinedButton.icon(
+        onPressed: _isRideActiveOnDevice ? null : widget.onLogout,
+        icon: const Icon(Icons.logout_rounded),
+        label: Text(
+            _isRideActiveOnDevice ? 'End ride before logging out' : 'Log out'),
       ),
     ];
-  }
-}
-
-class _TimelineRow extends StatelessWidget {
-  final Widget icon;
-  final String title;
-  final String subtitle;
-  final String time;
-  final bool showLineBelow;
-
-  const _TimelineRow({
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-    required this.time,
-    required this.showLineBelow,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return IntrinsicHeight(
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 24,
-            child: Column(
-              children: [
-                SizedBox(height: 20, child: Center(child: icon)),
-                if (showLineBelow)
-                  Expanded(
-                    child: Container(width: 1.5, color: BikeColors.darkBorder),
-                  ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.only(bottom: 16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title, style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w700)),
-                  const SizedBox(height: 2),
-                  Text(subtitle, style: const TextStyle(color: BikeColors.darkMuted, fontSize: 12.5)),
-                ],
-              ),
-            ),
-          ),
-          Text(time, style: const TextStyle(color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.w600, fontFeatures: [FontFeature.tabularFigures()])),
-        ],
-      ),
-    );
   }
 }
 
@@ -1594,7 +2253,8 @@ class _SegPill extends StatelessWidget {
   final String label;
   final bool active;
   final VoidCallback onTap;
-  const _SegPill({required this.label, required this.active, required this.onTap});
+  const _SegPill(
+      {required this.label, required this.active, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
@@ -1603,93 +2263,18 @@ class _SegPill extends StatelessWidget {
       child: GestureDetector(
         onTap: onTap,
         child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 9),
+          padding: const EdgeInsets.symmetric(vertical: 10),
           decoration: BoxDecoration(
-            color: active ? (isDark ? BikeColors.darkSurfaceAlt : Colors.white) : Colors.transparent,
+            color: active
+                ? (isDark ? BikeColors.darkSurfaceAlt : Colors.white)
+                : Colors.transparent,
             borderRadius: BorderRadius.circular(11),
-            boxShadow: active && !isDark
-                ? [BoxShadow(color: Colors.black.withValues(alpha: 0.06), blurRadius: 6, offset: const Offset(0, 2))]
-                : null,
           ),
           alignment: Alignment.center,
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 13.5,
-              fontWeight: active ? FontWeight.w800 : FontWeight.w600,
-              color: active ? (isDark ? Colors.white : BikeColors.lightText) : (isDark ? BikeColors.darkMuted : BikeColors.lightMuted),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Clean flat 5-tab bottom navigation bar matched verbatim to the reference image.
-class _CleanBottomNav extends StatelessWidget {
-  final int selectedIndex;
-  final bool isDark;
-  final ValueChanged<int> onTap;
-  const _CleanBottomNav({required this.selectedIndex, required this.isDark, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    const items = [
-      (Icons.home_outlined, Icons.home_rounded, 'Home'),
-      (Icons.route_outlined, Icons.route_rounded, 'Trips'),
-      (Icons.account_balance_wallet_outlined, Icons.account_balance_wallet_rounded, 'Costs'),
-      (Icons.bar_chart_outlined, Icons.bar_chart_rounded, 'Reports'),
-      (Icons.grid_view_outlined, Icons.grid_view_rounded, 'More'),
-    ];
-    final bg = isDark ? BikeColors.darkBg : Colors.white;
-    final topBorder = isDark ? BikeColors.darkBorder : BikeColors.lightBorder;
-    final activeBg = isDark ? const Color(0xFF1A2A4A) : BikeColors.primarySoft;
-    final activeFg = isDark ? BikeColors.darkEndRideBg : BikeColors.primary;
-    final mutedFg = isDark ? BikeColors.darkMuted : BikeColors.lightMuted;
-
-    return Container(
-      decoration: BoxDecoration(
-        color: bg,
-        border: Border(top: BorderSide(color: topBorder, width: 1)),
-      ),
-      child: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-          child: Row(
-            children: List.generate(items.length, (i) {
-              final active = i == selectedIndex;
-              return Expanded(
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () => onTap(i),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(
-                        width: 46,
-                        height: 30,
-                        decoration: BoxDecoration(
-                          color: active ? activeBg : Colors.transparent,
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Icon(active ? items[i].$2 : items[i].$1, color: active ? activeFg : mutedFg, size: 22),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        items[i].$3,
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: active ? FontWeight.w800 : FontWeight.w500,
-                          color: active ? activeFg : mutedFg,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              );
-            }),
-          ),
+          child: Text(label,
+              style: TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: active ? FontWeight.w800 : FontWeight.w600)),
         ),
       ),
     );

@@ -1,0 +1,52 @@
+name: CI (PR Checks)
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: ['feat/**', 'fix/**']
+
+permissions:
+  contents: read
+
+jobs:
+  worker-tests:
+    name: Cloudflare Worker & D1 Migration Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Run Worker & migration tests
+        run: node --test app/test/worker.test.mjs
+
+  flutter-checks:
+    name: Flutter Format, Analyze, Tests & Debug Build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: flutter_app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.0'
+          channel: 'stable'
+          cache: true
+      - name: Install packages (locked)
+        run: flutter pub get
+      - name: Generate localizations (ARB -> Dart)
+        run: flutter gen-l10n
+      - name: Check formatting
+        run: dart format --output=none --set-exit-if-changed lib test
+      - name: Analyze Dart code
+        run: flutter analyze --no-fatal-infos
+      - name: Run Flutter unit tests
+        run: flutter test
+      - name: Verify debug APK compiles (zero release secrets used)
+        run: flutter build apk --debug

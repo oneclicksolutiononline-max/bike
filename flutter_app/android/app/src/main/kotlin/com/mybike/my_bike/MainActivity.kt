@@ -3,14 +3,71 @@ package com.mybike.my_bike
 import android.content.Context
 import android.content.Intent
 import android.net.ConnectivityManager
+import android.location.Address
+import android.location.Geocoder
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
+import android.os.PowerManager
+import android.provider.Settings
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
+import java.util.Locale
 
 class MainActivity : FlutterFragmentActivity() {
+
+    companion object {
+        const val ACTION_END_RIDE = "com.mybike.my_bike.action.END_RIDE"
+    }
+
+    private var endRideRequested = false
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        noteEndRide(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        noteEndRide(intent)
+    }
+
+    private fun noteEndRide(intent: Intent?) {
+        if (intent?.action != ACTION_END_RIDE) return
+        endRideRequested = true
+        RideLocationService.eventListener?.invoke(mapOf("type" to "end_requested"))
+    }
+
+    /** Short name of a place, from Android's own geocoder: no key needed. */
+    private fun placeName(lat: Double, lng: Double, done: (String?) -> Unit) {
+        if (!Geocoder.isPresent()) return done(null)
+        fun name(a: Address?): String? =
+            listOfNotNull(a?.subLocality, a?.locality, a?.subAdminArea).firstOrNull { it.isNotBlank() }
+        val geocoder = Geocoder(this, Locale.ENGLISH)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            geocoder.getFromLocation(lat, lng, 1, object : Geocoder.GeocodeListener {
+                override fun onGeocode(addresses: MutableList<Address>) {
+                    runOnUiThread { done(name(addresses.firstOrNull())) }
+                }
+
+                override fun onError(errorMessage: String?) {
+                    runOnUiThread { done(null) }
+                }
+            })
+        } else {
+            Thread {
+                @Suppress("DEPRECATION")
+                val found = try {
+                    name(geocoder.getFromLocation(lat, lng, 1)?.firstOrNull())
+                } catch (_: Exception) {
+                    null
+                }
+                runOnUiThread { done(found) }
+            }.start()
+        }
+    }
 
     private val gpsMethodChannel = "com.mybike.my_bike/gps"
     private val gpsEventChannel = "com.mybike.my_bike/gps_events"
@@ -88,6 +145,46 @@ class MainActivity : FlutterFragmentActivity() {
                         "paused" to RideLocationService.isPaused,
                         "ride_id" to RideLocationService.activeRideId,
                     ))
+                }
+                "fixesSince" -> {
+                    val rideId = call.argument<String>("ride_id") ?: ""
+                    val after = (call.argument<Number>("after_ms") ?: 0).toLong()
+                    Thread {
+                        val fixes = try {
+                            RideLocationService.readFixes(applicationContext, rideId, after)
+                        } catch (_: Exception) {
+                            emptyList()
+                        }
+                        runOnUiThread { result.success(fixes) }
+                    }.start()
+                }
+                "clearFixes" -> {
+                    RideLocationService.fixLog(this, call.argument<String>("ride_id") ?: "").delete()
+                    result.success(true)
+                }
+                "takeEndRequest" -> {
+                    result.success(endRideRequested)
+                    endRideRequested = false
+                }
+                "placeName" -> {
+                    val lat = (call.argument<Number>("lat") ?: 0).toDouble()
+                    val lng = (call.argument<Number>("lng") ?: 0).toDouble()
+                    placeName(lat, lng) { result.success(it) }
+                }
+                "batteryUnrestricted" -> {
+                    val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+                    result.success(pm.isIgnoringBatteryOptimizations(packageName))
+                }
+                "askBatteryUnrestricted" -> {
+                    try {
+                        startActivity(Intent(
+                            Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                            Uri.parse("package:$packageName"),
+                        ))
+                        result.success(true)
+                    } catch (_: Exception) {
+                        result.success(false)
+                    }
                 }
                 else -> result.notImplemented()
             }

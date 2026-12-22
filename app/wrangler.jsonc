@@ -22,6 +22,10 @@
   "send_email": [
     { "name": "EMAIL", "allowed_sender_addresses": ["login@mail.oneclicksolution.online"] }
   ],
+  "durable_objects": {
+    "bindings": [{ "name": "USERS", "class_name": "UserData" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["UserData"] }],
   "r2_buckets": [
     {
       "binding": "MEDIA",

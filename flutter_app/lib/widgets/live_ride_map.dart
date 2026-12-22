@@ -1,23 +1,17 @@
-import 'dart:math' as math;
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
-import 'package:google_maps_flutter/google_maps_flutter.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:latlong2/latlong.dart';
 import '../theme.dart';
 
-/// Live Google Map card replacing the old decorative _VectorMapPainter.
-/// - Displays real measured GPS track segments (separate polylines across gaps/pauses)
-/// - Displays optional planned route in a distinct dashed style
-/// - Supports free panning and explicit true-fix Recenter
-/// - Falls back to a neutral coordinate grid (NEVER fake streets!) if tiles/key are unavailable
+/// Street map with the recorded route. Uses OpenStreetMap, so it needs no key.
+/// The line is only what was really recorded; pauses and lost signal stay open.
 class LiveRideMapCard extends StatefulWidget {
   final List<List<({double lat, double lng})>> recordedSegments;
   final List<({double lat, double lng})> plannedPath;
   final double? currentLat;
   final double? currentLng;
-  final String badgeLabel;
-  final bool isPaused;
-  final bool forceFallbackGrid;
   final double height;
-  final VoidCallback? onRecenterPressed;
 
   const LiveRideMapCard({
     super.key,
@@ -25,11 +19,7 @@ class LiveRideMapCard extends StatefulWidget {
     this.plannedPath = const [],
     this.currentLat,
     this.currentLng,
-    required this.badgeLabel,
-    this.isPaused = false,
-    this.forceFallbackGrid = false,
     this.height = 240,
-    this.onRecenterPressed,
   });
 
   @override
@@ -37,342 +27,163 @@ class LiveRideMapCard extends StatefulWidget {
 }
 
 class _LiveRideMapCardState extends State<LiveRideMapCard> {
-  GoogleMapController? _controller;
+  final _map = MapController();
+  bool _ready = false;
   bool _follow = true;
-  bool _mapFailed = false;
 
-  LatLng? get _focusTarget {
-    if (widget.currentLat != null && widget.currentLng != null) {
-      return LatLng(widget.currentLat!, widget.currentLng!);
-    }
-    for (final seg in widget.recordedSegments.reversed) {
-      if (seg.isNotEmpty) return LatLng(seg.last.lat, seg.last.lng);
-    }
-    if (widget.plannedPath.isNotEmpty) {
-      return LatLng(widget.plannedPath.first.lat, widget.plannedPath.first.lng);
-    }
-    return null;
-  }
+  static LatLng _ll(({double lat, double lng}) p) => LatLng(p.lat, p.lng);
+
+  bool get _live => widget.currentLat != null && widget.currentLng != null;
+  LatLng get _here => LatLng(widget.currentLat!, widget.currentLng!);
+
+  List<LatLng> get _all => [
+        for (final s in widget.recordedSegments) ...s.map(_ll),
+        ...widget.plannedPath.map(_ll),
+        if (_live) _here,
+      ];
 
   @override
-  void didUpdateWidget(covariant LiveRideMapCard oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (_follow &&
-        _controller != null &&
-        widget.currentLat != null &&
-        widget.currentLng != null) {
-      if (oldWidget.currentLat != widget.currentLat ||
-          oldWidget.currentLng != widget.currentLng) {
-        _controller!.animateCamera(CameraUpdate.newLatLng(
-            LatLng(widget.currentLat!, widget.currentLng!)));
-      }
+  void didUpdateWidget(LiveRideMapCard old) {
+    super.didUpdateWidget(old);
+    if (_ready &&
+        _follow &&
+        _live &&
+        (old.currentLat != widget.currentLat ||
+            old.currentLng != widget.currentLng)) {
+      _map.move(_here, _map.camera.zoom);
     }
   }
 
-  Future<void> _recenter() async {
+  void _recenter() {
     setState(() => _follow = true);
-    widget.onRecenterPressed?.call();
-    final t = _focusTarget;
-    if (t != null && _controller != null) {
-      await _controller!.animateCamera(CameraUpdate.newLatLngZoom(t, 16));
+    if (_live) {
+      _map.move(_here, 16);
+    } else {
+      _map.fitCamera(_fit());
     }
   }
+
+  CameraFit _fit() => CameraFit.coordinates(
+      coordinates: _all, padding: const EdgeInsets.all(34), maxZoom: 16.5);
+
+  @override
+  void dispose() {
+    _map.dispose();
+    super.dispose();
+  }
+
+  Widget _dot(Color color) => DecoratedBox(
+      decoration: BoxDecoration(
+          color: color,
+          shape: BoxShape.circle,
+          border: Border.all(color: Colors.white, width: 3),
+          boxShadow: const [BoxShadow(color: Colors.black38, blurRadius: 4)]));
 
   @override
   Widget build(BuildContext context) {
-    final target = _focusTarget;
-    final useFallback =
-        widget.forceFallbackGrid || _mapFailed || target == null;
-
-    final polylines = <Polyline>{};
-    if (widget.plannedPath.length >= 2) {
-      polylines.add(Polyline(
-        polylineId: const PolylineId('planned'),
-        points: widget.plannedPath.map((p) => LatLng(p.lat, p.lng)).toList(),
-        color: BikeColors.primaryLightBar.withValues(alpha: 0.85),
-        width: 4,
-        patterns: [PatternItem.dash(18), PatternItem.gap(10)],
-      ));
-    }
-    for (int i = 0; i < widget.recordedSegments.length; i++) {
-      final seg = widget.recordedSegments[i];
-      if (seg.length < 2) continue;
-      polylines.add(Polyline(
-        polylineId: PolylineId('seg_$i'),
-        points: seg.map((p) => LatLng(p.lat, p.lng)).toList(),
-        color: BikeColors.activeGreen,
-        width: 5,
-        jointType: JointType.round,
-        startCap: Cap.roundCap,
-        endCap: Cap.roundCap,
-      ));
-    }
-
-    final markers = <Marker>{};
-    if (widget.recordedSegments.isNotEmpty &&
-        widget.recordedSegments.first.isNotEmpty) {
-      final s = widget.recordedSegments.first.first;
-      markers.add(Marker(
-        markerId: const MarkerId('start'),
-        position: LatLng(s.lat, s.lng),
-        icon: BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueAzure),
-      ));
-    }
-    if (widget.currentLat != null && widget.currentLng != null) {
-      markers.add(Marker(
-        markerId: const MarkerId('current'),
-        position: LatLng(widget.currentLat!, widget.currentLng!),
-        icon: BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueGreen),
-      ));
-    }
-
+    final p = context.palette;
+    final all = _all;
+    final route = [
+      for (final s in widget.recordedSegments)
+        if (s.isNotEmpty) s
+    ];
     return ClipRRect(
-      borderRadius: BorderRadius.circular(18),
+      borderRadius: BorderRadius.circular(20),
       child: SizedBox(
         height: widget.height,
-        child: Stack(
-          children: [
-            if (!useFallback)
-              Listener(
-                onPointerMove: (_) {
-                  if (_follow) setState(() => _follow = false);
-                },
-                child: GoogleMap(
-                  initialCameraPosition:
-                      CameraPosition(target: target, zoom: 15.5),
-                  onMapCreated: (c) => _controller = c,
-                  polylines: polylines,
-                  markers: markers,
-                  myLocationButtonEnabled: false,
-                  zoomControlsEnabled: false,
-                  compassEnabled: true,
-                  mapToolbarEnabled: false,
-                  onTap: (_) {},
+        child: all.isEmpty
+            ? ColoredBox(
+                color: p.fill,
+                child: Center(
+                  child: Text('Waiting for GPS',
+                      style: TextStyle(fontSize: 15, color: p.muted)),
                 ),
               )
-            else
-              Container(
-                color: const Color(0xFF10192A),
-                child: CustomPaint(
-                  size: Size.infinite,
-                  painter: _NeutralCoordGridPainter(
-                    recordedSegments: widget.recordedSegments,
-                    plannedPath: widget.plannedPath,
+            : Stack(children: [
+                FlutterMap(
+                  mapController: _map,
+                  options: MapOptions(
+                    initialCenter: _live ? _here : all.first,
+                    initialZoom: 16,
+                    initialCameraFit: _live || all.length < 2 ? null : _fit(),
+                    backgroundColor: p.fill,
+                    onMapReady: () => _ready = true,
+                    onPositionChanged: (_, byHand) {
+                      if (byHand && _follow) setState(() => _follow = false);
+                    },
+                    interactionOptions: const InteractionOptions(
+                        flags: InteractiveFlag.all & ~InteractiveFlag.rotate),
                   ),
-                ),
-              ),
-            // Live status pill (top-left)
-            Positioned(
-              left: 12,
-              top: 12,
-              child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
-                decoration: BoxDecoration(
-                  color: (widget.isPaused
-                          ? const Color(0xFF3B2806)
-                          : const Color(0xFF0E2921))
-                      .withValues(alpha: 0.92),
-                  borderRadius: BorderRadius.circular(99),
-                  border: Border.all(
-                      color: (widget.isPaused
-                              ? Colors.amber
-                              : BikeColors.activeGreen)
-                          .withValues(alpha: 0.4)),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.circle,
-                        size: 8,
-                        color: widget.isPaused
-                            ? Colors.amber
-                            : BikeColors.activeGreen),
-                    const SizedBox(width: 6),
-                    Text(
-                      widget.badgeLabel,
-                      style: TextStyle(
-                        color: widget.isPaused
-                            ? const Color(0xFFFFD08C)
-                            : const Color(0xFF6EE7B7),
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                      ),
+                    TileLayer(
+                      urlTemplate:
+                          'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                      userAgentPackageName: 'com.mybike.my_bike',
+                      maxNativeZoom: 19,
+                      tileBuilder: p.isDark ? darkModeTileBuilder : null,
+                    ),
+                    PolylineLayer(polylines: [
+                      if (widget.plannedPath.length > 1)
+                        Polyline(
+                          points: widget.plannedPath.map(_ll).toList(),
+                          color: p.muted,
+                          strokeWidth: 4,
+                          pattern:
+                              StrokePattern.dashed(segments: const [10, 8]),
+                        ),
+                      for (final s in route)
+                        if (s.length > 1)
+                          Polyline(
+                            points: s.map(_ll).toList(),
+                            color: BikeColors.primary,
+                            strokeWidth: 5,
+                          ),
+                    ]),
+                    MarkerLayer(markers: [
+                      if (route.isNotEmpty)
+                        Marker(
+                            point: _ll(route.first.first),
+                            width: 18,
+                            height: 18,
+                            child: _dot(BikeColors.activeGreen)),
+                      if (_live)
+                        Marker(
+                            point: _here,
+                            width: 24,
+                            height: 24,
+                            child: _dot(BikeColors.primary))
+                      else if (route.isNotEmpty)
+                        Marker(
+                            point: _ll(route.last.last),
+                            width: 18,
+                            height: 18,
+                            child: _dot(BikeColors.reserve)),
+                    ]),
+                    const SimpleAttributionWidget(
+                      source: Text('OpenStreetMap contributors',
+                          style: TextStyle(fontSize: 10, color: Colors.black)),
+                      backgroundColor: Color(0xB3FFFFFF),
                     ),
                   ],
                 ),
-              ),
-            ),
-            if (useFallback)
-              Positioned(
-                left: 12,
-                bottom: 12,
-                child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.55),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Text(
-                    target == null
-                        ? 'Waiting for GPS fix…'
-                        : 'Coordinate grid (offline / no map tiles)',
-                    style: const TextStyle(
-                        color: Colors.white70,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600),
-                  ),
-                ),
-              ),
-            // True-fix Recenter button (bottom-right)
-            Positioned(
-              right: 12,
-              bottom: 12,
-              child: Material(
-                color: (_follow ? BikeColors.primary : const Color(0xFF121A2A))
-                    .withValues(alpha: 0.92),
-                shape: CircleBorder(
-                    side: BorderSide(
-                        color: Colors.white.withValues(alpha: 0.18))),
-                child: InkWell(
-                  customBorder: const CircleBorder(),
-                  onTap: _recenter,
-                  child: const SizedBox(
-                    width: 48,
-                    height: 48,
-                    child: Icon(Icons.my_location_rounded,
-                        size: 21, color: Colors.white),
-                  ),
-                ),
-              ),
-            ),
-            // Toggle grid view for battery/offline clarity
-            if (!widget.forceFallbackGrid && target != null)
-              Positioned(
-                right: 12,
-                top: 12,
-                child: Material(
-                  color: const Color(0xFF121A2A).withValues(alpha: 0.8),
-                  borderRadius: BorderRadius.circular(10),
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(10),
-                    onTap: () => setState(() => _mapFailed = !_mapFailed),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 8, vertical: 6),
-                      child: Icon(
-                        _mapFailed
-                            ? Icons.map_outlined
-                            : Icons.grid_4x4_rounded,
-                        size: 16,
-                        color: Colors.white70,
-                      ),
+                Positioned(
+                  right: 12,
+                  top: 12,
+                  child: Material(
+                    color: p.surface,
+                    elevation: 2,
+                    shape: const CircleBorder(),
+                    child: IconButton(
+                      tooltip: 'Centre the map',
+                      onPressed: _recenter,
+                      icon: Icon(CupertinoIcons.location_fill,
+                          size: 19,
+                          color: _follow ? BikeColors.primary : p.text),
                     ),
                   ),
                 ),
-              ),
-          ],
-        ),
+              ]),
       ),
     );
   }
-}
-
-/// Neutral coordinate grid showing ONLY genuine recorded/planned points.
-/// Zero fabricated roads, rivers, or street names.
-class _NeutralCoordGridPainter extends CustomPainter {
-  final List<List<({double lat, double lng})>> recordedSegments;
-  final List<({double lat, double lng})> plannedPath;
-
-  _NeutralCoordGridPainter(
-      {required this.recordedSegments, required this.plannedPath});
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final gridPaint = Paint()
-      ..color = Colors.white.withValues(alpha: 0.06)
-      ..strokeWidth = 1;
-    for (double x = 0; x < size.width; x += 32) {
-      canvas.drawLine(Offset(x, 0), Offset(x, size.height), gridPaint);
-    }
-    for (double y = 0; y < size.height; y += 32) {
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), gridPaint);
-    }
-
-    final allPts = <({double lat, double lng})>[
-      ...plannedPath,
-      for (final seg in recordedSegments) ...seg,
-    ];
-    if (allPts.isEmpty) return;
-
-    double minLat = allPts.first.lat;
-    double maxLat = allPts.first.lat;
-    double minLng = allPts.first.lng;
-    double maxLng = allPts.first.lng;
-    for (final p in allPts) {
-      minLat = math.min(minLat, p.lat);
-      maxLat = math.max(maxLat, p.lat);
-      minLng = math.min(minLng, p.lng);
-      maxLng = math.max(maxLng, p.lng);
-    }
-
-    final pad = 28.0;
-    final latSpan = math.max(0.001, maxLat - minLat);
-    final lngSpan = math.max(0.001, maxLng - minLng);
-
-    Offset toCanvas(({double lat, double lng}) p) {
-      final nx = (p.lng - minLng) / lngSpan;
-      final ny = (p.lat - minLat) / latSpan;
-      return Offset(pad + nx * (size.width - pad * 2),
-          size.height - pad - ny * (size.height - pad * 2));
-    }
-
-    if (plannedPath.length >= 2) {
-      final path = Path()
-        ..moveTo(
-            toCanvas(plannedPath.first).dx, toCanvas(plannedPath.first).dy);
-      for (final p in plannedPath.skip(1)) {
-        final o = toCanvas(p);
-        path.lineTo(o.dx, o.dy);
-      }
-      canvas.drawPath(
-        path,
-        Paint()
-          ..color = BikeColors.primaryLightBar.withValues(alpha: 0.65)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 3,
-      );
-    }
-
-    for (final seg in recordedSegments) {
-      if (seg.isEmpty) continue;
-      if (seg.length == 1) {
-        canvas.drawCircle(
-            toCanvas(seg.first), 5, Paint()..color = BikeColors.activeGreen);
-        continue;
-      }
-      final path = Path()
-        ..moveTo(toCanvas(seg.first).dx, toCanvas(seg.first).dy);
-      for (final p in seg.skip(1)) {
-        final o = toCanvas(p);
-        path.lineTo(o.dx, o.dy);
-      }
-      canvas.drawPath(
-        path,
-        Paint()
-          ..color = BikeColors.activeGreen
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 4
-          ..strokeCap = StrokeCap.round
-          ..strokeJoin = StrokeJoin.round,
-      );
-      canvas.drawCircle(toCanvas(seg.last), 6, Paint()..color = Colors.white);
-      canvas.drawCircle(
-          toCanvas(seg.last), 4, Paint()..color = BikeColors.activeGreen);
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _NeutralCoordGridPainter oldDelegate) => true;
 }

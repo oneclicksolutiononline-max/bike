@@ -216,6 +216,71 @@ class BikeCalc {
   }
 
   /// Decode Google Maps encoded polyline string into list of (lat, lng) pairs.
+  static String encodePolyline(List<({double lat, double lng})> points) {
+    final out = StringBuffer();
+    var lastLat = 0, lastLng = 0;
+    void write(int delta) {
+      var v = delta < 0 ? ~(delta << 1) : delta << 1;
+      while (v >= 0x20) {
+        out.writeCharCode((0x20 | (v & 0x1f)) + 63);
+        v >>= 5;
+      }
+      out.writeCharCode(v + 63);
+    }
+
+    for (final p in points) {
+      final lat = (p.lat * 1e5).round(), lng = (p.lng * 1e5).round();
+      write(lat - lastLat);
+      write(lng - lastLng);
+      lastLat = lat;
+      lastLng = lng;
+    }
+    return out.toString();
+  }
+
+  /// Drops points that lie within [toleranceM] of the line through their
+  /// neighbours (Douglas-Peucker), keeping the shape of the route.
+  static List<({double lat, double lng})> simplifyPath(
+      List<({double lat, double lng})> pts,
+      {double toleranceM = 6}) {
+    if (pts.length < 3) return pts;
+    final cosLat = math.cos(pts.first.lat * math.pi / 180);
+    double x(int i) => pts[i].lng * 111320 * cosLat;
+    double y(int i) => pts[i].lat * 110540;
+    final keep = List<bool>.filled(pts.length, false)
+      ..first = true
+      ..last = true;
+    final stack = [(0, pts.length - 1)];
+    while (stack.isNotEmpty) {
+      final (a, b) = stack.removeLast();
+      var worst = 0.0, at = -1;
+      final dx = x(b) - x(a), dy = y(b) - y(a);
+      final len2 = dx * dx + dy * dy;
+      for (var i = a + 1; i < b; i++) {
+        final t = len2 == 0
+            ? 0.0
+            : (((x(i) - x(a)) * dx + (y(i) - y(a)) * dy) / len2)
+                .clamp(0.0, 1.0);
+        final ex = x(i) - x(a) - t * dx, ey = y(i) - y(a) - t * dy;
+        final d = math.sqrt(ex * ex + ey * ey);
+        if (d > worst) {
+          worst = d;
+          at = i;
+        }
+      }
+      if (worst > toleranceM) {
+        keep[at] = true;
+        stack
+          ..add((a, at))
+          ..add((at, b));
+      }
+    }
+    return [
+      for (var i = 0; i < pts.length; i++)
+        if (keep[i]) pts[i]
+    ];
+  }
+
   static List<({double lat, double lng})> decodePolyline(String encoded) {
     final pts = <({double lat, double lng})>[];
     int idx = 0;
@@ -402,6 +467,7 @@ class GpsFixFilter {
       maxPlausibleSpeedMps; // ~162 km/h for commuter motorcycle sanity cap
   final int maxGapMs;
   final double stationaryNoiseFloorM;
+  final double bridgeableGapM;
 
   GpsSample? _lastAccepted;
   double totalDistanceM = 0;
@@ -414,6 +480,7 @@ class GpsFixFilter {
     this.maxPlausibleSpeedMps = 45.0,
     this.maxGapMs = 60000,
     this.stationaryNoiseFloorM = 4.0,
+    this.bridgeableGapM = 200.0,
   });
 
   /// Call on pause/resume or midnight segment split so no phantom segment is added.
@@ -463,8 +530,11 @@ class GpsFixFilter {
       return const GpsFilterResult(GpsFilterOutcome.accepted);
     }
 
-    // Explicit missing-fix gap -> do NOT bridge straight line!
-    if (dtMs > maxGapMs) {
+    // Explicit missing-fix gap -> do NOT bridge straight line! A short hop after
+    // a pause in fixes (a red light, a garage) is ordinary movement.
+    if (dtMs > maxGapMs &&
+        BikeCalc.haversineMeters(prev.lat, prev.lng, fix.lat, fix.lng) >
+            bridgeableGapM) {
       gapCount += 1;
       _lastAccepted = fix;
       return const GpsFilterResult(GpsFilterOutcome.gapStarted, isNewGap: true);

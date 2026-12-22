@@ -3,7 +3,10 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import worker from "../worker.js";
+import worker, { UserData } from "../worker.js";
+import { hashPin } from "../user_api.js";
+import { USER_SCHEMA } from "../user_schema.js";
+import { render } from "../scripts/build-user-schema.mjs";
 
 const APP_DIR = path.resolve(import.meta.dirname, "..");
 
@@ -68,20 +71,68 @@ function createMediaShim() {
   };
 }
 
-async function setupEnv({ migrateFromV1 = false, routesKey = "" } = {}) {
+/** The storage a Durable Object gets, on a private in-memory database. */
+function createObjectStorage() {
   const db = new DatabaseSync(":memory:");
-  if (migrateFromV1) {
-    db.exec(fs.readFileSync(path.join(APP_DIR, "migrations/0001_baseline_v1.sql"), "utf8"));
-  } else {
-    db.exec(fs.readFileSync(path.join(APP_DIR, "schema.sql"), "utf8"));
-  }
+  let inTransaction = false;
+  return {
+    db,
+    sql: {
+      exec(query, ...params) {
+        const rows = db.prepare(query).all(...params);
+        return { toArray: () => rows };
+      },
+    },
+    transactionSync(run) {
+      if (inTransaction) return run();
+      inTransaction = true;
+      db.exec("BEGIN");
+      try {
+        const out = run();
+        db.exec("COMMIT");
+        return out;
+      } catch (e) {
+        db.exec("ROLLBACK");
+        throw e;
+      } finally {
+        inTransaction = false;
+      }
+    },
+  };
+}
+
+const MIGRATIONS = fs.readdirSync(path.join(APP_DIR, "migrations")).sort();
+const readMigration = (f) => fs.readFileSync(path.join(APP_DIR, "migrations", f), "utf8");
+
+/**
+ * `accounts` is the shared D1 database, `db` the owner's private one, and
+ * `dbOf(id)` anyone else's.
+ */
+async function setupEnv({ seedV1 = "" } = {}) {
+  const accounts = new DatabaseSync(":memory:");
+  accounts.exec(readMigration(MIGRATIONS[0]));
+  if (seedV1) accounts.exec(seedV1);
+  for (const f of MIGRATIONS.slice(1)) accounts.exec(readMigration(f));
+  accounts.exec(`INSERT INTO users (id, email, legacy, created_at, updated_at) VALUES ('usr_owner', 'owner@example.com', 1, '', '')`);
+  const objects = new Map();
+  const mails = [];
   const env = {
-    DB: createD1Shim(db),
+    DB: createD1Shim(accounts),
     MEDIA: createMediaShim(),
     SESSION_SECRET: "test-secret-key-at-least-32-chars-long-012345",
-    GOOGLE_ROUTES_API_KEY: routesKey,
+    CREDENTIALS_MASTER_KEY: "0123456789abcdef0123456789abcdef",
+    EMAIL: { send: async (m) => { mails.push(m); return { messageId: "m" }; } },
   };
-  return { db, env };
+  const open = (id) => {
+    if (!objects.has(id)) {
+      const storage = createObjectStorage();
+      for (const q of USER_SCHEMA) storage.db.exec(q);
+      objects.set(id, { storage, object: new UserData({ storage, blockConcurrencyWhile: (f) => f() }, env) });
+    }
+    return objects.get(id);
+  };
+  env.USERS = { idFromName: (id) => id, get: (id) => ({ fetch: (r) => open(id).object.fetch(r) }) };
+  return { accounts, db: open("usr_owner").storage.db, dbOf: (id) => open(id).storage.db, env, mails };
 }
 
 async function callApi(env, method, urlPath, { body, cookie, headers = {} } = {}) {
@@ -102,15 +153,29 @@ async function callApi(env, method, urlPath, { body, cookie, headers = {} } = {}
 }
 
 async function authCookie(env) {
-  const r = await callApi(env, "POST", "/api/auth/setup", { body: { pin: "1234" } });
-  assert.equal(r.status, 201);
+  const salt = "00112233445566778899aabbccddeeff";
+  for (const [k, v] of [["pin_salt", salt], ["pin_hash", await hashPin("1234", salt)]]) {
+    await env.DB.prepare("INSERT OR REPLACE INTO app_config (key, value, updated_at) VALUES (?, ?, '')").bind(k, v).run();
+  }
+  const r = await callApi(env, "POST", "/api/auth/login", { body: { pin: "1234" } });
+  assert.equal(r.status, 200, r.text);
   return r.setCookie.split(";")[0];
 }
 
+/** Signs a new person up by email and returns their cookie and id. */
+async function newPerson({ env, mails }, email, name = "Asha") {
+  await callApi(env, "POST", "/api/auth/code", { body: { email }, headers: { "CF-Connecting-IP": email } });
+  const v = await callApi(env, "POST", "/api/auth/code/verify", { body: { email, code: mails.at(-1).subject.slice(0, 6) } });
+  assert.equal(v.json.new_user, true, v.text);
+  const s = await callApi(env, "POST", "/api/auth/signup", {
+    body: { signup_token: v.json.signup_token, first_name: name, surname: "Test", birth_date: "1995-04-03", country: "India", phone: "+91 9000000000" },
+  });
+  assert.equal(s.status, 200, s.text);
+  return { cookie: s.setCookie.split(";")[0], id: s.json.user.id, user: s.json.user };
+}
+
 test("v1 populated database migrates cleanly to v2 preserving all data and constraints", async () => {
-  const { db, env } = await setupEnv({ migrateFromV1: true });
-  // Seed populated v1 rows
-  db.exec(`
+  const seedV1 = `
     INSERT INTO bikes (id, name, reg_number, tank_capacity_ml, initial_odo_m, expected_mileage_kmpl, is_active, created_at, updated_at)
     VALUES ('bike_v1', 'Commuter 125', 'MH00XX0001', 12000, 1000000, 50, 1, '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z');
     INSERT INTO readings (id, bike_id, odo_m, reading_at, business_date, source, created_at, updated_at)
@@ -121,25 +186,24 @@ test("v1 populated database migrates cleanly to v2 preserving all data and const
            ('ride_v1_open', 'bike_v1', '2026-12-02', 'rdg_2', 1012000, '2026-12-02T08:00:00Z', NULL, NULL, NULL, NULL, 'open', '2026-12-02T08:00:00Z', '2026-12-02T08:00:00Z');
     INSERT INTO fuel_logs (id, bike_id, odo_m, business_date, filled_at, qty_ml, rate_paise, computed_amount_paise, amount_paise, is_full_tank, created_at, updated_at)
     VALUES ('fuel_v1', 'bike_v1', 1000000, '2026-12-01', '2026-12-01T08:05:00Z', 2500, 10540, 26350, 26350, 1, '2026-12-01T08:05:00Z', '2026-12-01T08:05:00Z');
-  `);
+  `;
+  const { accounts, db, env } = await setupEnv({ seedV1 });
 
-  // Apply migration 0002
-  db.exec(fs.readFileSync(path.join(APP_DIR, "migrations/0002_v2_gps_earnings_sync.sql"), "utf8"));
 
   // Existing rows preserved verbatim
-  const ride = db.prepare("SELECT * FROM rides WHERE id = 'ride_v1_closed'").get();
+  const ride = accounts.prepare("SELECT * FROM rides WHERE id = 'ride_v1_closed'").get();
   assert.equal(ride.distance_m, 12000);
   assert.equal(ride.odo_distance_m, 12000);
   assert.equal(ride.distance_source, "odo");
   assert.equal(ride.start_reading_id, "rdg_1");
 
-  const fuel = db.prepare("SELECT * FROM fuel_logs WHERE id = 'fuel_v1'").get();
+  const fuel = accounts.prepare("SELECT * FROM fuel_logs WHERE id = 'fuel_v1'").get();
   assert.equal(fuel.amount_paise, 26350);
   assert.equal(fuel.odo_m, 1000000);
 
   // One-open-ride unique index still enforced
   assert.throws(() => {
-    db.exec(`INSERT INTO rides (id, bike_id, business_date, start_at, status, created_at, updated_at)
+    accounts.exec(`INSERT INTO rides (id, bike_id, business_date, start_at, status, created_at, updated_at)
              VALUES ('ride_dup_open', 'bike_v1', '2026-12-03', '2026-12-03T08:00:00Z', 'open', '2026-12-03T08:00:00Z', '2026-12-03T08:00:00Z')`);
   });
 
@@ -153,6 +217,10 @@ test("v1 populated database migrates cleanly to v2 preserving all data and const
   assert.equal(roll.json.ride.start_odo_m, null);
   assert.equal(roll.json.ride.start_reading_id, null);
   assert.equal(roll.json.closed_ride.id, "ride_v1_open");
+
+  // The owner's old rows now live in their own database, copied once.
+  assert.equal(db.prepare("SELECT distance_m FROM rides WHERE id = 'ride_v1_closed'").get().distance_m, 12000);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM bikes").get().n, 1);
 });
 
 test("GPS-only bike setup, idempotent ride start, fuel without reading, and dashboard null-safety", async () => {
@@ -362,8 +430,9 @@ test("Routes proxy handles missing key cleanly, optimistic conflict logs, trace 
 });
 
 test("Routes proxy with mocked Google Routes API marks shortest/fastest separately and calls via without alternatives", async () => {
-  const { env } = await setupEnv({ routesKey: "mock-key" });
+  const { env } = await setupEnv();
   const cookie = await authCookie(env);
+  await saveGoogleKey(env, cookie);
   const calls = [];
   const origFetch = globalThis.fetch;
   globalThis.fetch = async (url, init) => {
@@ -717,8 +786,8 @@ test("one Google key is tested on every service and kept where it works", async 
 
 test("photo reading asks for schema output and explains a failure", async () => {
   const { env } = await setupEnv();
-  env.ANTHROPIC_API_KEY = "sk-ant-test-key-0000";
   const cookie = await authCookie(env);
+  await saveClaudeKey(env, cookie);
   const orig = globalThis.fetch;
   let sent;
   const ocr = () => callApi(env, "POST", "/api/ai/ocr", { cookie, body: { task: "any_bill", mime_type: "image/jpeg", data_base64: "AAAA" } });
@@ -742,86 +811,16 @@ test("photo reading asks for schema output and explains a failure", async () => 
   }
 });
 
-test("wrong PINs are limited per network", async () => {
-  const { env } = await setupEnv();
-  const cookie = await authCookie(env);
-  const login = (pin, ip) => callApi(env, "POST", "/api/auth/login", { body: { pin }, headers: { "CF-Connecting-IP": ip } });
-  for (let i = 0; i < 8; i++) assert.equal((await login("0000", "1.1.1.1")).status, 401);
-  assert.equal((await login("1234", "1.1.1.1")).status, 429);
-  assert.equal((await login("1234", "2.2.2.2")).status, 200);
-  assert.equal((await callApi(env, "GET", "/api/dashboard", { cookie })).status, 200);
-});
-
-test("all migrations run in order on a v1 database and match the full schema", async () => {
-  const cols = (db) => Object.fromEntries(
-    db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all()
-      .map(({ name }) => [name, db.prepare(`PRAGMA table_info(${name})`).all().map((c) => c.name).sort()]));
-  const { db: migrated } = await setupEnv({ migrateFromV1: true });
-  for (const f of ["0002_v2_gps_earnings_sync.sql", "0003_integrations_and_ai.sql", "0004_income_trips.sql"]) {
-    migrated.exec(fs.readFileSync(path.join(APP_DIR, "migrations", f), "utf8"));
-  }
-  const { db: fresh } = await setupEnv();
-  const a = cols(migrated), b = cols(fresh);
-  for (const t of Object.keys(b)) assert.deepEqual(a[t], b[t], t);
-});
-
-test("email codes sign in, retire the PIN after first use, and confirm key changes", async () => {
-  const { db, env } = await setupEnv();
-  const cookie = await authCookie(env);
-  const mails = [];
-  const post = (p, body, extra = {}) => callApi(env, "POST", p, { body, ...extra });
-  const status = async () => (await callApi(env, "GET", "/api/auth/status")).json.login;
-  const code = () => mails.at(-1).subject.slice(0, 6);
-  assert.equal((await status()).method, "pin");
-  assert.equal((await post("/api/auth/code", { email: "owner@example.com" })).status, 409);
-
-  env.EMAIL = { send: async (m) => { mails.push(m); return { messageId: "1" }; } };
-  db.prepare("INSERT INTO app_config (key, value, updated_at) VALUES ('owner_email', 'owner@example.com', '')").run();
-  assert.deepEqual(await status(), { method: "email", email_hint: "ow•••@example.com", pin_allowed: true });
-
-  // A stranger's address gets the same answer but no mail.
-  const other = await post("/api/auth/code", { email: "someone@example.com" }, { headers: { "CF-Connecting-IP": "9.9.9.9" } });
-  assert.equal(other.status, 200);
-  assert.equal(mails.length, 0);
-
-  assert.equal((await post("/api/auth/code", { email: " Owner@Example.com " })).status, 200);
-  assert.equal(mails[0].to, "owner@example.com");
-  assert.ok(!JSON.stringify(db.prepare("SELECT * FROM app_config").all()).includes(code()));
-  // A mail problem must not lock the owner out: the PIN works until a code has.
-  assert.equal((await post("/api/auth/login", { pin: "1234" })).status, 200);
-
-  const wrong = code() === "000000" ? "111111" : "000000";
-  assert.equal((await post("/api/auth/code/verify", { code: wrong })).status, 401);
-  const ok = await post("/api/auth/code/verify", { code: code() });
-  assert.equal(ok.status, 200);
-  assert.equal((await callApi(env, "GET", "/api/dashboard", { cookie: ok.setCookie.split(";")[0] })).status, 200);
-  assert.equal((await post("/api/auth/code/verify", { code: code() })).status, 401); // single use
-  assert.equal((await post("/api/auth/login", { pin: "1234" })).status, 403);
-  assert.equal((await status()).pin_allowed, false);
-
-  // Five wrong tries drop the code even for a later right one.
-  await post("/api/auth/code", { email: "owner@example.com" }, { headers: { "CF-Connecting-IP": "3.3.3.3" } });
-  const w2 = code() === "000000" ? "111111" : "000000";
-  for (let i = 0; i < 5; i++) await post("/api/auth/code/verify", { code: w2 }, { headers: { "CF-Connecting-IP": "3.3.3.3" } });
-  assert.equal((await post("/api/auth/code/verify", { code: code() }, { headers: { "CF-Connecting-IP": "4.4.4.4" } })).status, 401);
-
-  // Step-up codes are separate from sign-in codes.
-  const need = await callApi(env, "PUT", "/api/integrations/google", { cookie, body: { api_key: "x" } });
-  assert.deepEqual([need.status, need.json.step_up], [403, "email"]);
-  assert.equal((await post("/api/auth/step-up/code", {}, { cookie })).status, 200);
-  assert.equal((await post("/api/auth/code/verify", { code: code() }, { headers: { "CF-Connecting-IP": "5.5.5.5" } })).status, 401);
-  await post("/api/auth/step-up/code", {}, { cookie });
-  const up = await post("/api/auth/step-up/verify", { code: code() }, { cookie });
-  assert.ok(up.json.step_up_token);
-});
-
 test("profile saves, and search finds records from one letter", async () => {
   const { env } = await setupEnv();
   const cookie = await authCookie(env);
   const bikeId = await bikeWith(env, cookie);
-  await callApi(env, "PUT", "/api/profile", { cookie, body: { name: " Asha ", city: "Pune", hacker: "x" } });
-  await callApi(env, "PUT", "/api/profile", { cookie, body: { phone: "123" } });
-  assert.deepEqual((await callApi(env, "GET", "/api/profile", { cookie })).json.profile, { name: "Asha", city: "Pune", phone: "123" });
+  await callApi(env, "PUT", "/api/profile", { cookie, body: { first_name: " Asha ", city: "Pune", email: "x@y.z", legacy: 1 } });
+  await callApi(env, "PUT", "/api/profile", { cookie, body: { phone: "9000000000" } });
+  const prof = (await callApi(env, "GET", "/api/profile", { cookie })).json.profile;
+  assert.deepEqual([prof.first_name, prof.city, prof.phone, prof.email], ["Asha", "Pune", "9000000000", "owner@example.com"]);
+  assert.equal(prof.completion, 33); // email and 3 of 11 other items
+  assert.equal((await callApi(env, "PUT", "/api/profile", { cookie, body: { birth_date: "3000-01-01" } })).status, 400);
   await trip(env, cookie, bikeId, "2027-01-02T03:00:00.000Z", 5, { start_place: "Baner", place: "Wakad" });
   await callApi(env, "POST", "/api/maintenance", { cookie, body: { bike_id: bikeId, vendor_name: "City Garage", items: [{ item_name: "Brake shoe", qty: 1, unit_rate: 300 }] } });
   await callApi(env, "POST", "/api/income", { cookie, body: { bike_id: bikeId, source: "Rapido", amount: 50 } });
@@ -830,4 +829,166 @@ test("profile saves, and search finds records from one letter", async () => {
   assert.deepEqual((await search("rapido")).map((r) => r.title), ["Rapido"]);
   assert.equal((await search("wak"))[0].trip_no, 1);
   assert.deepEqual(await search("%"), []);
+});
+
+async function stepUpToken(env, cookie) {
+  const r = await callApi(env, "POST", "/api/auth/verify-pin", { cookie, body: { pin: "1234" } });
+  return r.json.step_up_token;
+}
+
+async function saveGoogleKey(env, cookie) {
+  const orig = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({ status: "OK" }), { status: 200 });
+  try {
+    const r = await callApi(env, "PUT", "/api/integrations/google", {
+      cookie, headers: { "X-Step-Up-Token": await stepUpToken(env, cookie) }, body: { api_key: "AIzaSyRoutesTestKey1234567890" },
+    });
+    assert.equal(r.status, 200, r.text);
+  } finally {
+    globalThis.fetch = orig;
+  }
+}
+
+async function saveClaudeKey(env, cookie) {
+  const orig = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({ stop_reason: "end_turn", content: [] }), { status: 200 });
+  try {
+    const r = await callApi(env, "PUT", "/api/integrations/anthropic", {
+      cookie, headers: { "X-Step-Up-Token": await stepUpToken(env, cookie) }, body: { api_key: "sk-ant-test-key-0000" },
+    });
+    assert.equal(r.status, 200, r.text);
+  } finally {
+    globalThis.fetch = orig;
+  }
+}
+
+test("two people never see each other's data, files, keys or codes", async () => {
+  const ctx = await setupEnv();
+  const { env, accounts, dbOf } = ctx;
+  const a = await newPerson(ctx, "a@example.com", "Asha");
+  const b = await newPerson(ctx, "b@example.com", "Bala");
+  const bikeA = await bikeWith(env, a.cookie, { name: "Asha's bike" });
+  const t = await trip(env, a.cookie, bikeA, "2027-01-02T03:00:00.000Z", 5, { start_place: "Baner" });
+  const up = await callApi(env, "POST", "/api/media/upload", { cookie: a.cookie, body: { data_base64: "aGVsbG8=", mime_type: "image/png", category: "bill" } });
+  assert.equal((await callApi(env, "GET", `/api/media/${encodeURIComponent(up.json.key)}`, { cookie: a.cookie })).status, 200);
+
+  const asB = (method, p, body, headers) => callApi(env, method, p, { cookie: b.cookie, body, headers });
+  assert.deepEqual((await asB("GET", "/api/dashboard")).json.bikes, []);
+  assert.equal((await asB("GET", `/api/rides/${t.ride.id}`)).status, 404);
+  assert.equal((await asB("GET", `/api/dashboard?bike_id=${bikeA}`)).json.selected_bike, null);
+  assert.deepEqual((await asB("GET", `/api/search?bike_id=${bikeA}&q=b`)).json.results, []);
+  assert.equal((await asB("GET", `/api/media/${encodeURIComponent(up.json.key)}`)).status, 404);
+  assert.equal((await asB("GET", `/api/media/${encodeURIComponent(`u/${a.id}/${up.json.key}`)}`)).status, 404);
+  assert.equal((await asB("POST", "/api/income", { bike_id: bikeA, source: "x", amount: 1 })).status, 404);
+  assert.equal((await asB("GET", "/api/backup/export")).json.counts.bikes, 0);
+  await asB("DELETE", `/api/rides/${t.ride.id}`);
+  assert.equal((await callApi(env, "GET", `/api/rides/${t.ride.id}`, { cookie: a.cookie })).status, 200);
+
+  // Headers that only the worker may set are ignored from outside.
+  const forged = { "X-Internal-User": a.id, "X-Internal-Legacy": "1", "X-Internal-Step-Up": "1" };
+  assert.deepEqual((await asB("GET", "/api/dashboard", undefined, forged)).json.bikes, []);
+  assert.equal((await asB("PUT", "/api/integrations/google", { api_key: "AIzaSyOneKeyForEverything1234567" }, forged)).status, 403);
+
+  // A confirmation given to one person does not work for the other.
+  await callApi(env, "POST", "/api/auth/step-up/code", { cookie: a.cookie, body: {} });
+  const code = ctx.mails.at(-1).subject.slice(0, 6);
+  assert.equal((await asB("POST", "/api/auth/step-up/verify", { code })).status, 401);
+  const tok = (await callApi(env, "POST", "/api/auth/step-up/verify", { cookie: a.cookie, body: { code } })).json.step_up_token;
+  assert.ok(tok);
+  assert.equal((await asB("DELETE", "/api/integrations/anthropic", undefined, { "X-Step-Up-Token": tok })).status, 403);
+
+  assert.equal(accounts.prepare("SELECT COUNT(*) AS n FROM bikes").get().n, 0);
+  assert.equal(dbOf(a.id).prepare("SELECT COUNT(*) AS n FROM bikes").get().n, 1);
+  assert.equal(dbOf(b.id).prepare("SELECT COUNT(*) AS n FROM bikes").get().n, 0);
+});
+
+test("email codes: single use, limited tries, and the old PIN ends once email has worked", async () => {
+  const { env, accounts, mails } = await setupEnv();
+  const oldCookie = await authCookie(env);
+  const post = (p, body, ip = "1.1.1.1", cookie) => callApi(env, "POST", p, { body, cookie, headers: { "CF-Connecting-IP": ip } });
+  const code = () => mails.at(-1).subject.slice(0, 6);
+  const wrong = () => (code() === "000000" ? "111111" : "000000");
+  assert.equal((await post("/api/auth/code", { email: "not an email" })).status, 400);
+  assert.equal((await post("/api/auth/code", { email: " Owner@Example.com " })).status, 200);
+  assert.equal(mails[0].to, "owner@example.com");
+  assert.ok(!JSON.stringify(accounts.prepare("SELECT * FROM login_codes").all()).includes(code()));
+  assert.equal((await post("/api/auth/login", { pin: "1234" })).status, 200);
+  assert.equal((await post("/api/auth/code/verify", { email: "owner@example.com", code: wrong() })).status, 401);
+  assert.equal((await post("/api/auth/code/verify", { email: "else@example.com", code: code() })).status, 401);
+  const ok = await post("/api/auth/code/verify", { email: "owner@example.com", code: code() });
+  assert.equal(ok.json.user.id, "usr_owner");
+  assert.equal((await post("/api/auth/code/verify", { email: "owner@example.com", code: code() })).status, 401);
+  assert.equal((await post("/api/auth/login", { pin: "1234" })).status, 403);
+  // A phone that is already signed in stays signed in.
+  assert.equal((await callApi(env, "GET", "/api/dashboard", { cookie: oldCookie })).status, 200);
+
+  await post("/api/auth/code", { email: "owner@example.com" }, "2.2.2.2");
+  for (let i = 0; i < 5; i++) await post("/api/auth/code/verify", { email: "owner@example.com", code: wrong() }, "2.2.2.2");
+  assert.equal((await post("/api/auth/code/verify", { email: "owner@example.com", code: code() }, "3.3.3.3")).status, 401);
+  for (let i = 0; i < 9; i++) await post("/api/auth/code/verify", { email: "x@example.com", code: "123456" }, "4.4.4.4");
+  assert.equal((await post("/api/auth/code/verify", { email: "x@example.com", code: "123456" }, "4.4.4.4")).status, 429);
+
+  // Signing out everywhere ends other sessions.
+  const session = ok.setCookie.split(";")[0];
+  await post("/api/auth/sign-out-everywhere", {}, "5.5.5.5", session);
+  assert.equal((await callApi(env, "GET", "/api/dashboard", { cookie: session })).status, 401);
+
+  env.EMAIL.send = async () => { throw Object.assign(new Error("no"), { code: "E_RECIPIENT_PLAN_RESTRICTED" }); };
+  assert.equal((await post("/api/auth/code", { email: "new@example.com" }, "6.6.6.6")).json.mail_restricted, true);
+});
+
+test("sign-up needs every field and a token that was really issued", async () => {
+  const ctx = await setupEnv();
+  const { env, mails } = ctx;
+  await callApi(env, "POST", "/api/auth/code", { body: { email: "n@example.com" } });
+  const v = await callApi(env, "POST", "/api/auth/code/verify", { body: { email: "n@example.com", code: mails.at(-1).subject.slice(0, 6) } });
+  const full = { signup_token: v.json.signup_token, first_name: "N", surname: "S", birth_date: "2000-01-01", country: "India", phone: "9000000000" };
+  const signup = (over) => callApi(env, "POST", "/api/auth/signup", { body: { ...full, ...over } });
+  for (const f of ["first_name", "surname", "birth_date", "country", "phone"]) assert.equal((await signup({ [f]: "" })).status, 400, f);
+  assert.equal((await signup({ signup_token: full.signup_token.slice(0, -2) + "xx" })).status, 401);
+  assert.equal((await callApi(env, "GET", "/api/profile")).status, 401);
+  const ok = await signup({});
+  assert.equal(ok.json.user.email, "n@example.com");
+  // Sending the form twice gives the same account.
+  assert.equal((await signup({})).json.user.id, ok.json.user.id);
+});
+
+test("Google sign-in accepts only a token signed by Google for this app", async () => {
+  const { env, accounts } = await setupEnv();
+  env.GOOGLE_CLIENT_ID = "app.apps.googleusercontent.com";
+  const alg = { name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" };
+  const google = await crypto.subtle.generateKey(alg, true, ["sign", "verify"]);
+  const other = await crypto.subtle.generateKey(alg, true, ["sign", "verify"]);
+  const enc = (o) => Buffer.from(typeof o === "string" ? o : JSON.stringify(o)).toString("base64url");
+  const claims = { iss: "https://accounts.google.com", aud: env.GOOGLE_CLIENT_ID, sub: "g1", email: "g@example.com", email_verified: true, given_name: "Gita", exp: Math.floor(Date.now() / 1000) + 600 };
+  const token = async (c = {}, key = google) => {
+    const data = `${enc({ alg: "RS256", kid: "k1" })}.${enc({ ...claims, ...c })}`;
+    return `${data}.${Buffer.from(await crypto.subtle.sign("RSASSA-PKCS1-v1_5", key.privateKey, Buffer.from(data))).toString("base64url")}`;
+  };
+  const orig = globalThis.fetch;
+  const jwk = { ...(await crypto.subtle.exportKey("jwk", google.publicKey)), kid: "k1" };
+  globalThis.fetch = async () => new Response(JSON.stringify({ keys: [jwk] }));
+  try {
+    const go = async (t) => callApi(env, "POST", "/api/auth/google", { body: { id_token: await t } });
+    const ok = await go(token());
+    assert.equal(ok.json.new_user, true, ok.text);
+    assert.equal(ok.json.first_name, "Gita");
+    for (const bad of [token({ aud: "someone-else" }), token({ exp: 1 }), token({ email_verified: false }), token({ iss: "evil" }), token({}, other), Promise.resolve("a.b.c")]) {
+      assert.equal((await go(bad)).status, 401);
+    }
+    const owner = await go(token({ sub: "g2", email: "owner@example.com" }));
+    assert.equal(owner.json.user.id, "usr_owner");
+    assert.equal(accounts.prepare("SELECT google_sub FROM users WHERE legacy = 1").get().google_sub, "g2");
+  } finally {
+    globalThis.fetch = orig;
+  }
+});
+
+test("a person's database matches schema.sql and the migrated tables", async () => {
+  assert.equal(fs.readFileSync(path.join(APP_DIR, "user_schema.js"), "utf8"), render(fs.readFileSync(path.join(APP_DIR, "schema.sql"), "utf8")));
+  const { accounts, db } = await setupEnv();
+  const cols = (d, t) => d.prepare(`PRAGMA table_info(${t})`).all().map((c) => c.name).sort();
+  for (const { name } of db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all()) {
+    assert.deepEqual(cols(accounts, name), cols(db, name), name);
+  }
 });

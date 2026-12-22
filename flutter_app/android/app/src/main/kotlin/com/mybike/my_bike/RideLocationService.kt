@@ -21,6 +21,7 @@ import android.os.PowerManager
 import android.os.SystemClock
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
+import java.io.File
 import java.util.Locale
 
 /**
@@ -45,6 +46,34 @@ class RideLocationService : Service(), LocationListener {
         const val EXTRA_ELAPSED_SEC = "elapsed_sec"
         const val EXTRA_PAUSED = "paused"
 
+        private const val PREFS = "ride_service"
+
+        /** Every fix of a ride, one line each: time, mono, lat, lng, accuracy, speed, bearing. */
+        fun fixLog(context: Context, rideId: String): File =
+            File(context.filesDir, "fixes_${rideId.replace(Regex("[^A-Za-z0-9_-]"), "")}.csv")
+
+        /** Fixes after [afterMs], so the app can catch up on what it missed while closed. */
+        fun readFixes(context: Context, rideId: String, afterMs: Long): List<Map<String, Any?>> {
+            val file = fixLog(context, rideId)
+            if (!file.exists()) return emptyList()
+            return file.readLines().mapNotNull { line ->
+                val f = line.split(",")
+                val time = f.getOrNull(0)?.toLongOrNull()
+                if (f.size < 7 || time == null || time <= afterMs) null
+                else mapOf(
+                    "type" to "fix",
+                    "ride_id" to rideId,
+                    "time_ms" to time,
+                    "mono_ms" to f[1].toLongOrNull(),
+                    "lat" to f[2].toDoubleOrNull(),
+                    "lng" to f[3].toDoubleOrNull(),
+                    "accuracy" to f[4].toDoubleOrNull(),
+                    "speed" to f[5].toDoubleOrNull(),
+                    "bearing" to f[6].toDoubleOrNull(),
+                )
+            }
+        }
+
         @Volatile
         var isRunning: Boolean = false
         @Volatile
@@ -60,6 +89,8 @@ class RideLocationService : Service(), LocationListener {
     private var displayDistanceM: Long = 0
     private var displayElapsedSec: Long = 0
     private var lastUpdateMs: Long = 0
+    private var wakeLockAtMs: Long = 0
+    private var lastShown: Location? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -69,6 +100,10 @@ class RideLocationService : Service(), LocationListener {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
+            null -> if (!restoreAfterKill()) {
+                stopSelf()
+                return START_NOT_STICKY
+            }
             ACTION_START -> {
                 activeRideId = intent.getStringExtra(EXTRA_RIDE_ID)
                 isRunning = true
@@ -77,12 +112,15 @@ class RideLocationService : Service(), LocationListener {
                 displayElapsedSec = intent.getLongExtra(EXTRA_ELAPSED_SEC, 0L)
                 startInForeground()
                 acquireWakeLock()
+                stopUpdates()
                 beginUpdates()
+                rememberRide()
                 emitEvent("state", mapOf("state" to "recording", "ride_id" to activeRideId))
             }
             ACTION_PAUSE -> {
                 isPaused = true
                 stopUpdates()
+                rememberRide()
                 updateNotification()
                 emitEvent("state", mapOf("state" to "paused", "ride_id" to activeRideId))
             }
@@ -90,6 +128,7 @@ class RideLocationService : Service(), LocationListener {
                 if (isRunning) {
                     isPaused = false
                     beginUpdates()
+                    rememberRide()
                     updateNotification()
                     emitEvent("state", mapOf("state" to "recording", "ride_id" to activeRideId))
                 }
@@ -106,7 +145,37 @@ class RideLocationService : Service(), LocationListener {
                 shutdownService()
             }
         }
-        return START_NOT_STICKY
+        // Ask Android to bring the service back if it has to kill it mid-ride.
+        return if (isRunning) START_STICKY else START_NOT_STICKY
+    }
+
+    private fun rememberRide() {
+        getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString("ride_id", activeRideId)
+            .putBoolean("paused", isPaused)
+            .putLong("started_at", System.currentTimeMillis() - displayElapsedSec * 1000)
+            .apply()
+    }
+
+    /** Continues the ride that was being recorded when Android killed the process. */
+    private fun restoreAfterKill(): Boolean {
+        val prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val rideId = prefs.getString("ride_id", null) ?: return false
+        return try {
+            activeRideId = rideId
+            isPaused = prefs.getBoolean("paused", false)
+            displayElapsedSec = (System.currentTimeMillis() - prefs.getLong("started_at", System.currentTimeMillis())) / 1000
+            isRunning = true
+            startInForeground()
+            acquireWakeLock()
+            if (!isPaused) beginUpdates()
+            true
+        } catch (_: Exception) {
+            // Android may refuse a location service started from the background.
+            isRunning = false
+            activeRideId = null
+            false
+        }
     }
 
     private fun startInForeground() {
@@ -138,11 +207,11 @@ class RideLocationService : Service(), LocationListener {
 
         try {
             if (hasFine && lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
-                // Adaptive baseline: 2.5s / 3m while moving; Flutter layer filters stationary drift.
+                // Fixes also arrive while standing still, so a red light is not seen as a lost signal.
                 lm.requestLocationUpdates(
                     LocationManager.GPS_PROVIDER,
-                    2500L,
-                    3f,
+                    2000L,
+                    0f,
                     this,
                     Looper.getMainLooper(),
                 )
@@ -177,6 +246,8 @@ class RideLocationService : Service(), LocationListener {
         isPaused = false
         val endedRideId = activeRideId
         activeRideId = null
+        lastShown = null
+        getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().apply()
         emitEvent("state", mapOf("state" to "stopped", "ride_id" to endedRideId))
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -201,12 +272,40 @@ class RideLocationService : Service(), LocationListener {
             "mono_ms" to monoMs,
             "provider" to location.provider,
         )
-        eventListener?.invoke(payload)
+        saveFix(location, monoMs)
+        val listener = eventListener
+        if (listener != null) listener.invoke(payload) else showOwnDistance(location)
 
         val now = SystemClock.elapsedRealtime()
+        if (now - wakeLockAtMs > 30 * 60 * 1000L) acquireWakeLock()
         if (now - lastUpdateMs > 5000L) {
             lastUpdateMs = now
             updateNotification()
+        }
+    }
+
+    /** Written before anything else, so no fix depends on the app being open. */
+    private fun saveFix(l: Location, monoMs: Long) {
+        val rideId = activeRideId ?: return
+        try {
+            fixLog(this, rideId).appendText(
+                listOf(
+                    l.time, monoMs, l.latitude, l.longitude, l.accuracy,
+                    if (l.hasSpeed()) l.speed else "", if (l.hasBearing()) l.bearing else "",
+                ).joinToString(",") + "\n"
+            )
+        } catch (_: Exception) {
+        }
+    }
+
+    /** Keeps the notification moving while the app itself is closed. */
+    private fun showOwnDistance(l: Location) {
+        if (l.accuracy > 35f) return
+        val prev = lastShown
+        val moved = prev?.distanceTo(l) ?: 0f
+        if (prev == null || moved > 12f) {
+            if (moved < 2000f) displayDistanceM += moved.toLong()
+            lastShown = l
         }
     }
 
@@ -254,11 +353,9 @@ class RideLocationService : Service(), LocationListener {
         )
 
         val kmStr = String.format(Locale.US, "%.2f km", displayDistanceM / 1000.0)
-        val mins = displayElapsedSec / 60
-        val secs = displayElapsedSec % 60
-        val timeStr = String.format(Locale.US, "%d:%02d", mins, secs)
         val title = if (isPaused) "My Bike · Ride paused" else "My Bike · Recording ride"
-        val body = "$kmStr · $timeStr"
+        val startedAt = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getLong("started_at", System.currentTimeMillis() - displayElapsedSec * 1000)
 
         val toggleIntent = Intent(this, RideLocationService::class.java).apply {
             action = if (isPaused) ACTION_RESUME else ACTION_PAUSE
@@ -270,10 +367,12 @@ class RideLocationService : Service(), LocationListener {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-        val stopIntent = Intent(this, RideLocationService::class.java).apply {
-            action = ACTION_STOP
+        // Ending needs a look at the trip, so it opens the app on that page.
+        val stopIntent = Intent(this, MainActivity::class.java).apply {
+            action = MainActivity.ACTION_END_RIDE
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
-        val stopPending = PendingIntent.getService(
+        val stopPending = PendingIntent.getActivity(
             this,
             2,
             stopIntent,
@@ -286,7 +385,10 @@ class RideLocationService : Service(), LocationListener {
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle(title)
-            .setContentText(body)
+            .setContentText(kmStr)
+            .setWhen(startedAt)
+            .setShowWhen(!isPaused)
+            .setUsesChronometer(!isPaused)
             .setContentIntent(contentPending)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -307,10 +409,11 @@ class RideLocationService : Service(), LocationListener {
             val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
             if (wakeLock == null) {
                 wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "MyBike::RideGpsLock")
+                    .apply { setReferenceCounted(false) }
             }
-            if (wakeLock?.isHeld == false) {
-                wakeLock?.acquire(6 * 60 * 60 * 1000L) // bounded 6-hour safety cap
-            }
+            // Renewed while fixes keep coming; lapses by itself if they stop.
+            wakeLock?.acquire(60 * 60 * 1000L)
+            wakeLockAtMs = SystemClock.elapsedRealtime()
         } catch (_: Exception) {
         }
     }

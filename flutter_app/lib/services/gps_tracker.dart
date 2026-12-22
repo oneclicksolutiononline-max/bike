@@ -42,6 +42,13 @@ class GpsTracker extends ChangeNotifier {
   int segmentIndex = 0;
   int _seq = 0;
 
+  /// Fixes are taken in one at a time, in order. [_seenMs] is the newest one.
+  Future<void> _queue = Future.value();
+  int _seenMs = 0;
+
+  /// Set when the rider pressed End on the notification.
+  final endRequested = ValueNotifier(false);
+
   double? lastLat;
   double? lastLng;
   double? lastAccuracyM;
@@ -86,30 +93,135 @@ class GpsTracker extends ChangeNotifier {
         idleMillis: (active['idle_ms'] as int?) ?? 0,
       );
       await _reloadPoints();
-      // Check if native foreground service is actually still running
-      final nativeRunning = await _checkNativeRunning();
-      if (nativeRunning && active['track_state'] == 'recording') {
-        state = RideTrackState.recording;
-        _startClock();
-      } else if (active['track_state'] == 'paused') {
+      state = RideTrackState.recording;
+      final native = await _nativeStatus();
+      final nativeRunning =
+          native?['running'] == true && native?['ride_id'] == localRideId;
+      // The service kept writing while the app was closed.
+      await catchUp();
+      if (active['track_state'] == 'paused' || native?['paused'] == true) {
         state = RideTrackState.paused;
+        _pauseStartedAt =
+            DateTime.tryParse(active['updated_at']?.toString() ?? '');
       } else {
-        // Process died / rebooted -> require deliberate Resume or Finish!
-        state = RideTrackState.interrupted;
-        await LocalDb.updateLocalRide(
-            localRideId!, {'track_state': 'interrupted'});
+        if (!nativeRunning && distanceMode != 'odo_only') {
+          // Android stopped the service. The app is open again, so carry on.
+          await _startNative();
+        }
+        _startClock();
       }
       notifyListeners();
     }
   }
 
-  Future<bool> _checkNativeRunning() async {
+  Future<Map<String, dynamic>?> _nativeStatus() async {
     try {
-      final res = await _method.invokeMapMethod<String, dynamic>('status');
-      return res?['running'] == true;
+      return await _method.invokeMapMethod<String, dynamic>('status');
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<bool> _startNative() async {
+    try {
+      await _method.invokeMethod('start', {
+        'ride_id': localRideId,
+        'distance_m': distanceM.round(),
+        'elapsed_sec': elapsedSec,
+      });
+      return true;
     } catch (_) {
       return false;
     }
+  }
+
+  /// Takes in fixes the service saved while the app was not listening.
+  Future<void> catchUp() async {
+    final ride = localRideId;
+    if (ride == null || state != RideTrackState.recording) return;
+    List<Object?>? missed;
+    try {
+      missed = await _method.invokeListMethod<Object?>(
+          'fixesSince', {'ride_id': ride, 'after_ms': _seenMs});
+    } catch (_) {
+      return;
+    }
+    if (missed == null || missed.isEmpty) return;
+    for (final f in missed) {
+      _enqueueFix(f as Map, quiet: true);
+    }
+    await _queue;
+    await _persistSummary();
+    notifyListeners();
+  }
+
+  void _enqueueFix(Map raw, {bool quiet = false}) {
+    _queue = _queue.then((_) => _takeFix(raw, quiet: quiet)).catchError((_) {});
+  }
+
+  /// Name of a place such as "Baner", or null when it cannot be found.
+  static Future<String?> placeName(double lat, double lng) async {
+    try {
+      return await _method.invokeMethod<String>('placeName',
+          {'lat': lat, 'lng': lng}).timeout(const Duration(seconds: 6));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<bool> batteryUnrestricted() async {
+    try {
+      return await _method.invokeMethod<bool>('batteryUnrestricted') ?? true;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  static Future<void> askBatteryUnrestricted() async {
+    try {
+      await _method.invokeMethod('askBatteryUnrestricted');
+    } catch (_) {}
+  }
+
+  Future<void> checkEndRequest() async {
+    try {
+      if (await _method.invokeMethod<bool>('takeEndRequest') == true &&
+          localRideId != null) {
+        endRequested.value = true;
+      }
+    } catch (_) {}
+  }
+
+  ({double lat, double lng})? get firstPoint =>
+      segments.where((s) => s.isNotEmpty).firstOrNull?.first;
+  ({double lat, double lng})? get lastPoint =>
+      segments.where((s) => s.isNotEmpty).lastOrNull?.last;
+
+  /// The recorded route for the server: one encoded line per segment.
+  String get encodedTrack => [
+        for (final seg in segments)
+          if (seg.length > 1)
+            BikeCalc.encodePolyline(BikeCalc.simplifyPath(seg))
+      ].join(' ');
+
+  Future<void> setServerId(String id) async {
+    serverRideId = id;
+    final local = localRideId;
+    if (local != null) {
+      await LocalDb.updateLocalRide(
+          local, {'server_id': id, 'sync_status': 'synced'});
+    }
+  }
+
+  /// The server id, including one assigned by a background sync.
+  Future<String?> resolveServerId() async {
+    if (serverRideId == null && localRideId != null) {
+      final row = (await LocalDb.listLocalRides(limit: 20))
+          .where((r) => r['local_id'] == localRideId)
+          .firstOrNull;
+      serverRideId = row?['server_id']?.toString();
+    }
+    return serverRideId;
   }
 
   /// Request foreground-only location permission in context (NO always-on/background request).
@@ -153,6 +265,7 @@ class GpsTracker extends ChangeNotifier {
     int? plannedDurationSec,
     String? plannedPolyline,
     String? existingServerId,
+    String? localId,
     bool startGpsService = true,
   }) async {
     // Prevent duplicate recording on the same phone
@@ -162,7 +275,7 @@ class GpsTracker extends ChangeNotifier {
       return localRideId!;
     }
 
-    final id = 'lride_${_uuid.v4()}';
+    final id = localId ?? 'lride_${_uuid.v4()}';
     final now = DateTime.now();
     final istDate = _toIstYmd(now);
     localRideId = id;
@@ -176,6 +289,7 @@ class GpsTracker extends ChangeNotifier {
     _pauseStartedAt = null;
     segmentIndex = 0;
     _seq = 0;
+    _seenMs = 0;
     lastLat = null;
     lastLng = null;
     lastAccuracyM = null;
@@ -223,18 +337,10 @@ class GpsTracker extends ChangeNotifier {
       if (perm.granted) {
         state = RideTrackState.acquiring;
         gpsQuality = 'acquiring';
-        try {
-          await _method.invokeMethod('start', {
-            'ride_id': id,
-            'distance_m': 0,
-            'elapsed_sec': 0,
-          });
-          state = RideTrackState.recording;
-          await LocalDb.updateLocalRide(id, {'track_state': 'recording'});
-        } catch (_) {
-          // Foreground service unavailable (e.g. unit test) -> keep ride open in manual fallback mode
-          state = RideTrackState.recording;
-        }
+        // Recording first, so that the very first fix is not dropped.
+        state = RideTrackState.recording;
+        await LocalDb.updateLocalRide(id, {'track_state': 'recording'});
+        await _startNative();
       } else {
         state = RideTrackState.recording;
         gpsQuality = 'denied';
@@ -276,17 +382,7 @@ class GpsTracker extends ChangeNotifier {
     _filter.breakSegment();
     state = RideTrackState.recording;
     await _persistSummary();
-    try {
-      await _method.invokeMethod('start', {
-        'ride_id': localRideId,
-        'distance_m': distanceM.round(),
-        'elapsed_sec': elapsedSec,
-      });
-    } catch (_) {
-      try {
-        await _method.invokeMethod('resume');
-      } catch (_) {}
-    }
+    await _startNative();
     _startClock();
     notifyListeners();
   }
@@ -294,6 +390,8 @@ class GpsTracker extends ChangeNotifier {
   /// Immediately stops Android location requests & foreground service, even offline.
   Future<void> stopAndFinalize({int? endOdoM, String? endPlace}) async {
     _clockTimer?.cancel();
+    await catchUp();
+    await _queue;
     state = RideTrackState.finishing;
     notifyListeners();
     try {
@@ -319,6 +417,9 @@ class GpsTracker extends ChangeNotifier {
         'gap_count': _filter.gapCount,
         'updated_at': now.toUtc().toIso8601String(),
       });
+      try {
+        await _method.invokeMethod('clearFixes', {'ride_id': localRideId});
+      } catch (_) {}
     }
     state = RideTrackState.closed;
     notifyListeners();
@@ -346,10 +447,15 @@ class GpsTracker extends ChangeNotifier {
       } else if (s == 'recording' && state == RideTrackState.paused) {
         await resume();
       } else if (s == 'stopped' &&
+          state != RideTrackState.finishing &&
           state != RideTrackState.closed &&
           state != RideTrackState.idle) {
         await stopAndFinalize();
       }
+      return;
+    }
+    if (type == 'end_requested') {
+      await checkEndRequest();
       return;
     }
     if (type == 'permission_denied') {
@@ -358,9 +464,15 @@ class GpsTracker extends ChangeNotifier {
       notifyListeners();
       return;
     }
-    if (type == 'fix' &&
-        state == RideTrackState.recording &&
-        localRideId != null) {
+    if (type == 'fix') _enqueueFix(raw);
+  }
+
+  Future<void> _takeFix(Map raw, {bool quiet = false}) async {
+    final timeOfFix = (raw['time_ms'] as num?)?.toInt() ?? 0;
+    // Live events and the saved log overlap; each fix counts once.
+    if (timeOfFix <= _seenMs || raw['ride_id'] != localRideId) return;
+    if (state == RideTrackState.recording && localRideId != null) {
+      _seenMs = timeOfFix;
       final lat = (raw['lat'] as num?)?.toDouble();
       final lng = (raw['lng'] as num?)?.toDouble();
       final acc = (raw['accuracy'] as num?)?.toDouble() ?? 999.0;
@@ -421,9 +533,9 @@ class GpsTracker extends ChangeNotifier {
           'mono_ms': monoMs,
           'is_gap_after': 0,
         });
-        await _persistSummary();
+        if (!quiet) await _persistSummary();
       }
-      notifyListeners();
+      if (!quiet) notifyListeners();
     }
   }
 
@@ -443,6 +555,8 @@ class GpsTracker extends ChangeNotifier {
       segments.last.add((lat: lat, lng: lng));
       lastLat = lat;
       lastLng = lng;
+      _seq = (r['seq'] as int?) ?? _seq;
+      _seenMs = (r['time_ms'] as int?) ?? _seenMs;
     }
     if (segments.isEmpty) segments.add([]);
   }
@@ -485,6 +599,7 @@ class GpsTracker extends ChangeNotifier {
   @override
   void dispose() {
     _clockTimer?.cancel();
+    endRequested.dispose();
     _sub?.cancel();
     super.dispose();
   }

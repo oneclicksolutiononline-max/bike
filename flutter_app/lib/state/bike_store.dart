@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../api_client.dart';
+import '../data/answer_cache.dart';
 import '../services/notification_service.dart';
 import '../services/sync_engine.dart';
 import '../utils.dart';
@@ -16,11 +17,13 @@ enum DataSection { home, trips, money, reports, garage }
 
 /// Single source of truth for everything the tabs show.
 ///
-/// The server says when something changed, and only then is it read again.
-/// Without that live connection it is asked every [liveInterval].
+/// The server says which records changed, and only what was made from them is
+/// read again (see `BikeApi.get`). Without that live connection it is asked
+/// for changes, first after [liveInterval] and then less and less often.
 /// Listeners are only notified when something actually changed.
 class BikeStore extends ChangeNotifier {
-  static const liveInterval = Duration(seconds: 45);
+  static const liveInterval = Duration(seconds: 15);
+  static const slowestInterval = Duration(minutes: 5);
 
   /// Saved figures are shown only when the server takes longer than this.
   static const patience = Duration(milliseconds: 1200);
@@ -57,8 +60,14 @@ class BikeStore extends ChangeNotifier {
       ValueNotifier<LiveStatus>((online: true, at: null, updating: false));
   final Set<DataSection> _loaded = {};
   final Set<DataSection> _failed = {};
-  final Map<String, String> _seen = {};
+  final Map<String, Map<String, dynamic>> _seen = {};
   Timer? _timer;
+  Timer? _midnight;
+  Duration _wait = liveInterval;
+
+  /// The day the shown months were chosen on.
+  @visibleForTesting
+  String day = Fmt.todayYmd();
   bool _polling = false;
   bool _pollAgain = false;
   bool _disposed = false;
@@ -83,14 +92,15 @@ class BikeStore extends ChangeNotifier {
   List get alerts => (dash?['alerts'] as List?) ?? [];
   List get bikeAlerts => (dash?['bike_alerts'] as List?) ?? [];
 
-  /// Newest first. Empty while another month is open in Trips.
+  /// Newest first, whatever month is open in Trips.
   List<Map<String, dynamic>> get todaysTrips => [
-        for (final g in history)
-          if ((g as Map)['date'] == Fmt.todayYmd())
-            for (final i in (g['items'] as List?) ?? const [])
-              if ((i as Map)['kind'] == 'ride' && i['status'] != 'open')
-                Map<String, dynamic>.from(i),
+        if (dash?['today'] == indiaToday())
+          for (final t in (dash?['today_trips'] as List?) ?? const [])
+            if ((t as Map)['status'] != 'open') Map<String, dynamic>.from(t),
       ];
+
+  Map<String, dynamic>? get lastTrip =>
+      todaysTrips.firstOrNull ?? dash?['last_trip'] as Map<String, dynamic>?;
 
   /// How far the petrol left in the tank should last.
   double? get rangeKm {
@@ -117,45 +127,97 @@ class BikeStore extends ChangeNotifier {
 
   void startLive() {
     if (_disposed) return;
-    _timer?.cancel();
-    api.connect(pollNow);
-    _timer = Timer.periodic(liveInterval, (_) {
-      if (!api.isLive || sync.pendingCount > 0) pollNow();
-    });
+    api.connect(() => unawaited(pollNow()));
+    _newDay();
+    _soon();
   }
 
   void stopLive() {
     api.disconnect();
     _timer?.cancel();
-    _timer = null;
+    _midnight?.cancel();
+    _timer = _midnight = null;
   }
 
-  /// One silent refresh of the dashboard and the visible tab.
-  Future<void> pollNow() async {
+  /// Back to asking often: the app was opened or something changed.
+  void _soon() {
+    _wait = liveInterval;
+    _plan();
+  }
+
+  void _plan() {
+    _timer?.cancel();
     if (_disposed) return;
+    _timer = Timer(_wait, () async {
+      final timer = _timer;
+      final live = api.isLive;
+      if (live && sync.pendingCount > 0) await sync.flush();
+      final changed = !live && await _catchUp();
+      // Stopped or started again meanwhile.
+      if (timer != _timer) return;
+      _wait = live || changed ? liveInterval : _wait * 2;
+      if (_wait > slowestInterval) _wait = slowestInterval;
+      _plan();
+    });
+  }
+
+  /// At midnight "today", "this month" and days left change by themselves.
+  void _newDay() {
+    final before = day;
+    day = Fmt.todayYmd();
+    if (before != day) {
+      final (was, now) = (before.substring(0, 7), day.substring(0, 7));
+      if (tripsMonth == was && was != now) setTripsMonth(now);
+      if (moneyMonth == was && was != now) setMoneyMonth(now);
+      if (Fmt.ymd(reportAnchor) == before) setReport(anchor: DateTime.now());
+      _notify();
+    }
+    _midnight?.cancel();
+    final n = DateTime.now();
+    _midnight =
+        Timer(DateTime(n.year, n.month, n.day + 1, 0, 0, 2).difference(n), () {
+      _newDay();
+      unawaited(pollNow());
+    });
+  }
+
+  /// Sends what waits on the phone, then shows what changed.
+  Future<void> pollNow() => _catchUp();
+
+  /// Returns whether anything had changed.
+  Future<bool> _catchUp() async {
+    if (_disposed) return false;
     // A change that arrives during a read is read right after it.
     if (_polling) {
       _pollAgain = true;
-      return;
+      return false;
     }
     _polling = true;
+    var changed = false;
     try {
       do {
         _pollAgain = false;
         if (sync.pendingCount > 0) await sync.flush();
+        if (!api.isLive && await api.check() == true) changed = true;
         await refresh();
       } while (_pollAgain && !_disposed);
     } finally {
       _polling = false;
     }
+    return changed;
   }
 
-  /// Re-reads the dashboard and the visible tab.
-  Future<void> refresh() async {
-    await load(DataSection.home);
-    // Home also lists the latest rides.
-    await load(active == DataSection.home ? DataSection.trips : active);
-  }
+  /// Shows the dashboard and the visible tab as they are now. Only what
+  /// changed is read from the server.
+  Future<void> refresh() => Future.wait([
+        load(DataSection.home),
+        // On Home the trips are read once, so Trips opens at once and search
+        // finds them without the internet.
+        if (active != DataSection.home)
+          load(active)
+        else if (!_loaded.contains(DataSection.trips))
+          load(DataSection.trips),
+      ]);
 
   void open(DataSection s) {
     active = s;
@@ -307,9 +369,15 @@ class BikeStore extends ChangeNotifier {
         failed = true;
         return;
       }
-      final sig = jsonEncode(r.data);
-      if (_seen[cacheKey] == sig && !changed) return;
-      _seen[cacheKey] = sig;
+      // An answer that did not change is the same object.
+      final before = _seen[cacheKey];
+      if (!changed &&
+          before != null &&
+          (identical(before, r.data) ||
+              jsonEncode(before) == jsonEncode(r.data))) {
+        return;
+      }
+      _seen[cacheKey] = r.data;
       apply(r.data);
       changed = true;
     }
@@ -397,8 +465,7 @@ class BikeStore extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
-    api.disconnect();
-    _timer?.cancel();
+    stopLive();
     status.dispose();
     super.dispose();
   }

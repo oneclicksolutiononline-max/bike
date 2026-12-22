@@ -20,13 +20,16 @@ const clientIp = (request) => request.headers.get("CF-Connecting-IP") || "unknow
 const cleanEmail = (v) => String(v || "").trim().toLowerCase();
 const isEmail = (v) => v.length <= 120 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
 
+// Made once and never changed, so each running copy of this worker reads it a single time.
+let knownSecret = null;
 async function getSessionSecret(env) {
   if (env.SESSION_SECRET && env.SESSION_SECRET.length >= 16) return env.SESSION_SECRET;
+  if (knownSecret) return knownSecret;
   const saved = await getConfig(env, "session_secret");
-  if (saved) return saved;
+  if (saved) return (knownSecret = saved);
   const made = toHex(crypto.getRandomValues(new Uint8Array(32)));
-  await setConfig(env, "session_secret", made);
-  return made;
+  await env.DB.prepare("INSERT OR IGNORE INTO app_config (key, value, updated_at) VALUES ('session_secret', ?, ?)").bind(made, nowIso()).run();
+  return (knownSecret = await getConfig(env, "session_secret"));
 }
 
 // ---------- Limits on guessing ----------
@@ -58,9 +61,13 @@ async function startSession(env, user) {
   return jsonRes({ ok: true, authenticated: true, user: publicUser(user) }, 200, { "Set-Cookie": sessionCookie(token) });
 }
 
-async function currentUser(request, env) {
+async function sessionOf(request, env) {
   const token = getCookie(request, SESSION_COOKIE);
-  const payload = token ? await verifyToken(token, await getSessionSecret(env)) : null;
+  return token ? verifyToken(token, await getSessionSecret(env)) : null;
+}
+
+async function currentUser(request, env, payload = undefined) {
+  payload ??= await sessionOf(request, env);
   if (!payload) return null;
   // Sessions from before accounts belong to the original owner.
   if (payload.role === "owner" && !payload.uid && !payload.scope) {
@@ -321,6 +328,10 @@ async function handleAuth(request, env, path, method) {
   }
   if (path === "/api/auth/sign-out-everywhere") {
     await env.DB.prepare("UPDATE users SET session_version = session_version + 1 WHERE id = ?").bind(user.id).run();
+    // Their records' keeper stops believing the old sessions and closes the live connections.
+    const tell = () => env.USERS.get(env.USERS.idFromName(user.id)).fetch(
+      new Request("https://bike-api/internal/sign-out-everywhere", { method: "POST", headers: { "X-Internal-User": user.id } }));
+    await tell().catch(tell).catch((e) => logEvent("sign_out_not_told", { error: String(e?.message || e).slice(0, 160) }));
     return jsonRes({ ok: true }, 200, { "Set-Cookie": sessionCookie("", 0) });
   }
   return errRes("Not found", 404);
@@ -361,7 +372,10 @@ export default {
       if (path === "/api/health" && method === "GET") return jsonRes({ ok: true, service: "bike-api", ts: nowIso() });
       if (path.startsWith("/api/auth/")) return await handleAuth(request, env, path, method);
 
-      const user = await currentUser(request, env);
+      const session = await sessionOf(request, env);
+      // The keeper of the records checks the session version itself, without the accounts database.
+      const direct = session?.role === "user" && session.uid && path !== "/api/profile";
+      const user = direct ? { id: session.uid, session_version: session.sv } : session && (await currentUser(request, env, session));
       if (!user) return errRes("Please sign in.", 401, { needs_auth: true });
       if (path === "/api/profile") return await handleProfile(request, env, user, method);
 
@@ -370,7 +384,8 @@ export default {
       for (const h of [...headers.keys()]) if (h.toLowerCase().startsWith("x-internal-")) headers.delete(h);
       headers.delete("Cookie");
       headers.set("X-Internal-User", user.id);
-      if (user.legacy === 1) headers.set("X-Internal-Legacy", "1");
+      headers.set("X-Internal-Session", String(user.session_version));
+      headers.set("X-Internal-Until", String(session.exp));
       const step = headers.get("X-Step-Up-Token");
       if (step) {
         const t = await verifyToken(step, await getSessionSecret(env));

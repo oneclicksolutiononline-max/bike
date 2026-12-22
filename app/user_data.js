@@ -1,6 +1,7 @@
 // One Durable Object per account. Its SQLite database holds only that person's data.
-import { handleUserRequest, errRes, logEvent, toIstDateStr } from "./user_api.js";
+import { handleUserRequest, errRes, jsonRes, logEvent, toIstDateStr } from "./user_api.js";
 import { USER_SCHEMA } from "./user_schema.js";
+import { DAY, Lru, Revisions, SYNC_SCHEMA, depsOf, difference } from "./sync.js";
 
 /** The part of the D1 interface that user_api.js uses, on this object's own SQLite. */
 function databaseOf(storage) {
@@ -43,6 +44,8 @@ function mediaOf(bucket, userId) {
 // Columns added after the first accounts were made.
 const ADDED_COLUMNS = [["rides", "stats_json", "TEXT"]];
 
+const SCHEMA_MARK = String([...JSON.stringify([USER_SCHEMA, ADDED_COLUMNS, SYNC_SCHEMA])].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) | 0, 7));
+
 // Copied once for the account that owns the data from before accounts existed.
 const LEGACY_TABLES = [
   "bikes", "readings", "rides", "ride_jobs", "ride_expenses", "income_entries", "fuel_logs", "vendors", "items",
@@ -50,15 +53,16 @@ const LEGACY_TABLES = [
   "media_files", "route_traces", "integrations", "ai_usage_logs", "sync_conflicts",
 ];
 
-// Answers that depend only on this person's records and today's date.
-const KEEPABLE = /^\/api\/(dashboard|history|transactions|reports|documents|services|items|vendors|fuel|maintenance|bikes|places|integrations|income\/sources|trips\/months|rides\/[^/]+)$/;
-// Sent as POST, but change nothing.
-const CHANGES_NOTHING = /^\/api\/routes\/compute$/;
-const KEEP_AT_MOST = 40;
+// How long a session is believed without asking the accounts database again. Signing out
+// everywhere tells this object at once; this is only the limit if that message is lost.
+const TRUST_MS = 10 * 60 * 1000;
+// Longer lists of changes are not worth a header: the phone checks everything instead.
+const HEADER_MAX = 3000;
 
 /**
- * Every change of this person's records gets the next number. The tag made of it says whether
- * what a phone already has is still right, and is pushed to open apps, so nobody has to keep asking.
+ * Holds one person's records, knows the number of the last change of each kind, bike and
+ * month (sync.js), and tells open apps which of them changed. Answers and the sums inside
+ * them are made again only when something they were made from has changed.
  */
 export class UserData {
   constructor(state, env) {
@@ -66,51 +70,107 @@ export class UserData {
     this.env = env;
     this.db = databaseOf(state.storage);
     this.ready = false;
-    this.kept = { tag: null, answers: new Map() };
+    this.writing = 0;
+    this.session = null;
+    this.sessionChecks = 0;
+    this.answers = new Lru(60, 6e6);
+    this.parts = new Lru(160, 6e6);
+    this.version = String(env.VERSION?.id || "dev").slice(0, 8);
+  }
+
+  /** An object wakes up often; its tables only need a look after an update of this code. */
+  upToDate() {
+    const { sql } = this.state.storage;
+    if (!sql.exec("SELECT 1 FROM sqlite_master WHERE name = 'app_config'").toArray().length) return false;
+    return sql.exec("SELECT value FROM app_config WHERE key = 'schema'").toArray()[0]?.value === SCHEMA_MARK;
   }
 
   async prepare(legacy) {
     if (this.ready) return;
     await this.state.blockConcurrencyWhile(async () => {
+      if (this.ready) return;
       const sql = this.state.storage.sql;
-      this.state.storage.transactionSync(() => {
+      if (!this.upToDate()) this.state.storage.transactionSync(() => {
         for (const s of USER_SCHEMA) sql.exec(s);
         for (const [table, column, type] of ADDED_COLUMNS) {
           const has = sql.exec(`PRAGMA table_info(${table})`).toArray().some((c) => c.name === column);
           if (!has) sql.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`).toArray();
         }
+        for (const t of sql.exec("SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'sync_%'").toArray()) sql.exec(`DROP TRIGGER ${t.name}`);
+        for (const s of SYNC_SCHEMA) sql.exec(s);
+        sql.exec("INSERT OR REPLACE INTO app_config (key, value, updated_at) VALUES ('schema', ?, ?)", SCHEMA_MARK, new Date().toISOString()).toArray();
       });
       const done = sql.exec("SELECT value FROM app_config WHERE key = 'legacy_import'").toArray()[0];
       if (legacy && !done) await this.importLegacy();
-      this.rev = Number(sql.exec("SELECT value FROM app_config WHERE key = 'rev'").toArray()[0]?.value || 0);
+      const rows = sql.exec("SELECT * FROM revisions").toArray();
+      const saved = Number(sql.exec("SELECT value FROM app_config WHERE key = 'rev'").toArray()[0].value);
+      this.revisions = new Revisions();
+      this.revisions.load(rows);
+      // After a stop between a change and its announcement the records are ahead.
+      this.rev = rows.reduce((n, r) => Math.max(n, r.rev), saved);
+      if (this.rev !== saved) this.saveRev();
       this.ready = true;
     });
   }
 
-  /** Number of the last change, today's date in India, and the server version. */
-  tag() {
-    return `${this.rev}.${toIstDateStr(null)}.${String(this.env.VERSION?.id || "dev").slice(0, 8)}`;
+  // ---------- Changes ----------
+  saveRev() {
+    this.state.storage.sql.exec("UPDATE app_config SET value = ?, updated_at = ? WHERE key = 'rev'", String(this.rev), new Date().toISOString()).toArray();
   }
 
-  changed() {
+  /** Takes up what was changed since the last time, and tells every open app. */
+  settle() {
+    const rows = this.state.storage.sql.exec("SELECT * FROM revisions WHERE rev > ?", this.rev).toArray();
+    if (!rows.length) return null;
+    const from = this.rev;
     this.rev += 1;
-    this.state.storage.sql.exec("INSERT OR REPLACE INTO app_config (key, value, updated_at) VALUES ('rev', ?, ?)", String(this.rev), new Date().toISOString()).toArray();
-    const tag = this.tag();
+    this.saveRev();
+    this.revisions.load(rows);
+    const news = this.news(rows.map((r) => `${r.bike_id}|${r.module}|${r.period}`), from);
+    const text = JSON.stringify(news);
     for (const ws of this.state.getWebSockets?.() ?? []) {
+      const about = ws.deserializeAttachment?.() || {};
       try {
-        ws.send(tag);
+        if (about.until && about.until < Date.now()) ws.close(4001, "signed out");
+        else ws.send(about.v === 2 ? text : this.globalTag());
       } catch {
         // That app has just gone away.
       }
     }
+    return news;
   }
 
-  connect(request) {
+  /** [changed] is null when the phone has to check everything it has. */
+  news(changed, from) {
+    return { rev: this.rev, from, version: this.version, day: toIstDateStr(null), changed };
+  }
+
+  newsSince(url) {
+    const since = Number(url.searchParams.get("since") ?? NaN);
+    const known = since >= 0 && since <= this.rev && url.searchParams.get("version") === this.version;
+    return this.news(known ? this.revisions.since(since) : null, known ? since : null);
+  }
+
+  /** Read by app versions that know only one number for everything. */
+  globalTag() {
+    return `${this.rev}.${toIstDateStr(null)}.${this.version}`;
+  }
+
+  tagOf(deps) {
+    // A read can come in the middle of someone else's change.
+    if (this.writing) this.settle();
+    return `${this.revisions.newest(deps)}.${deps.includes(DAY) ? toIstDateStr(null) : "-"}.${this.version}`;
+  }
+
+  // ---------- Live connection ----------
+  connect(request, url) {
     if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") return errRes("This address is for live updates.", 426);
     const { 0: client, 1: server } = new WebSocketPair();
+    const v = url.searchParams.get("v") === "2" ? 2 : 1;
     // The object may sleep while phones stay connected.
     this.state.acceptWebSocket(server);
-    server.send(this.tag());
+    server.serializeAttachment({ v, until: Number(request.headers.get("X-Internal-Until")) * 1000 || null });
+    server.send(v === 2 ? JSON.stringify(this.newsSince(url)) : this.globalTag());
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -124,23 +184,70 @@ export class UserData {
     }
   }
 
-  /** Runs [make] only when neither the phone nor this object has the current answer. */
-  async answer(request, path, make) {
-    const tag = this.tag();
-    const headers = { ETag: tag, "Cache-Control": "no-store" };
-    if (request.headers.get("If-None-Match") === tag) return new Response(null, { status: 304, headers });
-    if (this.kept.tag !== tag) this.kept = { tag, answers: new Map() };
-    const { answers } = this.kept;
-    const key = path + new URL(request.url).search;
-    let body = answers.get(key);
-    if (body === undefined) {
+  // ---------- Sessions ----------
+  /** Whether sessions of version [sv] are still good. Asks the accounts database only now and then. */
+  async allows(userId, sv) {
+    const known = this.session;
+    if (known && known.sv === sv && Date.now() < known.until) return true;
+    for (;;) {
+      const check = this.sessionChecks;
+      const user = await this.env.DB.prepare("SELECT session_version, legacy FROM users WHERE id = ?").bind(userId).first();
+      // Signed out everywhere while asking: that answer may be from before.
+      if (check !== this.sessionChecks) continue;
+      this.session = user ? { sv: user.session_version, legacy: user.legacy === 1, until: Date.now() + TRUST_MS } : null;
+      return user?.session_version === sv;
+    }
+  }
+
+  signOutEverywhere() {
+    this.session = null;
+    this.sessionChecks++;
+    for (const ws of this.state.getWebSockets?.() ?? []) {
+      try {
+        ws.close(4001, "signed out");
+      } catch {
+        // Already closed.
+      }
+    }
+    return jsonRes({ ok: true });
+  }
+
+  // ---------- Reading ----------
+  /** One sum or list inside an answer, made again only after a change in [deps]. */
+  async part(name, deps, make) {
+    const tag = this.tagOf(deps);
+    const hit = this.parts.get(name);
+    if (hit?.tag === tag) return hit.value;
+    const value = await make();
+    if (this.tagOf(deps) === tag) this.parts.set(name, { tag, value }, JSON.stringify(value ?? null).length);
+    return value;
+  }
+
+  async answer(request, url, deps, make) {
+    const modern = request.headers.get("X-Sync") === "2";
+    const has = request.headers.get("If-None-Match");
+    const tag = this.tagOf(deps);
+    const headers = { "Cache-Control": "no-store", ETag: modern ? tag : this.globalTag() };
+    if (modern) Object.assign(headers, { "X-Rev": String(this.rev), "X-Deps": deps.join(" ") });
+    if (has === headers.ETag) return new Response(null, { status: 304, headers });
+
+    const key = url.pathname + url.search;
+    let kept = this.answers.get(key);
+    if (kept?.tag !== tag) {
       const res = await make();
       if (res.status !== 200) return res;
-      body = await res.text();
-      if (answers.size >= KEEP_AT_MOST) answers.delete(answers.keys().next().value);
-      if (this.tag() === tag) answers.set(key, body);
+      const body = await res.text();
+      const before = kept && { tag: kept.tag, body: kept.body };
+      kept = { tag, body, before };
+      // Something may have changed while it was being made; then it is not kept and is marked as older.
+      if (this.tagOf(deps) === tag) this.answers.set(key, kept, body.length + (before?.body.length || 0));
     }
-    return new Response(body, { headers: { ...headers, "Content-Type": "application/json; charset=utf-8" } });
+    headers["Content-Type"] = "application/json; charset=utf-8";
+    if (modern && has && kept.before?.tag === has) {
+      const change = JSON.stringify(difference(JSON.parse(kept.before.body), JSON.parse(kept.body)) ?? { o: {} });
+      if (change.length < kept.body.length * 0.6) return new Response(change, { headers: { ...headers, "X-Change-Of": has } });
+    }
+    return new Response(kept.body, { headers });
   }
 
   async importLegacy() {
@@ -169,25 +276,46 @@ export class UserData {
   async fetch(request) {
     const userId = request.headers.get("X-Internal-User");
     if (!userId) return errRes("Please sign in.", 401, { needs_auth: true });
-    const legacy = request.headers.get("X-Internal-Legacy") === "1";
+    const url = new URL(request.url);
+    const path = url.pathname;
+    if (path === "/internal/sign-out-everywhere") return this.signOutEverywhere();
+    if (!(await this.allows(userId, Number(request.headers.get("X-Internal-Session"))))) {
+      return errRes("Please sign in.", 401, { needs_auth: true });
+    }
+    const { legacy } = this.session ?? {};
     await this.prepare(legacy);
     const own = mediaOf(this.env.MEDIA, userId);
     // Photos from before accounts keep their old place.
     const media = legacy
       ? { ...own, get: async (key) => (await own.get(key)) ?? this.env.MEDIA.get(key) }
       : own;
-    const path = new URL(request.url).pathname;
-    if (path === "/api/live") return this.connect(request);
+    if (path === "/api/live") return this.connect(request, url);
+    if (path === "/api/sync" && request.method === "GET") return jsonRes({ ok: true, ...this.newsSince(url) });
     const make = () => handleUserRequest(request, {
       DB: this.db,
       MEDIA: media,
       CREDENTIALS_MASTER_KEY: this.env.CREDENTIALS_MASTER_KEY,
+      part: (name, deps, run) => this.part(name, deps, run),
     });
-    if (request.method === "GET") return KEEPABLE.test(path) ? this.answer(request, path, make) : make();
-    const res = await make();
-    if (res.status < 400 && !CHANGES_NOTHING.test(path)) this.changed();
+    if (request.method === "GET") {
+      const deps = depsOf(url, toIstDateStr(null));
+      return deps ? this.answer(request, url, deps, make) : make();
+    }
+    this.writing++;
+    let res, news;
+    try {
+      res = await make();
+    } finally {
+      this.writing--;
+      // Also after a failure: whatever was saved before it counts.
+      news = this.settle();
+    }
     const out = new Response(res.body, res);
-    out.headers.set("X-Data-Tag", this.tag());
+    out.headers.set("X-Data-Tag", this.globalTag());
+    if (news) {
+      const text = JSON.stringify(news);
+      out.headers.set("X-News", text.length > HEADER_MAX ? JSON.stringify({ ...news, changed: null }) : text);
+    }
     return out;
   }
 }

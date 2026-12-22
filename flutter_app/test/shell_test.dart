@@ -273,7 +273,7 @@ void main() {
     await t.pumpAndSettle();
     expect(find.textContaining('25,000 km run', findRichText: true),
         findsOneWidget);
-    expect(app.api.requests.length, 2);
+    expect(app.api.requests.length, 1);
     await t.pumpWidget(const SizedBox());
   });
 

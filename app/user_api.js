@@ -1,6 +1,8 @@
 // My Bike: everything a signed-in person can do with their own data.
 // Runs inside that person's own database (see user_data.js).
 
+import { ALERT_DEPS, DAY, monthsBetween, reportDates } from "./sync.js";
+
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
 const MAX_MEDIA_BYTES = 10 * 1024 * 1024; // 10 MB
 
@@ -254,36 +256,47 @@ async function repriceRides(env, bikeId, fromDate) {
   for (let i = 0; i < stmts.length; i += 50) await env.DB.batch(stmts.slice(i, i + 50));
 }
 
+// A date or month as a range, so the index on the date is used (LIKE cannot).
+const during = (prefix) => [prefix, `${prefix}~`];
+const DURING = "business_date >= ? AND business_date < ?";
+
 /** Everything spent on and earned with a bike since it was added. */
 async function getLifetime(env, bikeId) {
-  const one = async (sql) => (await env.DB.prepare(sql).bind(bikeId).first()) || {};
+  const one = (module, sql) => env.part(`life:${module}:${bikeId}`, [`${bikeId}|${module}|*`], async () => (await env.DB.prepare(sql).bind(bikeId).first()) || {});
   const [fuel, maint, exp, docs, jobs, income, rides] = await Promise.all([
-    one("SELECT COALESCE(SUM(amount_paise),0) AS p, COALESCE(SUM(qty_ml),0) AS ml, MIN(business_date) AS d FROM fuel_logs WHERE bike_id = ?"),
-    one("SELECT COALESCE(SUM(total_paise),0) AS p, MIN(business_date) AS d FROM maintenance_bills WHERE bike_id = ?"),
-    one("SELECT COALESCE(SUM(amount_paise),0) AS p, MIN(business_date) AS d FROM ride_expenses WHERE bike_id = ?"),
-    one("SELECT COALESCE(SUM(cost_paise),0) AS p FROM documents WHERE bike_id = ?"),
-    one("SELECT COALESCE(SUM(net_receipts_paise),0) AS p, COALESCE(SUM(tolls_paise + parking_paise + other_cost_paise),0) AS c, MIN(business_date) AS d FROM ride_jobs WHERE bike_id = ?"),
-    one("SELECT COALESCE(SUM(amount_paise),0) AS p, MIN(business_date) AS d FROM income_entries WHERE bike_id = ?"),
-    one("SELECT COALESCE(SUM(distance_m),0) AS m, COUNT(*) AS n, MIN(business_date) AS d FROM rides WHERE bike_id = ? AND status != 'open'"),
+    one("fuel", "SELECT COALESCE(SUM(amount_paise),0) AS p, COALESCE(SUM(qty_ml),0) AS ml, MIN(business_date) AS d FROM fuel_logs WHERE bike_id = ?"),
+    one("bills", "SELECT COALESCE(SUM(total_paise),0) AS p, MIN(business_date) AS d FROM maintenance_bills WHERE bike_id = ?"),
+    one("expenses", "SELECT COALESCE(SUM(amount_paise),0) AS p, MIN(business_date) AS d FROM ride_expenses WHERE bike_id = ?"),
+    one("documents", "SELECT COALESCE(SUM(cost_paise),0) AS p FROM documents WHERE bike_id = ?"),
+    one("jobs", "SELECT COALESCE(SUM(net_receipts_paise),0) AS p, COALESCE(SUM(tolls_paise + parking_paise + other_cost_paise),0) AS c, MIN(business_date) AS d FROM ride_jobs WHERE bike_id = ?"),
+    one("income", "SELECT COALESCE(SUM(amount_paise),0) AS p, MIN(business_date) AS d FROM income_entries WHERE bike_id = ?"),
+    one("rides", "SELECT COALESCE(SUM(distance_m),0) AS m, COUNT(*) AS n, MIN(business_date) AS d, COALESCE(SUM(gps_distance_m),0) AS gps FROM rides WHERE bike_id = ? AND status != 'open'"),
   ]);
   const other = exp.p + docs.p + jobs.c;
   const spent = fuel.p + maint.p + other;
   const earned = jobs.p + income.p;
   const since = [fuel.d, maint.d, exp.d, jobs.d, income.d, rides.d].filter(Boolean).sort()[0] || null;
   return {
-    since,
-    fuel_paise: fuel.p, fuel_ml: fuel.ml, maint_paise: maint.p, other_paise: other,
-    spent_paise: spent, income_paise: earned, balance_paise: earned - spent,
-    distance_m: rides.m, trips: rides.n,
+    gps_m: rides.gps,
+    lifetime: {
+      since,
+      fuel_paise: fuel.p, fuel_ml: fuel.ml, maint_paise: maint.p, other_paise: other,
+      spent_paise: spent, income_paise: earned, balance_paise: earned - spent,
+      distance_m: rides.m, trips: rides.n,
+    },
   };
 }
 
-async function sumIncome(env, bikeId, datePrefix) {
-  const [jobs, inc] = await Promise.all([
-    env.DB.prepare("SELECT COALESCE(SUM(net_receipts_paise),0) AS p FROM ride_jobs WHERE bike_id = ? AND business_date LIKE ?").bind(bikeId, datePrefix + "%").first(),
-    env.DB.prepare("SELECT COALESCE(SUM(amount_paise),0) AS p FROM income_entries WHERE bike_id = ? AND business_date LIKE ?").bind(bikeId, datePrefix + "%").first(),
-  ]);
-  return (jobs?.p || 0) + (inc?.p || 0);
+
+/** Trips as lists show them: numbered from 1 each day, without the long route lines. */
+function tripRows(rows) {
+  const perDay = {};
+  for (const r of rows) (perDay[r.business_date] ||= []).push(r);
+  return rows.map((r) => {
+    const day = perDay[r.business_date];
+    const { track_polyline: _track, planned_polyline: _plan, ...rest } = r;
+    return { kind: "ride", ...rest, trip_no: day.length - day.indexOf(r), stops: safeJsonParse(r.stops_json, []) };
+  });
 }
 
 async function getOpenRide(env, bikeId) {
@@ -1288,6 +1301,8 @@ export async function handleUserRequest(request, env) {
     const url = new URL(request.url);
     const path = url.pathname;
     const method = request.method.toUpperCase();
+    // Keeps parts of an answer until the records they come from change (user_data.js).
+    env.part ??= (_name, _deps, make) => make();
 
     try {
       const idemKey = request.headers.get("X-Idempotency-Key");
@@ -1856,81 +1871,69 @@ export async function handleUserRequest(request, env) {
 
       // ---------- Dashboard (Home / आज tab) ----------
       if (path === "/api/dashboard" && method === "GET") {
-        const bikesRes = await env.DB.prepare("SELECT * FROM bikes WHERE is_active = 1 ORDER BY created_at ASC").all();
-        const bikes = bikesRes.results || [];
-        const alerts = await buildAlerts(env);
-        const ai = await getAiQuota(env);
         const today = todayIst();
-        const conflictRow = await env.DB.prepare("SELECT COUNT(*) AS cnt FROM sync_conflicts WHERE resolved = 0").first();
-
+        const [bikes, alerts, ai, conflicts] = await Promise.all([
+          env.part("bikes", ["*|bikes|*"], async () => (await env.DB.prepare("SELECT * FROM bikes WHERE is_active = 1 ORDER BY created_at ASC").all()).results || []),
+          env.part("alerts", ALERT_DEPS, () => buildAlerts(env)),
+          env.part("ai", ["-|config|*", "-|integrations|*", DAY], () => getAiQuota(env)),
+          env.part("conflicts", ["-|conflicts|*"], async () => (await env.DB.prepare("SELECT COUNT(*) AS cnt FROM sync_conflicts WHERE resolved = 0").first())?.cnt || 0),
+        ]);
         if (bikes.length === 0) {
-          return jsonRes({ ok: true, bikes: [], selected_bike: null, alerts, alert_count: alerts.length, open_conflicts_count: conflictRow?.cnt || 0, ai, today });
+          return jsonRes({ ok: true, bikes: [], selected_bike: null, alerts, alert_count: alerts.length, open_conflicts_count: conflicts, ai, today });
         }
 
         const reqBikeId = url.searchParams.get("bike_id");
         const bike = bikes.find((b) => b.id === reqBikeId) || bikes[0];
-        const latestReading = await getLatestReading(env, bike.id);
-        const latestOdoM = latestReading ? latestReading.odo_m : (bike.meter_working === 0 ? null : bike.initial_odo_m);
-        const openRide = await getOpenRide(env, bike.id);
+        const monthPrefix = today.slice(0, 7);
+        const month = during(monthPrefix);
+        /** One query on one kind of record, in all months or only in this one. */
+        const of = (name, module, period, sql, { all = false, args = [], day = false } = {}) => env.part(
+          `dash:${name}:${bike.id}${period === "*" ? "" : `:${period}`}`, [`${bike.id}|${module}|${period}`, ...(day ? [DAY] : [])], async () => {
+            const q = env.DB.prepare(sql).bind(bike.id, ...args);
+            return all ? (await q.all()).results || [] : (await q.first()) || {};
+          });
+        const inMonth = (name, module, sql) => of(name, module, monthPrefix, `${sql} WHERE bike_id = ? AND ${DURING}`, { args: month });
 
-        const todayRidesRes = await env.DB.prepare(
-          "SELECT * FROM rides WHERE bike_id = ? AND business_date = ? ORDER BY start_at DESC"
-        ).bind(bike.id, today).all();
-        const todayRides = todayRidesRes.results || [];
+        const [place, todayRides, lastTrip, monthRides, monthFuel, monthMaint, monthJobs, todayJobs, monthIncome, todayIncome, monthOther,
+          fuelLogs, life, recRides, recFuel, recBills] = await Promise.all([
+          env.part(`dash:place:${bike.id}`, [`${bike.id}|bikes|*`, `${bike.id}|readings|*`, `${bike.id}|rides|*`], async () => {
+            const latest = await getLatestReading(env, bike.id);
+            const open = await getOpenRide(env, bike.id);
+            return {
+              latest, current: await getCurrentOdoM(env, bike, latest),
+              open: open ? { ...open, trip_no: await getTripNo(env, open) } : null,
+            };
+          }),
+          of("today", "rides", monthPrefix, "SELECT * FROM rides WHERE bike_id = ? AND business_date = ? ORDER BY start_at DESC, id DESC", { all: true, args: [today], day: true })
+            .then(tripRows),
+          of("last", "rides", "*", "SELECT id, business_date, end_place FROM rides WHERE bike_id = ? AND status != 'open' ORDER BY start_at DESC LIMIT 1"),
+          inMonth("m-rides", "rides", "SELECT COALESCE(SUM(CASE WHEN status != 'open' THEN distance_m END), 0) AS total_m, COUNT(CASE WHEN status != 'open' THEN 1 END) AS cnt FROM rides"),
+          inMonth("m-fuel", "fuel", "SELECT COALESCE(SUM(amount_paise), 0) AS amt, COALESCE(SUM(qty_ml), 0) AS qty FROM fuel_logs"),
+          inMonth("m-maint", "bills", "SELECT COALESCE(SUM(total_paise), 0) AS amt FROM maintenance_bills"),
+          inMonth("m-jobs", "jobs", "SELECT COALESCE(SUM(net_earnings_paise), 0) AS net_earn, COALESCE(SUM(net_receipts_paise), 0) AS net_rcpt FROM ride_jobs"),
+          of("t-jobs", "jobs", monthPrefix, "SELECT COALESCE(SUM(net_earnings_paise), 0) AS net_earn, COALESCE(SUM(net_receipts_paise), 0) AS net_rcpt FROM ride_jobs WHERE bike_id = ? AND business_date = ?", { args: [today], day: true }),
+          inMonth("m-income", "income", "SELECT COALESCE(SUM(amount_paise), 0) AS p FROM income_entries"),
+          of("t-income", "income", monthPrefix, "SELECT COALESCE(SUM(amount_paise), 0) AS p FROM income_entries WHERE bike_id = ? AND business_date = ?", { args: [today], day: true }),
+          inMonth("m-other", "expenses", "SELECT COALESCE(SUM(amount_paise), 0) AS p FROM ride_expenses"),
+          of("fuel", "fuel", "*", "SELECT * FROM fuel_logs WHERE bike_id = ? ORDER BY COALESCE(odo_m, -1) DESC, filled_at DESC", { all: true }),
+          getLifetime(env, bike.id),
+          of("r-rides", "rides", "*", "SELECT id, 'ride' AS kind, business_date, start_at AS ts, start_odo_m, end_odo_m, distance_m, gps_distance_m, distance_source, ride_purpose, start_place, end_place, status, close_method FROM rides WHERE bike_id = ? ORDER BY start_at DESC LIMIT 5", { all: true }),
+          of("r-fuel", "fuel", "*", "SELECT id, 'fuel' AS kind, business_date, filled_at AS ts, odo_m, qty_ml, amount_paise, pump_name, is_full_tank FROM fuel_logs WHERE bike_id = ? ORDER BY filled_at DESC LIMIT 5", { all: true }),
+          of("r-bills", "bills", "*", "SELECT id, 'bill' AS kind, business_date, created_at AS ts, odo_m, total_paise, vendor_name FROM maintenance_bills WHERE bike_id = ? ORDER BY created_at DESC LIMIT 5", { all: true }),
+        ]);
+        const latestReading = place.latest;
+        const latestOdoM = latestReading ? latestReading.odo_m : (bike.meter_working === 0 ? null : bike.initial_odo_m);
+        const currentOdoM = place.current;
         const todayCompletedM = todayRides
           .filter((r) => r.status !== "open" && r.distance_m !== null && r.distance_m !== undefined)
           .reduce((s, r) => s + r.distance_m, 0);
-        const todayEstFuelPaise = todayRides
-          .reduce((s, r) => s + (r.est_fuel_cost_paise || 0), 0);
-
-        const todayJobsRes = await env.DB.prepare(
-          "SELECT COALESCE(SUM(net_earnings_paise), 0) AS net_earn, COALESCE(SUM(net_receipts_paise), 0) AS net_rcpt FROM ride_jobs WHERE bike_id = ? AND business_date = ?"
-        ).bind(bike.id, today).first();
-
-        const gpsTotalRow = await env.DB.prepare(
-          "SELECT COALESCE(SUM(gps_distance_m), 0) AS gps_sum FROM rides WHERE bike_id = ? AND status != 'open' AND gps_distance_m IS NOT NULL"
-        ).bind(bike.id).first();
-        const totalGpsM = gpsTotalRow?.gps_sum || 0;
+        const todayEstFuelPaise = todayRides.reduce((s, r) => s + (r.est_fuel_cost_paise || 0), 0);
+        const totalGpsM = life.gps_m;
         const virtualOdoM = (bike.virtual_odo_base_m !== null && bike.virtual_odo_base_m !== undefined)
           ? (bike.virtual_odo_base_m + totalGpsM)
           : null;
-
-        const monthPrefix = today.slice(0, 7);
-        const monthRidesRes = await env.DB.prepare(
-          "SELECT COALESCE(SUM(distance_m), 0) AS total_m, COUNT(*) AS cnt FROM rides WHERE bike_id = ? AND business_date LIKE ? AND status != 'open'"
-        ).bind(bike.id, monthPrefix + "%").first();
-        const monthFuelRes = await env.DB.prepare(
-          "SELECT COALESCE(SUM(amount_paise), 0) AS amt, COALESCE(SUM(qty_ml), 0) AS qty FROM fuel_logs WHERE bike_id = ? AND business_date LIKE ?"
-        ).bind(bike.id, monthPrefix + "%").first();
-        const monthMaintRes = await env.DB.prepare(
-          "SELECT COALESCE(SUM(total_paise), 0) AS amt FROM maintenance_bills WHERE bike_id = ? AND business_date LIKE ?"
-        ).bind(bike.id, monthPrefix + "%").first();
-        const monthJobsRes = await env.DB.prepare(
-          "SELECT COALESCE(SUM(net_earnings_paise), 0) AS net_earn, COALESCE(SUM(net_receipts_paise), 0) AS net_rcpt FROM ride_jobs WHERE bike_id = ? AND business_date LIKE ?"
-        ).bind(bike.id, monthPrefix + "%").first();
-
-        const fuelLogsRes = await env.DB.prepare(
-          "SELECT * FROM fuel_logs WHERE bike_id = ? ORDER BY COALESCE(odo_m, -1) DESC, filled_at DESC"
-        ).bind(bike.id).all();
-        const currentOdoM = await getCurrentOdoM(env, bike, latestReading);
-        const fuelAnalytics = computeFuelAnalytics(bike, fuelLogsRes.results || [], currentOdoM);
-        const [lifetime, todayIncomePaise, monthIncomePaise, monthOther] = await Promise.all([
-          getLifetime(env, bike.id),
-          sumIncome(env, bike.id, today),
-          sumIncome(env, bike.id, monthPrefix),
-          env.DB.prepare("SELECT COALESCE(SUM(amount_paise),0) AS p FROM ride_expenses WHERE bike_id = ? AND business_date LIKE ?").bind(bike.id, monthPrefix + "%").first(),
-        ]);
-
-        const recRides = await env.DB.prepare(
-          "SELECT id, 'ride' AS kind, business_date, start_at AS ts, start_odo_m, end_odo_m, distance_m, gps_distance_m, distance_source, ride_purpose, start_place, end_place, status, close_method FROM rides WHERE bike_id = ? ORDER BY start_at DESC LIMIT 5"
-        ).bind(bike.id).all();
-        const recFuel = await env.DB.prepare(
-          "SELECT id, 'fuel' AS kind, business_date, filled_at AS ts, odo_m, qty_ml, amount_paise, pump_name, is_full_tank FROM fuel_logs WHERE bike_id = ? ORDER BY filled_at DESC LIMIT 5"
-        ).bind(bike.id).all();
-        const recBills = await env.DB.prepare(
-          "SELECT id, 'bill' AS kind, business_date, created_at AS ts, odo_m, total_paise, vendor_name FROM maintenance_bills WHERE bike_id = ? ORDER BY created_at DESC LIMIT 5"
-        ).bind(bike.id).all();
-        const activity = [...(recRides.results || []), ...(recFuel.results || []), ...(recBills.results || [])]
+        const fuelAnalytics = computeFuelAnalytics(bike, fuelLogs, currentOdoM);
+        const activity = [...recRides, ...recFuel, ...recBills]
           .sort((a, b) => (b.ts || "").localeCompare(a.ts || ""))
           .slice(0, 6);
 
@@ -1943,33 +1946,36 @@ export async function handleUserRequest(request, env) {
           latest_reading: latestReading,
           latest_odo_m: latestOdoM,
           current_odo_m: currentOdoM,
-          lifetime,
-          today_income_paise: todayIncomePaise,
+          lifetime: life.lifetime,
+          today_income_paise: todayJobs.net_rcpt + todayIncome.p,
+          // Whatever month is open in Trips.
+          today_trips: todayRides,
+          last_trip: lastTrip.id ? lastTrip : null,
           total_gps_m: totalGpsM,
           virtual_odo_m: virtualOdoM,
-          open_ride: openRide ? { ...openRide, trip_no: await getTripNo(env, openRide) } : null,
+          open_ride: place.open,
           today_completed_m: todayCompletedM,
           today_ride_count: todayRides.length,
           today_est_fuel_paise: todayEstFuelPaise,
-          today_net_earnings_paise: todayJobsRes?.net_earn || 0,
-          today_net_receipts_paise: todayJobsRes?.net_rcpt || 0,
+          today_net_earnings_paise: todayJobs.net_earn,
+          today_net_receipts_paise: todayJobs.net_rcpt,
           month_summary: {
             month: monthPrefix,
-            distance_m: monthRidesRes?.total_m || 0,
-            rides: monthRidesRes?.cnt || 0,
-            fuel_paise: monthFuelRes?.amt || 0,
-            fuel_ml: monthFuelRes?.qty || 0,
-            maint_paise: monthMaintRes?.amt || 0,
-            other_paise: monthOther?.p || 0,
-            income_paise: monthIncomePaise,
-            net_earnings_paise: monthJobsRes?.net_earn || 0,
-            net_receipts_paise: monthJobsRes?.net_rcpt || 0,
+            distance_m: monthRides.total_m,
+            rides: monthRides.cnt,
+            fuel_paise: monthFuel.amt,
+            fuel_ml: monthFuel.qty,
+            maint_paise: monthMaint.amt,
+            other_paise: monthOther.p,
+            income_paise: monthJobs.net_rcpt + monthIncome.p,
+            net_earnings_paise: monthJobs.net_earn,
+            net_receipts_paise: monthJobs.net_rcpt,
           },
           fuel_analytics: fuelAnalytics,
           bike_alerts: bikeAlerts,
           alerts,
           alert_count: alerts.length,
-          open_conflicts_count: conflictRow?.cnt || 0,
+          open_conflicts_count: conflicts,
           recent_activity: activity,
           ai,
         });
@@ -2563,29 +2569,23 @@ export async function handleUserRequest(request, env) {
       if (path === "/api/history" && method === "GET") {
         const bikeId = url.searchParams.get("bike_id");
         const month = url.searchParams.get("month") || "";
-        const whereBike = bikeId ? "bike_id = ?" : "1=1";
-        const whereMonth = month ? "AND business_date LIKE ?" : "";
-        const args = [...(bikeId ? [bikeId] : []), ...(month ? [month + "%"] : [])];
-
-        const [ridesR, fuelR, billsR, expR] = await Promise.all([
-          env.DB.prepare(`SELECT * FROM rides WHERE ${whereBike} ${whereMonth} ORDER BY business_date DESC, start_at DESC, id DESC LIMIT 600`).bind(...args).all(),
-          env.DB.prepare(`SELECT * FROM fuel_logs WHERE ${whereBike} ${whereMonth} ORDER BY business_date DESC, filled_at DESC LIMIT 200`).bind(...args).all(),
-          env.DB.prepare(`SELECT * FROM maintenance_bills WHERE ${whereBike} ${whereMonth} ORDER BY business_date DESC, created_at DESC LIMIT 200`).bind(...args).all(),
-          env.DB.prepare(`SELECT * FROM ride_expenses WHERE ${whereBike} ${whereMonth} ORDER BY business_date DESC, created_at DESC LIMIT 200`).bind(...args).all(),
+        const where = [bikeId && "bike_id = ?", month && DURING].filter(Boolean).join(" AND ") || "1=1";
+        const args = [...(bikeId ? [bikeId] : []), ...(month ? during(month) : [])];
+        const list = (table, module, sql) => env.part(`days:${module}:${bikeId || "*"}:${month}`, [`${bikeId || "*"}|${module}|${month || "*"}`],
+          async () => (await env.DB.prepare(`SELECT * FROM ${table} WHERE ${where} ORDER BY business_date DESC, ${sql}`).bind(...args).all()).results || []);
+        const [rides, fuel, bills, expenses] = await Promise.all([
+          list("rides", "rides", "start_at DESC, id DESC LIMIT 600").then(tripRows),
+          list("fuel_logs", "fuel", "filled_at DESC LIMIT 200"),
+          list("maintenance_bills", "bills", "created_at DESC LIMIT 200"),
+          list("ride_expenses", "expenses", "created_at DESC LIMIT 200"),
         ]);
 
         const byDate = {};
         const push = (d, item) => { (byDate[d] ||= []).push(item); };
-        const perDay = {};
-        for (const r of (ridesR.results || [])) (perDay[r.business_date] ||= []).push(r);
-        for (const r of (ridesR.results || [])) {
-          const day = perDay[r.business_date];
-          const { track_polyline: _track, planned_polyline: _plan, ...rest } = r;
-          push(r.business_date, { kind: "ride", ...rest, trip_no: day.length - day.indexOf(r), stops: safeJsonParse(r.stops_json, []) });
-        }
-        for (const f of (fuelR.results || [])) push(f.business_date, { kind: "fuel", ...f });
-        for (const b of (billsR.results || [])) push(b.business_date, { kind: "bill", ...b });
-        for (const e of (expR.results || [])) push(e.business_date, { kind: "expense", ...e });
+        for (const r of rides) push(r.business_date, r);
+        for (const f of fuel) push(f.business_date, { kind: "fuel", ...f });
+        for (const b of bills) push(b.business_date, { kind: "bill", ...b });
+        for (const e of expenses) push(e.business_date, { kind: "expense", ...e });
 
         const groups = Object.keys(byDate).sort((a, b) => b.localeCompare(a)).map((date) => ({
           date,
@@ -2611,16 +2611,18 @@ export async function handleUserRequest(request, env) {
       if (path === "/api/transactions" && method === "GET") {
         const bikeId = url.searchParams.get("bike_id") || "";
         const month = url.searchParams.get("month") || "";
-        const like = month + "%";
-        const q = async (sql) => (await env.DB.prepare(sql).bind(bikeId, like).all()).results || [];
+        const q = (table, module, sql, { period = month, args = month ? during(month) : [], and = month ? `AND ${DURING}` : "" } = {}) => env.part(
+          `money:${table}:${bikeId}:${month}`, [`${bikeId}|${module}|${period || "*"}`],
+          async () => (await env.DB.prepare(sql.replace("{}", and)).bind(bikeId, ...args).all()).results || []);
         const [fuel, bills, items, exps, docs, jobs, income] = await Promise.all([
-          q("SELECT * FROM fuel_logs WHERE bike_id = ? AND business_date LIKE ?"),
-          q("SELECT * FROM maintenance_bills WHERE bike_id = ? AND business_date LIKE ?"),
-          q("SELECT * FROM maintenance_items WHERE bike_id = ? AND business_date LIKE ? ORDER BY created_at ASC, rowid ASC"),
-          q("SELECT * FROM ride_expenses WHERE bike_id = ? AND business_date LIKE ?"),
-          q("SELECT * FROM documents WHERE bike_id = ? AND substr(COALESCE(issue_date, created_at), 1, 10) LIKE ? AND cost_paise > 0"),
-          q("SELECT * FROM ride_jobs WHERE bike_id = ? AND business_date LIKE ?"),
-          q("SELECT * FROM income_entries WHERE bike_id = ? AND business_date LIKE ?"),
+          q("fuel_logs", "fuel", "SELECT * FROM fuel_logs WHERE bike_id = ? {}"),
+          q("maintenance_bills", "bills", "SELECT * FROM maintenance_bills WHERE bike_id = ? {}"),
+          q("maintenance_items", "bills", "SELECT * FROM maintenance_items WHERE bike_id = ? {} ORDER BY created_at ASC, rowid ASC"),
+          q("ride_expenses", "expenses", "SELECT * FROM ride_expenses WHERE bike_id = ? {}"),
+          // Its date is worked out from two columns, so no index helps.
+          q("documents", "documents", "SELECT * FROM documents WHERE bike_id = ? AND substr(COALESCE(issue_date, created_at), 1, 10) LIKE ? AND cost_paise > 0", { period: "*", args: [`${month}%`] }),
+          q("ride_jobs", "jobs", "SELECT * FROM ride_jobs WHERE bike_id = ? {}"),
+          q("income_entries", "income", "SELECT * FROM income_entries WHERE bike_id = ? {}"),
         ]);
         const photos = (...keys) => keys.filter(Boolean);
         const entries = [
@@ -3477,47 +3479,28 @@ export async function handleUserRequest(request, env) {
         const bikeId = url.searchParams.get("bike_id");
         const period = url.searchParams.get("period") || "monthly";
         const today = todayIst();
-        let fromDate, toDate;
-        if (period === "daily") {
-          fromDate = toDate = url.searchParams.get("date") || today;
-        } else if (period === "weekly") {
-          const anchor = url.searchParams.get("date") || today;
-          fromDate = addDays(anchor, -6);
-          toDate = anchor;
-        } else if (period === "yearly") {
-          const yr = url.searchParams.get("year") || today.slice(0, 4);
-          fromDate = `${yr}-01-01`;
-          toDate = `${yr}-12-31`;
-        } else if (period === "range") {
-          fromDate = url.searchParams.get("from") || today.slice(0, 7) + "-01";
-          toDate = url.searchParams.get("to") || today;
-        } else {
-          const m = url.searchParams.get("month") || today.slice(0, 7);
-          const [y, mo] = m.split("-").map(Number);
-          fromDate = `${m}-01`;
-          const lastDay = new Date(Date.UTC(y, mo, 0)).getUTCDate();
-          toDate = `${m}-${String(lastDay).padStart(2, "0")}`;
-        }
-
-        const bikeFilter = bikeId ? "AND bike_id = ?" : "";
+        const [fromDate, toDate] = reportDates(url.searchParams, today);
+        const span = `${fromDate}:${toDate}`;
+        const spanDeps = monthsBetween(fromDate, toDate);
+        const bikeKey = bikeId || "*";
         const bikeArgs = bikeId ? [bikeId] : [];
-        const [ridesR, fuelR, billsR, itemsR, docsR, svcR, jobsR, expR] = await Promise.all([
-          env.DB.prepare(`SELECT * FROM rides WHERE business_date >= ? AND business_date <= ? ${bikeFilter} ORDER BY business_date ASC, start_at ASC`).bind(fromDate, toDate, ...bikeArgs).all(),
-          env.DB.prepare(`SELECT * FROM fuel_logs WHERE business_date >= ? AND business_date <= ? ${bikeFilter} ORDER BY business_date ASC, filled_at ASC`).bind(fromDate, toDate, ...bikeArgs).all(),
-          env.DB.prepare(`SELECT * FROM maintenance_bills WHERE business_date >= ? AND business_date <= ? ${bikeFilter} ORDER BY business_date ASC`).bind(fromDate, toDate, ...bikeArgs).all(),
-          env.DB.prepare(`SELECT * FROM maintenance_items WHERE business_date >= ? AND business_date <= ? ${bikeFilter} ORDER BY business_date ASC`).bind(fromDate, toDate, ...bikeArgs).all(),
-          env.DB.prepare(`SELECT * FROM documents WHERE is_current = 1 ${bikeId ? "AND bike_id = ?" : ""} ORDER BY expiry_date ASC`).bind(...bikeArgs).all(),
-          env.DB.prepare(`SELECT * FROM service_schedules WHERE status != 'completed' ${bikeId ? "AND bike_id = ?" : ""} ORDER BY due_date ASC`).bind(...bikeArgs).all(),
-          env.DB.prepare(`SELECT * FROM ride_jobs WHERE business_date >= ? AND business_date <= ? ${bikeFilter} ORDER BY business_date ASC, created_at ASC`).bind(fromDate, toDate, ...bikeArgs).all(),
-          env.DB.prepare(`SELECT * FROM ride_expenses WHERE business_date >= ? AND business_date <= ? ${bikeFilter} ORDER BY business_date ASC, created_at ASC`).bind(fromDate, toDate, ...bikeArgs).all(),
+        const bikeFilter = bikeId ? "AND bike_id = ?" : "";
+        const list = (table, module, order) => env.part(`report:${table}:${bikeKey}:${span}`, spanDeps.map((m) => `${bikeKey}|${module}|${m}`),
+          async () => (await env.DB.prepare(`SELECT * FROM ${table} WHERE business_date >= ? AND business_date <= ? ${bikeFilter} ORDER BY ${order}`).bind(fromDate, toDate, ...bikeArgs).all()).results || []);
+        const whole = (table, module, where, order) => env.part(`report:${table}:${bikeKey}`, [`${bikeKey}|${module}|*`],
+          async () => (await env.DB.prepare(`SELECT * FROM ${table} WHERE ${where} ${bikeFilter} ORDER BY ${order}`).bind(...bikeArgs).all()).results || []);
+        const [rideRows, fuelLogs, bills, mItems, docRows, serviceRows, jobs, rideExpenses, incomeRows] = await Promise.all([
+          list("rides", "rides", "business_date ASC, start_at ASC"),
+          list("fuel_logs", "fuel", "business_date ASC, filled_at ASC"),
+          list("maintenance_bills", "bills", "business_date ASC"),
+          list("maintenance_items", "bills", "business_date ASC"),
+          whole("documents", "documents", "is_current = 1", "expiry_date ASC"),
+          whole("service_schedules", "services", "status != 'completed'", "due_date ASC"),
+          list("ride_jobs", "jobs", "business_date ASC, created_at ASC"),
+          list("ride_expenses", "expenses", "business_date ASC, created_at ASC"),
+          list("income_entries", "income", "business_date ASC"),
         ]);
-
-        const rides = (ridesR.results || []).map((r) => ({ ...r, stops: safeJsonParse(r.stops_json, []) }));
-        const fuelLogs = fuelR.results || [];
-        const bills = billsR.results || [];
-        const mItems = itemsR.results || [];
-        const jobs = jobsR.results || [];
-        const rideExpenses = expR.results || [];
+        const rides = rideRows.map((r) => ({ ...r, stops: safeJsonParse(r.stops_json, []) }));
 
         // Detect unrecorded gaps strictly between consecutive odometer-verified rides per bike
         let gapM = 0;
@@ -3555,9 +3538,8 @@ export async function handleUserRequest(request, env) {
         const totalFuelPaise = fuelLogs.reduce((s, f) => s + f.amount_paise, 0);
         const totalMaintPaise = bills.reduce((s, b) => s + b.total_paise, 0);
         const totalRideExpPaise = rideExpenses.reduce((s, e) => s + (e.amount_paise || 0), 0);
-        const incomeRows = (await env.DB.prepare(`SELECT * FROM income_entries WHERE business_date >= ? AND business_date <= ? ${bikeFilter} ORDER BY business_date ASC`).bind(fromDate, toDate, ...bikeArgs).all()).results || [];
         const otherIncomePaise = incomeRows.reduce((s, i) => s + i.amount_paise, 0);
-        const docSpendPaise = (docsR.results || []).filter((d) => d.issue_date >= fromDate && d.issue_date <= toDate).reduce((s, d) => s + (d.cost_paise || 0), 0);
+        const docSpendPaise = docRows.filter((d) => d.issue_date >= fromDate && d.issue_date <= toDate).reduce((s, d) => s + (d.cost_paise || 0), 0);
         const totalSpendPaise = totalFuelPaise + totalMaintPaise + docSpendPaise + totalRideExpPaise;
         const costPerKm = totalDistanceM > 0 ? Math.round((totalSpendPaise / (totalDistanceM / 1000))) / 100 : null;
 
@@ -3651,8 +3633,8 @@ export async function handleUserRequest(request, env) {
           fuel_logs: fuelLogs,
           bills,
           maintenance_items: mItems,
-          documents: (docsR.results || []).map((d) => ({ ...d, computed: evaluateDocStatus(d, today) })),
-          services: svcR.results || [],
+          documents: docRows.map((d) => ({ ...d, computed: evaluateDocStatus(d, today) })),
+          services: serviceRows,
           fuel_analytics: fuelAnalytics,
         });
       }

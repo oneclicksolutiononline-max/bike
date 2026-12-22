@@ -83,7 +83,7 @@ class DistanceChart extends StatelessWidget {
                         decoration: BoxDecoration(
                           color: i == peak && maxVal > 0
                               ? p.accent
-                              : p.accent.withValues(alpha: 0.32),
+                              : p.text.withValues(alpha: 0.85),
                           borderRadius: BorderRadius.circular(6),
                         ),
                       ),

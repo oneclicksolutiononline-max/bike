@@ -31,7 +31,7 @@ class _MyBikeNativeAppState extends State<MyBikeNativeApp> {
   final GpsTracker _gps = GpsTracker();
   final UpdaterService _updater = UpdaterService();
 
-  ThemeMode _themeMode = ThemeMode.system;
+  ThemeMode _themeMode = ThemeMode.dark;
   bool _booted = false;
   bool _pinSet = false;
   bool _offline = false;
@@ -57,9 +57,9 @@ class _MyBikeNativeAppState extends State<MyBikeNativeApp> {
     await _updater.init();
     final prefs = await SharedPreferences.getInstance();
     _themeMode = switch (prefs.getString('mb_theme')) {
-      'dark' => ThemeMode.dark,
       'light' => ThemeMode.light,
-      _ => ThemeMode.system,
+      'system' => ThemeMode.system,
+      _ => ThemeMode.dark,
     };
     _enrolledLocally = await SecureSession.isDeviceEnrolled();
 

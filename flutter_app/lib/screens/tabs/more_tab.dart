@@ -98,7 +98,6 @@ class MoreTab extends StatelessWidget {
                       context, 'Vehicles', VehiclesScreen(store: store))),
               RowTile(
                   icon: CupertinoIcons.doc_fill,
-                  color: BikeColors.indigo,
                   title: 'Documents',
                   value: count(docs),
                   chevron: true,
@@ -106,7 +105,6 @@ class MoreTab extends StatelessWidget {
                       context, 'Documents', DocumentsScreen(store: store))),
               RowTile(
                   icon: CupertinoIcons.wrench_fill,
-                  color: BikeColors.orange,
                   title: l.serviceScheduleTitle,
                   value: count(services),
                   chevron: true,
@@ -114,7 +112,6 @@ class MoreTab extends StatelessWidget {
                       context, 'Service', ServicesScreen(store: store))),
               RowTile(
                   icon: CupertinoIcons.cube_box_fill,
-                  color: BikeColors.gray,
                   title: 'Saved parts & garages',
                   value: count(store.items.length + store.vendors.length),
                   chevron: true,
@@ -124,20 +121,17 @@ class MoreTab extends StatelessWidget {
             Section(header: 'Assistant', children: [
               RowTile(
                   icon: CupertinoIcons.mic_fill,
-                  color: BikeColors.red,
                   title: l.voiceEntryTitle,
                   chevron: true,
                   onTap: () => actions.voiceEntry(context)),
               RowTile(
                   icon: CupertinoIcons.sparkles,
-                  color: BikeColors.purple,
                   title: l.secAiAssistant,
                   chevron: true,
                   onTap: () => pushPage(context, 'AI Assistant',
                       AiAssistantScreen(api: store.api, bikeId: store.bikeId))),
               RowTile(
                   icon: Icons.key_rounded,
-                  color: BikeColors.gray,
                   title: 'API keys',
                   chevron: true,
                   onTap: () => pushPage(context, 'API keys',
@@ -146,7 +140,6 @@ class MoreTab extends StatelessWidget {
             Section(header: 'App', children: [
               RowTile(
                   icon: CupertinoIcons.arrow_down_circle_fill,
-                  color: BikeColors.activeGreen,
                   title: l.appUpdates,
                   value: updater.availableUpdate == null
                       ? 'v${updater.installedVersionName}'
@@ -157,7 +150,6 @@ class MoreTab extends StatelessWidget {
                       UpdatesScreen(updater: updater, actions: actions))),
               RowTile(
                   icon: CupertinoIcons.arrow_2_circlepath,
-                  color: BikeColors.teal,
                   title: l.syncNow,
                   value: waiting > 0
                       ? '$waiting waiting'
@@ -171,12 +163,12 @@ class MoreTab extends StatelessWidget {
                   subtitle: 'All records as a JSON file, without photos',
                   onTap: () => _backup(context)),
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+                padding: const EdgeInsets.symmetric(vertical: 14),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     const Row(children: [
-                      IconTile(CupertinoIcons.moon_fill, BikeColors.indigo),
+                      IconTile(CupertinoIcons.moon_fill),
                       SizedBox(width: 14),
                       Text('Appearance',
                           style: TextStyle(

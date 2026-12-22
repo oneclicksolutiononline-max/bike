@@ -6,6 +6,7 @@ import '../api_client.dart';
 import '../l10n/app_localizations.dart';
 import '../services/secure_session.dart';
 import '../theme.dart';
+import '../widgets/cockpit.dart';
 
 class PinUnlockScreen extends StatefulWidget {
   final BikeApi api;
@@ -196,16 +197,17 @@ class _PinUnlockScreenState extends State<PinUnlockScreen> {
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   const SizedBox(height: 16),
-                  Container(
-                    width: 68,
-                    height: 68,
-                    decoration: BoxDecoration(
-                        color: BikeColors.primary,
-                        borderRadius: BorderRadius.circular(16)),
-                    child: const Icon(Icons.two_wheeler_rounded,
-                        color: Colors.white, size: 40),
+                  SizedBox(
+                    width: shortScreen ? 170 : 210,
+                    child: CockpitGauge(
+                      value: _pin.length / 4,
+                      labels: const ['', '', '', '', ''],
+                      semanticLabel: '${_pin.length} of 4 digits entered',
+                      child: Icon(Icons.two_wheeler_rounded,
+                          size: 120, color: p.text),
+                    ),
                   ),
-                  const SizedBox(height: 18),
+                  const SizedBox(height: 6),
                   Text(title,
                       textAlign: TextAlign.center,
                       style: const TextStyle(
@@ -223,31 +225,6 @@ class _PinUnlockScreenState extends State<PinUnlockScreen> {
                         onPressed: widget.onRetryOnline,
                         child: Text(l.retryConnection)),
                   ] else ...[
-                    SizedBox(height: shortScreen ? 20 : 34),
-                    Semantics(
-                      label: '${_pin.length} of 4 digits entered',
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: List.generate(
-                          4,
-                          (i) => AnimatedContainer(
-                            duration: const Duration(milliseconds: 140),
-                            margin: const EdgeInsets.symmetric(horizontal: 12),
-                            width: 14,
-                            height: 14,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: i < _pin.length
-                                  ? p.accent
-                                  : Colors.transparent,
-                              border: Border.all(
-                                  color: i < _pin.length ? p.accent : p.muted,
-                                  width: 1.4),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
                     const SizedBox(height: 12),
                     ConstrainedBox(
                       constraints: const BoxConstraints(minHeight: 40),

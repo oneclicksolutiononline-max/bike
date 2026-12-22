@@ -153,26 +153,26 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
                     footer: l.aiConfirmBeforeSave,
                     children: [
                       _topic('expenses', CupertinoIcons.creditcard_fill,
-                          BikeColors.orange, 'Where does my money go?', l),
+                          'Where does my money go?', l),
                       _topic('mileage', CupertinoIcons.speedometer,
-                          BikeColors.primary, 'Is my mileage healthy?', l),
+                          'Is my mileage healthy?', l),
                       _topic('profitability', CupertinoIcons.graph_square_fill,
-                          BikeColors.activeGreen, 'Is my work worth it?', l),
+                          'Is my work worth it?', l),
                       _topic('maintenance', CupertinoIcons.wrench_fill,
-                          BikeColors.gray, 'What needs service next?', l),
+                          'What needs service next?', l),
                     ],
                   ),
                   if (_analysisText != null) ...[
                     Section(header: _topicLabel(_analysisTopic, l), children: [
                       Padding(
-                        padding: const EdgeInsets.all(16),
+                        padding: const EdgeInsets.symmetric(vertical: 16),
                         child: SelectableText(_analysisText!,
                             style:
                                 const TextStyle(fontSize: 15.5, height: 1.5)),
                       ),
                     ]),
                   ],
-                  Section(header: 'Settings', separatorIndent: 16, children: [
+                  Section(header: 'Settings', children: [
                     RowTile(
                       title: 'Use Claude AI',
                       trailing: CupertinoSwitch(
@@ -190,7 +190,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
                     ),
                     if (models.isNotEmpty)
                       Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+                        padding: const EdgeInsets.symmetric(vertical: 12),
                         child: DropdownButtonFormField<String>(
                           key: ValueKey(curModel),
                           initialValue: curModel,
@@ -214,7 +214,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
                       onTap: () => _editMonthlyLimit(limit, l),
                     ),
                     Padding(
-                      padding: const EdgeInsets.all(16),
+                      padding: const EdgeInsets.symmetric(vertical: 16),
                       child: ClipRRect(
                         borderRadius: BorderRadius.circular(3),
                         child: LinearProgressIndicator(
@@ -229,12 +229,11 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
     );
   }
 
-  Widget _topic(String topic, IconData icon, Color color, String question,
-      AppLocalizations l) {
+  Widget _topic(
+      String topic, IconData icon, String question, AppLocalizations l) {
     final busy = _analyzing && _analysisTopic == topic;
     return RowTile(
       icon: icon,
-      color: color,
       title: _topicLabel(topic, l),
       subtitle: question,
       chevron: !busy,

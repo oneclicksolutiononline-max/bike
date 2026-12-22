@@ -41,6 +41,10 @@ class Fmt {
     return v % 1 == 0 ? '₹${_rs0.format(v)}' : '₹${_num2.format(v)}';
   }
 
+  /// Rounded to whole rupees, for headline figures.
+  static String rsWhole(num? paise) =>
+      paise == null ? '—' : '₹${_rs0.format((paise / 100).round())}';
+
   static String date(String? ymd) {
     if (ymd == null || ymd.isEmpty) return '—';
     final d = DateTime.tryParse(ymd);

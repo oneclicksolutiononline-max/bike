@@ -5,6 +5,7 @@ import '../../services/export_service.dart';
 import '../../state/bike_store.dart';
 import '../../utils.dart';
 import '../../widgets/bike_visuals.dart';
+import '../../widgets/cockpit.dart';
 import '../../widgets/ios_ui.dart';
 import '../../theme.dart';
 import '../modals.dart';
@@ -165,29 +166,36 @@ class ReportsTab extends StatelessWidget {
             (report['daily'] as List?) ?? const []);
 
     return [
-      Card(
-        child: Padding(
-          padding: const EdgeInsets.all(18),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text('Distance', style: TextStyle(fontSize: 14, color: p.muted)),
-              const SizedBox(height: 2),
-              BigNumber(Fmt.km(n('total_distance_m')), 'km', size: 36),
-              const SizedBox(height: 2),
-              Text(
-                  '${n('total_rides') ?? 0} rides · Personal ${Fmt.km(n('personal_distance_m'))} · Work ${Fmt.km(n('work_distance_m'))} km',
-                  style: TextStyle(fontSize: 13.5, color: p.muted)),
-              if (buckets != null) ...[
-                const SizedBox(height: 18),
-                DistanceChart(values: buckets.values, labels: buckets.labels),
-              ],
-            ],
-          ),
+      HeroFigure(
+          label: 'Distance',
+          value: Fmt.km(n('total_distance_m')),
+          unit: 'km',
+          note:
+              '${n('total_rides') ?? 0} rides · Personal ${Fmt.km(n('personal_distance_m'))} · Work ${Fmt.km(n('work_distance_m'))} km'),
+      if (buckets != null) ...[
+        const SizedBox(height: 22),
+        DistanceChart(values: buckets.values, labels: buckets.labels),
+      ],
+      const SizedBox(height: 26),
+      FigureRow([
+        (
+          value: Fmt.rsWhole(n('net_earnings_paise')),
+          label: 'Net earned',
+          color: p.money(n('net_earnings_paise'))
         ),
-      ),
-      const SizedBox(height: 24),
-      Section(header: 'Work earnings', separatorIndent: 16, children: [
+        (
+          value: Fmt.rsWhole(n('total_spend_paise')),
+          label: 'Total spent',
+          color: null
+        ),
+        (
+          value: perUnit('earn_per_work_km_paise'),
+          label: 'Per work km',
+          color: null
+        ),
+      ]),
+      const SizedBox(height: 32),
+      Section(header: 'Work earnings', children: [
         RowTile(
             title: 'Gross receipts', value: Fmt.rs(n('gross_receipts_paise'))),
         RowTile(
@@ -201,7 +209,7 @@ class ReportsTab extends StatelessWidget {
         RowTile(
             title: 'Per work hour', value: perUnit('earn_per_work_hour_paise')),
       ]),
-      Section(header: 'Spending', separatorIndent: 16, children: [
+      Section(header: 'Spending', children: [
         RowTile(
             title: 'Petrol bought',
             subtitle: '${Fmt.litres(n('total_fuel_ml'))} L',

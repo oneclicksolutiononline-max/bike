@@ -7,6 +7,7 @@ import '../l10n/app_localizations.dart';
 import '../services/gpx_service.dart';
 import '../theme.dart';
 import '../utils.dart';
+import '../widgets/cockpit.dart';
 import '../widgets/ios_ui.dart';
 import '../widgets/live_ride_map.dart';
 
@@ -157,42 +158,40 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
                 ),
                 const SizedBox(height: 14),
               ],
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(18),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(purpose,
-                          style: TextStyle(
-                              fontSize: 14, color: context.palette.muted)),
-                      const SizedBox(height: 2),
-                      BigNumber(Fmt.km2(ride['distance_m'] as num?), 'km',
-                          size: 38),
-                      const SizedBox(height: 2),
-                      Text(
-                          'Measured by ${Fmt.distanceSource(ride['distance_source'])}',
-                          style: TextStyle(
-                              fontSize: 13.5, color: context.palette.muted)),
-                    ],
-                  ),
+              HeroFigure(
+                  label: purpose,
+                  value: Fmt.km2(ride['distance_m'] as num?),
+                  unit: 'km',
+                  note:
+                      'Measured by ${Fmt.distanceSource(ride['distance_source'])}'),
+              const SizedBox(height: 20),
+              FigureRow([
+                (
+                  value: Fmt.duration((ride['elapsed_sec'] as num?)?.toInt()),
+                  label: l.elapsedTime,
+                  color: null
                 ),
-              ),
-              const SizedBox(height: 24),
+                (
+                  value: Fmt.rsWhole(ride['est_fuel_cost_paise'] as num?),
+                  label: 'Petrol',
+                  color: null
+                ),
+                (
+                  value: Fmt.rsWhole(ride['net_earnings_paise'] as num?),
+                  label: 'Earned',
+                  color:
+                      context.palette.money(ride['net_earnings_paise'] as num?)
+                ),
+              ]),
+              const SizedBox(height: 30),
               Section(
                 header: 'Details',
-                separatorIndent: 16,
                 footer: _segments.isEmpty ? l.noGpsTrace : null,
                 children: [
                   if (ride['start_place']?.toString().isNotEmpty == true)
                     RowTile(title: 'From', value: '${ride['start_place']}'),
                   if (ride['end_place']?.toString().isNotEmpty == true)
                     RowTile(title: 'To', value: '${ride['end_place']}'),
-                  if (ride['elapsed_sec'] != null)
-                    RowTile(
-                        title: l.elapsedTime,
-                        value:
-                            Fmt.duration((ride['elapsed_sec'] as num).toInt())),
                   if (ride['moving_sec'] != null)
                     RowTile(
                         title: l.movingTime,
@@ -228,7 +227,6 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
                   for (final st in stops)
                     RowTile(
                         icon: CupertinoIcons.location_solid,
-                        color: BikeColors.indigo,
                         title: '${(st as Map)['name'] ?? 'Stop'}',
                         subtitle: st['note']?.toString(),
                         value: Fmt.time(st['time']?.toString())),
@@ -242,22 +240,18 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
                   for (final e in expenses)
                     RowTile(
                         icon: CupertinoIcons.doc_text_fill,
-                        color: BikeColors.gray,
                         title: Fmt.capitalize((e as Map)['category']),
                         subtitle: e['note']?.toString(),
                         value: Fmt.rs(e['amount_paise'] as num?)),
                 ]),
               if (auditLogs.isNotEmpty)
-                Section(
-                    header: l.correctionHistory,
-                    separatorIndent: 16,
-                    children: [
-                      for (final a in auditLogs)
-                        RowTile(
-                            title:
-                                '${(a as Map)['reason'] ?? Fmt.capitalize(a['action'])}',
-                            subtitle: Fmt.time(a['created_at']?.toString())),
-                    ]),
+                Section(header: l.correctionHistory, children: [
+                  for (final a in auditLogs)
+                    RowTile(
+                        title:
+                            '${(a as Map)['reason'] ?? Fmt.capitalize(a['action'])}',
+                        subtitle: Fmt.time(a['created_at']?.toString())),
+                ]),
               if (_localPoints.isNotEmpty ||
                   ((_detail?['trace_backup']?['chunks'] as num?) ?? 0) > 0)
                 Section(children: [
@@ -276,7 +270,6 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
         (j['empty_return_m'] as num? ?? 0);
     return RowTile(
         icon: CupertinoIcons.briefcase_fill,
-        color: BikeColors.activeGreen,
         title: Fmt.capitalize(j['platform'] ?? 'Rapido'),
         subtitle:
             '${Fmt.km(workM)} km · Received ${Fmt.rs(j['net_receipts_paise'] as num?)}',

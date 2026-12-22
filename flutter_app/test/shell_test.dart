@@ -33,7 +33,7 @@ void main() {
 
   testWidgets('every tab opens and shows its data', (t) async {
     await _open(t);
-    expect(find.text('24,863.4 km'), findsOneWidget);
+    expect(find.bySemanticsLabel('24863.4 kilometres'), findsOneWidget);
     await _tapTab(t, 'Trips');
     expect(find.text('Baner → Hinjawadi'), findsOneWidget);
     await _tapTab(t, 'Costs');
@@ -62,7 +62,7 @@ void main() {
     expect(find.text('Insurance policy').hitTestable(), findsNothing);
     expect(find.text('Vehicles').hitTestable(), findsOneWidget);
     await _back(t);
-    expect(find.text('Start ride').hitTestable(), findsOneWidget);
+    expect(find.text('Slide to start ride').hitTestable(), findsOneWidget);
     expect(exits, 0);
     await _back(t);
     expect(exits, 1);
@@ -85,12 +85,29 @@ void main() {
 
   testWidgets('back closes an open sheet before anything else', (t) async {
     await _open(t);
-    await t.tap(find.text('Add fuel'));
+    await t.tap(find.bySemanticsLabel('Add'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Petrol'));
     await t.pumpAndSettle();
     expect(find.text('Save fuel'), findsOneWidget);
     await _back(t);
     expect(find.text('Save fuel'), findsNothing);
-    expect(find.text('Start ride').hitTestable(), findsOneWidget);
+    expect(find.text('Slide to start ride').hitTestable(), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('starting a ride needs a full slide, not a tap', (t) async {
+    await _open(t);
+    final slider = find.text('Slide to start ride');
+    await t.tap(slider);
+    await t.pumpAndSettle();
+    expect(find.byTooltip('Close'), findsNothing);
+    await t.drag(slider, const Offset(90, 0));
+    await t.pumpAndSettle();
+    expect(find.byTooltip('Close'), findsNothing);
+    await t.drag(slider, const Offset(340, 0));
+    await t.pumpAndSettle();
+    expect(find.text('Confirm & start ride'), findsOneWidget);
     await t.pumpWidget(const SizedBox());
   });
 
@@ -99,7 +116,7 @@ void main() {
     app.api.latestOdoM = 25000000;
     await t.pump(BikeStore.liveInterval);
     await t.pumpAndSettle();
-    expect(find.text('25,000.0 km'), findsOneWidget);
+    expect(find.bySemanticsLabel('25000.0 kilometres'), findsOneWidget);
     await t.pumpWidget(const SizedBox());
   });
 

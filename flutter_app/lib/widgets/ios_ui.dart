@@ -59,20 +59,19 @@ class AppPage extends StatelessWidget {
   }
 }
 
-/// iOS inset-grouped list section with optional header and footer.
+/// A titled list. Rows are separated by hairlines on the page itself, so the
+/// data carries the page instead of boxes.
 class Section extends StatelessWidget {
   final String? header;
   final String? footer;
   final Widget? headerAction;
   final List<Widget> children;
-  final double separatorIndent;
 
   const Section({
     super.key,
     this.header,
     this.footer,
     this.headerAction,
-    this.separatorIndent = 60,
     required this.children,
   });
 
@@ -80,13 +79,13 @@ class Section extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.palette;
     return Padding(
-      padding: const EdgeInsets.only(bottom: 22),
+      padding: const EdgeInsets.only(bottom: 30),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (header != null || headerAction != null)
             Padding(
-              padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+              padding: const EdgeInsets.only(bottom: 8),
               child: Row(
                 children: [
                   Expanded(
@@ -104,22 +103,13 @@ class Section extends StatelessWidget {
                 ],
               ),
             ),
-          Card(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (int i = 0; i < children.length; i++) ...[
-                  if (i > 0) Divider(indent: separatorIndent),
-                  children[i],
-                ],
-              ],
-            ),
-          ),
+          const Divider(),
+          for (final c in children) ...[c, const Divider()],
           if (footer != null)
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              padding: const EdgeInsets.only(top: 10),
               child: Text(footer!,
-                  style: TextStyle(fontSize: 13, height: 1.35, color: p.muted)),
+                  style: TextStyle(fontSize: 13, height: 1.4, color: p.muted)),
             ),
         ],
       ),
@@ -127,32 +117,35 @@ class Section extends StatelessWidget {
   }
 }
 
-/// Coloured rounded-square glyph used at the start of list rows.
+/// Glyph at the start of a list row. Only a warning gets a colour.
 class IconTile extends StatelessWidget {
   final IconData icon;
-  final Color color;
+  final Color? color;
   final double size;
-  const IconTile(this.icon, this.color, {super.key, this.size = 30});
+  const IconTile(this.icon, {super.key, this.color, this.size = 26});
 
   @override
-  Widget build(BuildContext context) => Container(
+  Widget build(BuildContext context) => SizedBox(
         width: size,
         height: size,
-        decoration: BoxDecoration(
-            color: color, borderRadius: BorderRadius.circular(size * 0.25)),
-        child: Icon(icon, color: Colors.white, size: size * 0.62),
+        child: Icon(icon,
+            color: color ?? context.palette.text.withValues(alpha: .75),
+            size: size * 0.92),
       );
 }
 
 /// One row in a [Section].
 class RowTile extends StatelessWidget {
   final IconData? icon;
-  final Color color;
+  final Color? color;
   final String title;
   final String? subtitle;
   final Color? subtitleColor;
   final String? value;
   final Widget? trailing;
+
+  /// Shown under the text, across the row.
+  final Widget? below;
   final VoidCallback? onTap;
   final bool chevron;
   final bool destructive;
@@ -161,12 +154,13 @@ class RowTile extends StatelessWidget {
   const RowTile({
     super.key,
     this.icon,
-    this.color = BikeColors.primary,
+    this.color,
     required this.title,
     this.subtitle,
     this.subtitleColor,
     this.value,
     this.trailing,
+    this.below,
     this.onTap,
     this.chevron = false,
     this.destructive = false,
@@ -177,14 +171,14 @@ class RowTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.palette;
     final row = ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 50),
+      constraints: const BoxConstraints(minHeight: 58),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        padding: const EdgeInsets.symmetric(vertical: 12),
         child: Row(
           children: [
             if (icon != null) ...[
-              IconTile(icon!, color),
-              const SizedBox(width: 14),
+              IconTile(icon!, color: color),
+              const SizedBox(width: 16),
             ],
             Expanded(
               child: Column(
@@ -192,30 +186,31 @@ class RowTile extends StatelessWidget {
                 children: [
                   Text(title,
                       style: TextStyle(
-                          fontSize: 16,
+                          fontSize: 16.5,
                           letterSpacing: -0.3,
                           fontWeight: FontWeight.w500,
                           color: destructive ? p.danger : p.text)),
                   if (subtitle != null && subtitle!.isNotEmpty) ...[
-                    const SizedBox(height: 2),
+                    const SizedBox(height: 3),
                     Text(subtitle!,
                         style: TextStyle(
                             fontSize: 13.5,
-                            height: 1.3,
+                            height: 1.35,
                             letterSpacing: -0.1,
                             color: subtitleColor ?? p.muted)),
                   ],
+                  if (below != null) ...[const SizedBox(height: 9), below!],
                 ],
               ),
             ),
             if (value != null) ...[
-              const SizedBox(width: 10),
+              const SizedBox(width: 12),
               Text(value!,
                   style: TextStyle(
-                      fontSize: 15.5,
+                      fontSize: 16,
                       letterSpacing: -0.3,
                       color: chevron ? p.muted : p.text,
-                      fontWeight: chevron ? FontWeight.w400 : FontWeight.w600,
+                      fontWeight: chevron ? FontWeight.w500 : FontWeight.w600,
                       fontFeatures: const [FontFeature.tabularFigures()])),
             ],
             if (trailing != null) ...[const SizedBox(width: 8), trailing!],
@@ -225,7 +220,7 @@ class RowTile extends StatelessWidget {
                   width: 9,
                   height: 9,
                   decoration: const BoxDecoration(
-                      color: BikeColors.red, shape: BoxShape.circle)),
+                      color: BikeColors.primary, shape: BoxShape.circle)),
             ],
             if (chevron) ...[
               const SizedBox(width: 6),
@@ -264,7 +259,7 @@ class AppSegmented<T extends Object> extends StatelessWidget {
       child: CupertinoSlidingSegmentedControl<T>(
         groupValue: value,
         backgroundColor: p.fill,
-        thumbColor: p.isDark ? const Color(0xFF636366) : Colors.white,
+        thumbColor: p.isDark ? const Color(0xFF3A3D43) : Colors.white,
         onValueChanged: (v) {
           if (v != null) onChanged(v);
         },

@@ -4,6 +4,7 @@ import '../../l10n/app_localizations.dart';
 import '../../state/bike_store.dart';
 import '../../theme.dart';
 import '../../utils.dart';
+import '../../widgets/cockpit.dart';
 import '../../widgets/ios_ui.dart';
 import '../trip_detail_screen.dart';
 
@@ -42,12 +43,42 @@ class TripsTab extends StatelessWidget {
                 title: 'No trips this month',
                 message: 'Start a ride from Home and it will show up here.',
               )
-            else
+            else ...[
+              ..._month(month),
               for (final g in store.history) _day(context, l, g as Map),
+            ],
           ],
         );
       },
     );
+  }
+
+  List<Widget> _month(String month) {
+    final first = DateTime.parse('$month-01');
+    final days =
+        List<double>.filled(DateTime(first.year, first.month + 1, 0).day, 0);
+    var rides = 0;
+    for (final g in store.history.cast<Map>()) {
+      final d = DateTime.tryParse('${g['date']}');
+      if (d == null || d.month != first.month) continue;
+      days[d.day - 1] += ((g['total_distance_m'] as num?) ?? 0) / 1000;
+      rides += ((g['items'] as List?) ?? [])
+          .where((i) => (i as Map)['kind'] == 'ride')
+          .length;
+    }
+    final total = days.fold<double>(0, (a, b) => a + b);
+    return [
+      HeroFigure(
+          label: 'Distance',
+          value: Fmt.km(total * 1000),
+          unit: 'km',
+          note: '$rides ${rides == 1 ? 'ride' : 'rides'}'),
+      const SizedBox(height: 18),
+      DayStrip(
+          values: days,
+          semanticLabel: 'Distance for each day of ${Fmt.monthTitle(month)}'),
+      const SizedBox(height: 32),
+    ];
   }
 
   Widget _day(BuildContext context, AppLocalizations l, Map group) {
@@ -75,7 +106,6 @@ class TripsTab extends StatelessWidget {
         return RowTile(
           icon:
               work ? CupertinoIcons.briefcase_fill : Icons.two_wheeler_rounded,
-          color: work ? BikeColors.indigo : BikeColors.primary,
           title: from.isEmpty && to.isEmpty
               ? 'Ride'
               : [from, to].where((x) => x.isNotEmpty).join(' → '),
@@ -98,7 +128,6 @@ class TripsTab extends StatelessWidget {
       case 'fuel':
         return RowTile(
           icon: Icons.local_gas_station_rounded,
-          color: BikeColors.orange,
           title: '${Fmt.litres(it['qty_ml'] as num?)} L petrol',
           subtitle: it['pump_name']?.toString() ?? 'Petrol pump',
           value: Fmt.rsShort(it['amount_paise'] as num?),
@@ -106,7 +135,6 @@ class TripsTab extends StatelessWidget {
       case 'bill':
         return RowTile(
           icon: CupertinoIcons.wrench_fill,
-          color: BikeColors.gray,
           title: it['vendor_name']?.toString() ?? l.maintenanceLabel,
           subtitle: l.maintenanceLabel,
           value: Fmt.rsShort(it['total_paise'] as num?),
@@ -114,7 +142,6 @@ class TripsTab extends StatelessWidget {
       default:
         return RowTile(
           icon: CupertinoIcons.doc_text_fill,
-          color: BikeColors.gray,
           title: Fmt.capitalize(it['category'] ?? 'expense'),
           subtitle: it['note']?.toString().isNotEmpty == true
               ? it['note'].toString()

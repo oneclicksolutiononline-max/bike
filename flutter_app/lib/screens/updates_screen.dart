@@ -29,7 +29,7 @@ class UpdatesScreen extends StatelessWidget {
             if (upd != null)
               Section(children: [
                 Padding(
-                  padding: const EdgeInsets.all(18),
+                  padding: const EdgeInsets.symmetric(vertical: 18),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -78,7 +78,6 @@ class UpdatesScreen extends StatelessWidget {
                         : null),
               ),
             Section(
-              separatorIndent: 16,
               footer:
                   'My Bike looks for updates by itself while it is open. Every download is checked before Android asks you to install it.',
               children: [

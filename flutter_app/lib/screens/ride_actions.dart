@@ -1,7 +1,9 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import '../services/gps_tracker.dart';
 import '../state/bike_store.dart';
 import '../widgets/ios_ui.dart';
+import 'garage_sheets.dart';
 import 'modals.dart';
 import 'route_planner_screen.dart';
 
@@ -107,6 +109,82 @@ class RideActions {
         latestOdoM: store.latestOdoM,
         prefill: prefill,
         onSaved: store.refresh);
+  }
+
+  /// The ride that stops, jobs and expenses belong to.
+  String get rideId =>
+      store.openRide?['id']?.toString() ??
+      gps.serverRideId ??
+      gps.localRideId ??
+      '';
+
+  void addStop(BuildContext context) => openAddStopSheet(context, store.api,
+      rideId: rideId,
+      lat: gps.lastLat,
+      lng: gps.lastLng,
+      onSaved: store.refresh);
+
+  void addJob(BuildContext context) => openJobSheet(context, store.api,
+      rideId: rideId,
+      mileageKmpl: store.mileageKmpl,
+      fuelPricePaise: store.fuelPricePaise,
+      onSaved: store.refresh);
+
+  void addExpense(BuildContext context) => openExpenseSheet(context, store.api,
+      rideId: rideId, onSaved: store.refresh);
+
+  /// Everything that can be added, one tap from any tab.
+  Future<void> quickAdd(BuildContext context) async {
+    if (store.bike == null) {
+      return openBikeSheet(context, store.api, onSaved: store.refresh);
+    }
+    final pick = await showBikeSheet<void Function(BuildContext)>(
+      context,
+      'Add',
+      Builder(builder: (ctx) {
+        Widget row(IconData icon, String title, String subtitle,
+                void Function(BuildContext) run) =>
+            RowTile(
+                icon: icon,
+                title: title,
+                subtitle: subtitle,
+                chevron: true,
+                onTap: () => Navigator.pop(ctx, run));
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (rideInProgress)
+              Section(header: 'This ride', children: [
+                row(CupertinoIcons.location_solid, 'Stop', 'Mark where you are',
+                    addStop),
+                row(CupertinoIcons.briefcase_fill, 'Paid job',
+                    'Fare, fees and distance', addJob),
+                row(CupertinoIcons.doc_text_fill, 'Ride expense',
+                    'Parking, toll or other', addExpense),
+              ]),
+            Section(header: 'Bike', children: [
+              row(Icons.local_gas_station_rounded, 'Petrol',
+                  'Litres, price and odometer', addFuel),
+              row(CupertinoIcons.wrench_fill, 'Maintenance',
+                  'Parts and garage bill', addMaintenance),
+              row(CupertinoIcons.bell_fill, 'Service reminder',
+                  'By date or by distance', (c) => openServiceSheet(c, store)),
+              row(CupertinoIcons.doc_fill, 'Document', 'RC, PUC or insurance',
+                  (c) => openDocumentSheet(c, store)),
+            ]),
+            Section(header: 'Tools', children: [
+              row(CupertinoIcons.arrow_branch, 'Plan a route',
+                  'Compare two-wheeler routes', planRoute),
+              row(Icons.currency_rupee_rounded, 'Offer calculator',
+                  'Check if a paid trip is worth taking', offerCalculator),
+              row(CupertinoIcons.mic_fill, 'Voice entry',
+                  'Say it and the form fills itself', voiceEntry),
+            ]),
+          ],
+        );
+      }),
+    );
+    if (pick != null && context.mounted) pick(context);
   }
 
   void addMaintenance(BuildContext context) {

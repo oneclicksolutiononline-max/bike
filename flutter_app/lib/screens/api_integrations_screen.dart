@@ -335,7 +335,6 @@ class _ApiIntegrationsScreenState extends State<ApiIntegrationsScreen> {
     return Section(
       header: '${item['label']}',
       footer: notes.isEmpty ? null : notes.join(' '),
-      separatorIndent: 16,
       children: [
         RowTile(
           title: _statusLabel(status, l),

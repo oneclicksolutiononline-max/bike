@@ -6,6 +6,7 @@ import '../state/bike_store.dart';
 import '../theme.dart';
 import '../utils.dart';
 import '../widgets/bike_visuals.dart';
+import '../widgets/cockpit.dart';
 import '../widgets/ios_ui.dart';
 import 'garage_sheets.dart';
 import 'modals.dart';
@@ -19,7 +20,7 @@ Widget alertTile(BuildContext context, BikeStore store, Map a) {
     color: switch (sev) {
       'error' => BikeColors.red,
       'warning' => BikeColors.orange,
-      _ => BikeColors.primary,
+      _ => null,
     },
     title: '${a['title']}',
     subtitle: '${a['subtitle']}',
@@ -205,17 +206,13 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
     final number = d['doc_number']?.toString() ?? '';
     final shown = _revealed.contains(id);
     final type = '${d['doc_type']}';
+    final days = comp['days_left'] as num?;
     return RowTile(
       icon: switch (type) {
         'INSURANCE' => CupertinoIcons.shield_fill,
         'PUC' => CupertinoIcons.wind,
         'LICENSE' => CupertinoIcons.person_crop_rectangle_fill,
         _ => CupertinoIcons.doc_fill,
-      },
-      color: switch (type) {
-        'INSURANCE' => BikeColors.activeGreen,
-        'PUC' => BikeColors.teal,
-        _ => BikeColors.indigo,
       },
       title: '${d['title']}',
       subtitle: [
@@ -226,6 +223,13 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
               .contains(comp['status'])
           ? severityColor(context, '${comp['status']}')
           : null,
+      below: days == null || days < 0
+          ? null
+          : LifeBar(
+              fraction: days / 365,
+              color: days <= 30
+                  ? severityColor(context, 'soon')
+                  : context.palette.text),
       trailing: TextButton(
           onPressed: () => openDocumentSheet(context, widget.store, renew: d),
           child: Text(l.renewBtn)),
@@ -308,8 +312,23 @@ class _ServicesScreenState extends State<ServicesScreen> {
     );
   }
 
+  /// The smaller of time and distance left, when the repeat period is known.
+  double? _life(Map sv, Map comp) {
+    final parts = [
+      for (final (left, every) in [
+        (comp['days_left'], sv['interval_days']),
+        (comp['km_left'], sv['interval_km']),
+      ])
+        if (left is num && every is num && every > 0) left / every,
+    ];
+    if (parts.isEmpty) return null;
+    final least = parts.reduce((a, b) => a < b ? a : b);
+    return least < 0 ? 0 : least;
+  }
+
   Widget _row(Map sv) {
     final comp = (sv['computed'] as Map?) ?? {};
+    final life = _life(sv, comp);
     final late = ['overdue', 'due', 'soon', 'urgent'].contains(comp['status']);
     return RowTile(
       icon: CupertinoIcons.wrench_fill,
@@ -317,10 +336,17 @@ class _ServicesScreenState extends State<ServicesScreen> {
           ? BikeColors.red
           : late
               ? BikeColors.orange
-              : BikeColors.gray,
+              : null,
       title: '${sv['title']}',
       subtitle: '${comp['label'] ?? ''}',
       subtitleColor: late ? severityColor(context, '${comp['status']}') : null,
+      below: life == null
+          ? null
+          : LifeBar(
+              fraction: life,
+              color: late
+                  ? severityColor(context, '${comp['status']}')
+                  : context.palette.text),
       trailing:
           TextButton(onPressed: () => _complete(sv), child: const Text('Done')),
     );
@@ -347,7 +373,7 @@ class SavedListsScreen extends StatelessWidget {
                     'Parts, garages and pumps from your entries are remembered here for quick filling.',
               ),
             if (store.items.isNotEmpty)
-              Section(header: 'Parts', separatorIndent: 16, children: [
+              Section(header: 'Parts', children: [
                 for (final i in store.items)
                   RowTile(
                       title: '${i['name']}',
@@ -356,15 +382,12 @@ class SavedListsScreen extends StatelessWidget {
                           : Fmt.rsShort(i['last_rate_paise'] as num)),
               ]),
             if (store.vendors.isNotEmpty)
-              Section(
-                  header: 'Garages & pumps',
-                  separatorIndent: 16,
-                  children: [
-                    for (final v in store.vendors)
-                      RowTile(
-                          title: '${v['name']}',
-                          subtitle: Fmt.capitalize(v['type'])),
-                  ]),
+              Section(header: 'Garages & pumps', children: [
+                for (final v in store.vendors)
+                  RowTile(
+                      title: '${v['name']}',
+                      subtitle: Fmt.capitalize(v['type'])),
+              ]),
           ],
         ),
       );

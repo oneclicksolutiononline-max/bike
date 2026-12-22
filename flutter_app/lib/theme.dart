@@ -1,33 +1,31 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
-/// iOS-style system palette. Surfaces and text switch with brightness through
+/// Instrument-cluster palette. Surfaces and text switch with brightness through
 /// [BikePalette]; accents here stay readable on both.
 class BikeColors {
-  static const lightBg = Color(0xFFF2F2F7);
+  static const lightBg = Color(0xFFF4F5F7);
   static const lightSurface = Color(0xFFFFFFFF);
-  static const lightText = Color(0xFF000000);
-  static const lightMuted = Color(0xFF6C6C70);
+  static const lightText = Color(0xFF111315);
+  static const lightMuted = Color(0xFF5F636B);
 
-  static const darkBg = Color(0xFF000000);
-  static const darkSurface = Color(0xFF1C1C1E);
+  static const darkBg = Color(0xFF0B0C0E);
+  static const darkSurface = Color(0xFF17191C);
   static const darkText = Color(0xFFFFFFFF);
-  static const darkMuted = Color(0xFF98989F);
+  static const darkMuted = Color(0xFF9A9DA5);
 
-  static const primary = Color(0xFF007AFF);
+  /// Signal orange: the needle, the main action and nothing decorative.
+  static const primary = Color(0xFFFF5A1F);
+  static const reserve = Color(0xFFE5342B);
+  static const capsule = Color(0xFF24262A);
   static const primaryLightBar = Color(0xFF9CCBFF);
   static const success = Color(0xFF248A3D);
   static const activeGreen = Color(0xFF34C759);
   static const warning = Color(0xFFC93400);
   static const danger = Color(0xFFD70015);
 
-  // Icon tile backgrounds
-  static const orange = Color(0xFFFF9500);
-  static const red = Color(0xFFFF3B30);
-  static const indigo = Color(0xFF5856D6);
-  static const purple = Color(0xFFAF52DE);
-  static const teal = Color(0xFF30B0C7);
-  static const gray = Color(0xFF8E8E93);
+  static const orange = Color(0xFFFF9F43);
+  static const red = Color(0xFFE5342B);
 }
 
 /// Brightness-aware colours: `context.palette.muted`.
@@ -41,13 +39,21 @@ class BikePalette {
   Color get text => isDark ? BikeColors.darkText : BikeColors.lightText;
   Color get muted => isDark ? BikeColors.darkMuted : BikeColors.lightMuted;
   Color get separator =>
-      isDark ? const Color(0xFF38383A) : const Color(0xFFD9D9DE);
-  Color get fill => isDark ? const Color(0xFF2C2C2E) : const Color(0xFFE9E9EE);
+      isDark ? const Color(0xFF26282C) : const Color(0xFFDFE1E5);
+  Color get fill => isDark ? const Color(0xFF1F2125) : const Color(0xFFE7E9ED);
+  Color get track => isDark ? const Color(0xFF1D1F23) : const Color(0xFFDDE0E5);
   Color get accent =>
-      isDark ? const Color(0xFF0A84FF) : const Color(0xFF007AFF);
+      isDark ? const Color(0xFFFF6A33) : const Color(0xFFC93C08);
   Color get success => isDark ? const Color(0xFF30D158) : BikeColors.success;
   Color get warning => isDark ? const Color(0xFFFF9F0A) : BikeColors.warning;
   Color get danger => isDark ? const Color(0xFFFF6961) : BikeColors.danger;
+
+  /// Green for a gain, red for a loss, plain for nothing.
+  Color? money(num? paise) => paise == null || paise == 0
+      ? null
+      : paise > 0
+          ? success
+          : danger;
 
   /// Soft tinted background for callouts in the given accent.
   Color tint(Color c) => c.withValues(alpha: isDark ? 0.22 : 0.12);
@@ -67,8 +73,6 @@ class BikeTheme {
   static ThemeData _build(Brightness b) {
     final p = BikePalette(b == Brightness.dark);
     final radius = BorderRadius.circular(12);
-    final buttonShape =
-        RoundedRectangleBorder(borderRadius: BorderRadius.circular(14));
     const buttonText = TextStyle(
         fontFamily: fontFamily,
         fontSize: 16.5,
@@ -152,20 +156,21 @@ class BikeTheme {
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
-          backgroundColor: p.accent,
+          backgroundColor: BikeColors.primary,
           foregroundColor: Colors.white,
-          minimumSize: const Size(64, 52),
-          shape: buttonShape,
-          textStyle: buttonText,
+          minimumSize: const Size(64, 58),
+          shape: const StadiumBorder(),
+          textStyle:
+              buttonText.copyWith(fontSize: 19, fontWeight: FontWeight.w700),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
           minimumSize: const Size(64, 50),
-          foregroundColor: p.accent,
-          backgroundColor: p.tint(p.accent),
+          foregroundColor: p.text,
+          backgroundColor: p.fill,
           side: BorderSide.none,
-          shape: buttonShape,
+          shape: const StadiumBorder(),
           textStyle: buttonText.copyWith(fontSize: 15.5),
         ),
       ),

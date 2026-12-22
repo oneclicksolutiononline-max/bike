@@ -41,8 +41,7 @@ class UpdateBanner extends StatelessWidget {
                       child: Row(
                         children: [
                           const IconTile(CupertinoIcons.arrow_down_circle_fill,
-                              BikeColors.activeGreen,
-                              size: 36),
+                              color: BikeColors.primary, size: 34),
                           const SizedBox(width: 12),
                           Expanded(
                             child: Column(

@@ -297,7 +297,6 @@ class _RoutePlannerScreenState extends State<RoutePlannerScreen> {
       title: l.planRoute,
       children: [
         Section(
-          separatorIndent: 48,
           children: [
             _placeField('origin', _origSearchCtrl, 'From',
                 CupertinoIcons.smallcircle_fill_circle, BikeColors.activeGreen,
@@ -319,7 +318,6 @@ class _RoutePlannerScreenState extends State<RoutePlannerScreen> {
             for (final s in _suggestions.take(5))
               RowTile(
                 icon: CupertinoIcons.location_solid,
-                color: BikeColors.gray,
                 title: '${s['name'] ?? s['address'] ?? ''}',
                 subtitle:
                     s['address'] != s['name'] ? s['address']?.toString() : null,
@@ -328,7 +326,7 @@ class _RoutePlannerScreenState extends State<RoutePlannerScreen> {
           ],
         ),
         Transform.translate(
-          offset: const Offset(0, -14),
+          offset: const Offset(-12, -20),
           child: Wrap(
             children: [
               TextButton(
@@ -361,7 +359,6 @@ class _RoutePlannerScreenState extends State<RoutePlannerScreen> {
             for (final pl in _places)
               RowTile(
                 icon: CupertinoIcons.bookmark_fill,
-                color: BikeColors.orange,
                 title: '${pl['label']}',
                 onTap: () => setState(() {
                   _destLabelCtrl.text = '${pl['label']}';
@@ -393,7 +390,6 @@ class _RoutePlannerScreenState extends State<RoutePlannerScreen> {
           Section(
             header: 'Routes',
             footer: '${_plan!.betaWarning} (${_plan!.attribution})',
-            separatorIndent: 16,
             children: [
               for (int i = 0; i < routes.length; i++)
                 _routeRow(l, i, routes[i], selected),
@@ -430,7 +426,6 @@ class _RoutePlannerScreenState extends State<RoutePlannerScreen> {
         if (_history != null)
           Section(
             header: l.yourHistory,
-            separatorIndent: 16,
             children: _history!['enough_history'] == true
                 ? [
                     RowTile(
@@ -465,7 +460,7 @@ class _RoutePlannerScreenState extends State<RoutePlannerScreen> {
       {Widget? action}) {
     final searching = _searching && _activeSearchField == field;
     return Padding(
-      padding: const EdgeInsets.only(left: 16, right: 4),
+      padding: EdgeInsets.zero,
       child: Row(
         children: [
           Icon(icon, size: 19, color: color),

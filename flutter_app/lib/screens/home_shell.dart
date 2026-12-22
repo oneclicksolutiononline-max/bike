@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:ui';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -137,6 +136,11 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     _store.open(DataSection.values[i]);
   }
 
+  void _add() {
+    final tab = _navKeys[_tab].currentContext;
+    if (tab != null) unawaited(_actions.quickAdd(tab));
+  }
+
   Future<void> _onBack() async {
     final nav = _navKeys[_tab].currentState;
     if (nav != null && nav.canPop()) {
@@ -214,6 +218,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                 labels: titles,
                 badgeOnLast: widget.updater.availableUpdate != null,
                 onTap: _select,
+                onAdd: _add,
               ),
             ),
           ],
@@ -223,57 +228,114 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   }
 }
 
+/// Floating capsule of tabs with a separate button for adding things.
 class _TabBar extends StatelessWidget {
   static const _icons = [
-    (CupertinoIcons.house, CupertinoIcons.house_fill),
-    (CupertinoIcons.map, CupertinoIcons.map_fill),
-    (CupertinoIcons.creditcard, CupertinoIcons.creditcard_fill),
-    (CupertinoIcons.chart_bar, CupertinoIcons.chart_bar_fill),
-    (CupertinoIcons.ellipsis_circle, CupertinoIcons.ellipsis_circle_fill),
+    CupertinoIcons.house_fill,
+    CupertinoIcons.map_fill,
+    CupertinoIcons.creditcard_fill,
+    CupertinoIcons.chart_bar_fill,
+    CupertinoIcons.ellipsis,
   ];
 
   final int index;
   final List<String> labels;
   final bool badgeOnLast;
   final ValueChanged<int> onTap;
+  final VoidCallback onAdd;
   const _TabBar(
       {required this.index,
       required this.labels,
       required this.badgeOnLast,
-      required this.onTap});
+      required this.onTap,
+      required this.onAdd});
 
   @override
   Widget build(BuildContext context) {
-    final p = context.palette;
-    return ClipRect(
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
-        child: Container(
-          decoration: BoxDecoration(
-            color: (p.isDark ? const Color(0xFF161618) : Colors.white)
-                .withValues(alpha: 0.82),
-            border: Border(top: BorderSide(color: p.separator, width: 0.5)),
-          ),
-          child: SafeArea(
-            top: false,
-            child: SizedBox(
-              height: 56,
-              child: Row(
-                children: [
-                  for (int i = 0; i < labels.length; i++)
-                    Expanded(child: _item(p, i)),
-                ],
+    final bg = context.palette.bg;
+    return DecoratedBox(
+      // Content fades out behind the bar instead of being cut by it.
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [bg.withValues(alpha: 0), bg.withValues(alpha: 0.94), bg],
+          stops: const [0, 0.45, 1],
+        ),
+      ),
+      child: SafeArea(
+        top: false,
+        minimum: const EdgeInsets.only(bottom: 10),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 14, 14, 0),
+          child: Row(
+            children: [
+              Expanded(child: _capsule()),
+              const SizedBox(width: 10),
+              Semantics(
+                button: true,
+                label: 'Add',
+                excludeSemantics: true,
+                child: Material(
+                  color: BikeColors.primary,
+                  shape: const CircleBorder(),
+                  child: InkWell(
+                    customBorder: const CircleBorder(),
+                    onTap: () {
+                      HapticFeedback.lightImpact();
+                      onAdd();
+                    },
+                    child: const SizedBox(
+                        width: 64,
+                        height: 64,
+                        child: Icon(CupertinoIcons.add,
+                            size: 29, color: Colors.white)),
+                  ),
+                ),
               ),
-            ),
+            ],
           ),
         ),
       ),
     );
   }
 
-  Widget _item(BikePalette p, int i) {
+  Widget _capsule() => Container(
+        height: 64,
+        padding: const EdgeInsets.all(5),
+        decoration: BoxDecoration(
+          color: BikeColors.capsule,
+          borderRadius: BorderRadius.circular(32),
+          border: Border.all(color: Colors.white12),
+        ),
+        child: LayoutBuilder(builder: (context, box) {
+          final w = box.maxWidth / labels.length;
+          return Stack(
+            children: [
+              AnimatedPositioned(
+                duration: const Duration(milliseconds: 320),
+                curve: Curves.easeOutCubic,
+                left: w * index,
+                top: 0,
+                bottom: 0,
+                width: w,
+                child: DecoratedBox(
+                    decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(27))),
+              ),
+              Row(children: [
+                for (int i = 0; i < labels.length; i++)
+                  Expanded(child: _item(i)),
+              ]),
+            ],
+          );
+        }),
+      );
+
+  Widget _item(int i) {
     final on = i == index;
-    final c = on ? p.accent : p.muted;
+    final c = on ? Colors.black : const Color(0xFFB9BCC2);
     return Semantics(
       selected: on,
       button: true,
@@ -286,18 +348,18 @@ class _TabBar extends StatelessWidget {
             Badge(
               isLabelVisible: badgeOnLast && i == labels.length - 1,
               smallSize: 8,
-              backgroundColor: BikeColors.red,
-              child: Icon(on ? _icons[i].$2 : _icons[i].$1, size: 25, color: c),
+              backgroundColor: BikeColors.primary,
+              child: Icon(_icons[i], size: 21, color: c),
             ),
             const SizedBox(height: 3),
             Text(labels[i],
                 maxLines: 1,
-                // The bar has a fixed height, as on iOS.
+                // The bar has a fixed height.
                 textScaler: TextScaler.noScaling,
                 style: TextStyle(
-                    fontSize: 11,
+                    fontSize: 10.5,
                     letterSpacing: -0.1,
-                    fontWeight: on ? FontWeight.w600 : FontWeight.w500,
+                    fontWeight: FontWeight.w600,
                     color: c)),
           ],
         ),

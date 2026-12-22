@@ -213,10 +213,10 @@ class FakeApi extends BikeApi {
     if (path.startsWith('/api/documents')) {
       return {
         'documents': [
-          for (final (t, n, label, st) in [
-            ('RC', 'Registration', 'Valid', 'ok'),
-            ('INSURANCE', 'Insurance policy', 'Expires in 142 days', 'ok'),
-            ('PUC', 'PUC certificate', 'Expires in 21 days', 'soon'),
+          for (final (t, n, label, st, days) in [
+            ('RC', 'Registration', 'Valid', 'ok', null),
+            ('INSURANCE', 'Insurance policy', '142 days left', 'ok', 142),
+            ('PUC', 'PUC certificate', '21 days left', 'soon', 21),
           ])
             {
               'id': 'd$t',
@@ -224,7 +224,7 @@ class FakeApi extends BikeApi {
               'doc_type': t,
               'doc_number': 'SAMPLE00001234',
               'is_current': 1,
-              'computed': {'label': label, 'status': st},
+              'computed': {'label': label, 'status': st, 'days_left': days},
             },
         ],
       };
@@ -236,16 +236,25 @@ class FakeApi extends BikeApi {
             'id': 's1',
             'title': 'Engine oil change',
             'status': 'active',
+            'interval_km': 3000,
+            'interval_days': 90,
             'computed': {
               'label': '137 km left · 6 days left',
               'status': 'due',
+              'km_left': 137,
+              'days_left': 6,
             },
           },
           {
             'id': 's2',
             'title': 'Chain clean & lube',
             'status': 'active',
-            'computed': {'label': '420 km left', 'status': 'ok'},
+            'interval_km': 600,
+            'computed': {
+              'label': '420 km left',
+              'status': 'ok',
+              'km_left': 420
+            },
           },
         ],
       };

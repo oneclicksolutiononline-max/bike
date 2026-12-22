@@ -72,6 +72,24 @@ class BikeStore extends ChangeNotifier {
       dash?['open_ride'] as Map<String, dynamic>?;
   List get alerts => (dash?['alerts'] as List?) ?? [];
   List get bikeAlerts => (dash?['bike_alerts'] as List?) ?? [];
+
+  /// Newest first; empty while another month is open in Trips.
+  List<Map<String, dynamic>> get latestRides => tripsMonth != Fmt.thisMonth()
+      ? const []
+      : [
+          for (final g in history)
+            for (final i in ((g as Map)['items'] as List?) ?? const [])
+              if ((i as Map)['kind'] == 'ride' && i['distance_m'] != null)
+                Map<String, dynamic>.from(i),
+        ];
+
+  /// How far the petrol left in the tank should last.
+  double? get rangeKm {
+    final ml = fuelAnalytics['estimated_fuel_ml'] as num?;
+    final kmpl = mileageKmpl;
+    return ml == null || kmpl == null ? null : ml / 1000 * kmpl;
+  }
+
   Map<String, dynamic> get fuelAnalytics =>
       (dash?['fuel_analytics'] as Map<String, dynamic>?) ?? {};
   double? get mileageKmpl =>
@@ -85,7 +103,7 @@ class BikeStore extends ChangeNotifier {
     lastPurpose = prefs.getString('mb_last_purpose') ?? 'personal';
     lastMode = prefs.getString('mb_last_mode') ?? 'gps_only';
     await sync.refreshCounts();
-    await load(DataSection.home);
+    await refresh();
     startLive();
   }
 
@@ -115,7 +133,8 @@ class BikeStore extends ChangeNotifier {
   /// Re-reads the dashboard and the visible tab.
   Future<void> refresh() async {
     await load(DataSection.home);
-    if (active != DataSection.home) await load(active);
+    // Home also lists the latest rides.
+    await load(active == DataSection.home ? DataSection.trips : active);
   }
 
   void open(DataSection s) {

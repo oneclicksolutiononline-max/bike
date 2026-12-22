@@ -4,6 +4,7 @@ import '../../l10n/app_localizations.dart';
 import '../../state/bike_store.dart';
 import '../../theme.dart';
 import '../../utils.dart';
+import '../../widgets/cockpit.dart';
 import '../../widgets/ios_ui.dart';
 import '../ride_actions.dart';
 
@@ -32,7 +33,8 @@ class _CostsTabState extends State<CostsTab> {
       listenable: store,
       builder: (context, _) {
         final month = store.dash?['month_summary'] as Map?;
-        final spent = month?[_fuel ? 'fuel_paise' : 'maint_paise'] as num?;
+        final petrol = (month?['fuel_paise'] as num?) ?? 0;
+        final maint = (month?['maint_paise'] as num?) ?? 0;
         final rows = _fuel ? store.fuelLogs : store.bills;
         void add() => _fuel
             ? widget.actions.addFuel(context)
@@ -48,6 +50,32 @@ class _CostsTabState extends State<CostsTab> {
                 color: context.palette.accent, size: 25),
           ),
           children: [
+            if (month != null) ...[
+              HeroFigure(
+                  label: 'Spent this month',
+                  value: Fmt.rsWhole(petrol + maint)),
+              const SizedBox(height: 14),
+              if (petrol + maint > 0) ...[
+                _split(context, petrol, maint),
+                const SizedBox(height: 16),
+              ],
+              FigureRow([
+                (value: Fmt.rsWhole(petrol), label: 'Petrol', color: null),
+                (
+                  value: Fmt.rsWhole(maint),
+                  label: l.maintenanceLabel,
+                  color: maint > 0 ? context.palette.accent : null
+                ),
+                (
+                  value: store.mileageKmpl == null
+                      ? '—'
+                      : '${store.mileageKmpl!.toStringAsFixed(1)} km/L',
+                  label: 'Mileage',
+                  color: null
+                ),
+              ]),
+              const SizedBox(height: 28),
+            ],
             AppSegmented<bool>(
               options: {true: 'Petrol', false: l.maintenanceLabel},
               value: _fuel,
@@ -59,30 +87,6 @@ class _CostsTabState extends State<CostsTab> {
             else if (!store.isLoaded(DataSection.costs))
               const LoadingBlock()
             else ...[
-              if (spent != null) ...[
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(18),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('Spent this month',
-                            style: TextStyle(
-                                fontSize: 14, color: context.palette.muted)),
-                        const SizedBox(height: 2),
-                        BigNumber(Fmt.rsShort(spent), '', size: 34),
-                        if (_fuel)
-                          Text(
-                              '${Fmt.litres(month?['fuel_ml'] as num?)} L filled',
-                              style: TextStyle(
-                                  fontSize: 13.5,
-                                  color: context.palette.muted)),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 24),
-              ],
               if (rows.isEmpty) ...[
                 EmptyState(
                   icon: _fuel
@@ -111,9 +115,24 @@ class _CostsTabState extends State<CostsTab> {
     );
   }
 
+  /// Petrol against maintenance, to scale.
+  Widget _split(BuildContext context, num petrol, num maint) => ClipRRect(
+        borderRadius: BorderRadius.circular(4),
+        child: Row(children: [
+          if (petrol > 0)
+            Expanded(
+                flex: petrol.round(),
+                child: Container(height: 12, color: context.palette.text)),
+          if (petrol > 0 && maint > 0) const SizedBox(width: 3),
+          if (maint > 0)
+            Expanded(
+                flex: maint.round(),
+                child: Container(height: 12, color: BikeColors.primary)),
+        ]),
+      );
+
   Widget _fill(Map f) => RowTile(
         icon: Icons.local_gas_station_rounded,
-        color: BikeColors.orange,
         title: Fmt.dayTitle(f['business_date']?.toString()),
         subtitle: [
           '${Fmt.litres(f['qty_ml'] as num?)} L at ${Fmt.rs(f['rate_paise'] as num?)}',
@@ -125,7 +144,6 @@ class _CostsTabState extends State<CostsTab> {
 
   Widget _bill(AppLocalizations l, Map b) => RowTile(
         icon: CupertinoIcons.wrench_fill,
-        color: BikeColors.gray,
         title: b['vendor_name']?.toString() ?? l.maintenanceLabel,
         subtitle: [
           Fmt.dayTitle(b['business_date']?.toString()),

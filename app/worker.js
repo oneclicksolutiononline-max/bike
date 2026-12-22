@@ -119,13 +119,27 @@ async function hashCode(env, email, purpose, code) {
   return toHex(await crypto.subtle.sign("HMAC", key, enc.encode(`${email}|${purpose}|${code}`)));
 }
 
-function codeMail(code, purpose) {
+// Android opens links to this path in the app (see assetlinks below).
+const APP_LINK_PATH = "/open";
+const ASSET_LINKS = [{
+  relation: ["delegate_permission/common.handle_all_urls"],
+  target: {
+    namespace: "android_app",
+    package_name: "com.mybike.my_bike",
+    sha256_cert_fingerprints: ["9B:0F:6F:75:E4:4F:38:11:D4:25:A6:D0:E9:EA:CA:24:2B:79:D1:F1:CD:F4:DC:5D:53:74:07:E7:ED:15:3A:24"],
+  },
+}];
+const OPEN_PAGE = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>My Bike</title><body style="font-family:-apple-system,Segoe UI,Roboto,sans-serif;max-width:420px;margin:0 auto;padding:48px 20px;color:#111315"><h1 style="font-size:28px">Open this on your phone</h1><p style="font-size:17px;line-height:1.5;color:#5f636b">This link opens the My Bike app. If the app did not open, go to it yourself and type the 6 digits from the email.</p>`;
+
+function codeMail(code, purpose, email, origin) {
+  // After "#", so the code never reaches a server log. Only the app reads it.
+  const link = `${origin}${APP_LINK_PATH}#code=${code}&for=${purpose}&email=${encodeURIComponent(email)}`;
   const what = purpose === "step_up" ? "change API keys" : "sign in";
   const note = "It works for 10 minutes. If you did not ask for it, ignore this email and do not share the code.";
   return {
     subject: `${code} is your My Bike code`,
-    text: `Your My Bike code to ${what} is ${code}\n\n${note}`,
-    html: `<div style="font-family:-apple-system,Segoe UI,Roboto,sans-serif;max-width:420px;margin:0 auto;padding:32px 20px;color:#111315"><p style="font-size:16px;margin:0 0 20px">Your My Bike code to ${what}:</p><p style="font-size:40px;font-weight:700;letter-spacing:8px;margin:0 0 20px">${code}</p><p style="font-size:14px;color:#5f636b;margin:0">${note}</p></div>`,
+    text: `Your My Bike code to ${what} is ${code}\n\nOr open this on your phone: ${link}\n\n${note}`,
+    html: `<div style="font-family:-apple-system,Segoe UI,Roboto,sans-serif;max-width:420px;margin:0 auto;padding:32px 20px;color:#111315"><p style="font-size:16px;margin:0 0 20px">Your My Bike code to ${what}:</p><p style="font-size:40px;font-weight:700;letter-spacing:8px;margin:0 0 24px">${code}</p><p style="margin:0 0 24px"><a href="${link}" style="display:inline-block;background:#e34e17;color:#fff;font-size:17px;font-weight:700;text-decoration:none;padding:15px 28px;border-radius:28px">Open My Bike</a></p><p style="font-size:14px;color:#5f636b;margin:0">${note}</p></div>`,
   };
 }
 
@@ -140,7 +154,7 @@ async function sendCode(request, env, email, purpose) {
   await env.DB.prepare("INSERT OR REPLACE INTO login_codes (email, purpose, code_hash, tries, expires_at) VALUES (?, ?, ?, 0, ?)")
     .bind(email, purpose, await hashCode(env, email, purpose, code), Date.now() + CODE_TTL_MS).run();
   try {
-    await env.EMAIL.send({ from: MAIL_FROM, to: email, ...codeMail(code, purpose) });
+    await env.EMAIL.send({ from: MAIL_FROM, to: email, ...codeMail(code, purpose, email, new URL(request.url).origin) });
   } catch (e) {
     logEvent("code_mail_failed", { purpose, code: e?.code || "unknown" });
     return e?.code === "E_RECIPIENT_PLAN_RESTRICTED" || e?.code === "E_RECIPIENT_NOT_ALLOWED"
@@ -327,6 +341,10 @@ export default {
     const path = url.pathname;
     const method = request.method.toUpperCase();
     try {
+      if (path === "/.well-known/assetlinks.json") return jsonRes(ASSET_LINKS);
+      if (path === APP_LINK_PATH) {
+        return new Response(OPEN_PAGE, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" } });
+      }
       if (!path.startsWith("/api/")) {
         if (!env.ASSETS) return errRes("Not found", 404);
         const res = await env.ASSETS.fetch(request);

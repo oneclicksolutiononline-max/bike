@@ -992,3 +992,21 @@ test("a person's database matches schema.sql and the migrated tables", async () 
     assert.deepEqual(cols(accounts, name), cols(db, name), name);
   }
 });
+
+test("the email button opens the app with the code, and only the app reads it", async () => {
+  const { env, mails } = await setupEnv();
+  await callApi(env, "POST", "/api/auth/code", { body: { email: "o+1@example.com" } });
+  const code = mails[0].subject.slice(0, 6);
+  const link = new URL(mails[0].html.match(/href="([^"]+)"/)[1]);
+  assert.equal(link.pathname, "/open");
+  assert.equal(link.search, "");
+  const f = new URLSearchParams(link.hash.slice(1));
+  assert.deepEqual([f.get("code"), f.get("for"), f.get("email")], [code, "login", "o+1@example.com"]);
+  // A mail scanner that opens the link does not use the code up.
+  const page = await callApi(env, "GET", "/open");
+  assert.equal(page.status, 200);
+  const v = await callApi(env, "POST", "/api/auth/code/verify", { body: { email: "o+1@example.com", code } });
+  assert.equal(v.json.new_user, true);
+  const links = await callApi(env, "GET", "/.well-known/assetlinks.json");
+  assert.equal(links.json[0].target.package_name, "com.mybike.my_bike");
+});

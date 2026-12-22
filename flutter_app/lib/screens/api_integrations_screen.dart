@@ -2,6 +2,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../api_client.dart';
+import '../services/code_catcher.dart';
 import '../theme.dart';
 import '../widgets/ios_ui.dart';
 import 'modals.dart' show showBikeSheet;
@@ -279,15 +280,26 @@ class _CodeSheetState extends State<_CodeSheet> {
   String? _error;
   bool _busy = false;
   bool _sent = false;
+  late final _catcher = CodeCatcher(
+    purpose: 'step_up',
+    wantsCopied: () => mounted && _sent && _code.text.isEmpty,
+    onCode: (code, _) {
+      if (!mounted || _busy) return;
+      _code.text = code;
+      _check();
+    },
+  );
 
   @override
   void initState() {
     super.initState();
+    _catcher.start();
     _send();
   }
 
   @override
   void dispose() {
+    _catcher.stop();
     _code.dispose();
     super.dispose();
   }
@@ -325,7 +337,7 @@ class _CodeSheetState extends State<_CodeSheet> {
         children: [
           Text(
               _sent
-                  ? 'Enter the 6 digits sent to ${widget.email}.'
+                  ? 'Tap Open My Bike in the email sent to ${widget.email}, or type its 6 digits.'
                   : 'Sending a code to ${widget.email}.',
               style: TextStyle(
                   fontSize: 16, height: 1.4, color: context.palette.muted)),

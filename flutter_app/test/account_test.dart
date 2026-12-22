@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:my_bike/api_client.dart';
 import 'package:my_bike/core/calc.dart';
@@ -78,6 +79,69 @@ void main() {
     expect(sent['phone'], '+91 9000000000');
     expect(sent['birth_date'], endsWith('-15'));
     expect(user!['id'], 'usr_1');
+  });
+
+  testWidgets('the email button and a copied code sign in without typing',
+      (t) async {
+    final api = FakeApi();
+    var signedIn = 0;
+    String? copied;
+    t.binding.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, (c) async {
+      return c.method == 'Clipboard.getData' && copied != null
+          ? {'text': copied}
+          : null;
+    });
+    addTearDown(() => t.binding.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, null));
+    Future<void> comeBack() async {
+      for (final s in [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed
+      ]) {
+        t.binding.handleAppLifecycleStateChanged(s);
+      }
+      await t.pump(const Duration(milliseconds: 500));
+      await t.pumpAndSettle();
+    }
+
+    api.replies['/api/auth/code/verify'] =
+        ApiResult(200, true, {'user': sampleUser});
+    await show(
+        t,
+        LoginScreen(
+            api: api, googleClientId: null, onSignedIn: (_) => signedIn++));
+    copied = '654321';
+    await comeBack();
+    expect(signedIn, 0, reason: 'nothing was asked for yet');
+
+    codeLink = 'code=123456&for=login&email=o%2B1%40example.com';
+    await comeBack();
+    expect(signedIn, 1);
+    expect(api.bodies['/api/auth/code/verify'],
+        {'email': 'o+1@example.com', 'code': '123456'});
+
+    await t.pumpWidget(const SizedBox());
+    await show(
+        t,
+        LoginScreen(
+            api: api, googleClientId: null, onSignedIn: (_) => signedIn++));
+    await t.enterText(find.byType(TextField), 'a@example.com');
+    await t.ensureVisible(find.text('Continue with email'));
+    await t.tap(find.text('Continue with email'));
+    await t.pumpAndSettle();
+    codeLink = 'code=999999&for=step_up&email=a%40example.com';
+    copied = 'hello';
+    await comeBack();
+    expect(signedIn, 1);
+    copied = '654321';
+    await comeBack();
+    expect(signedIn, 2);
+    expect(api.bodies['/api/auth/code/verify']!['code'], '654321');
   });
 
   testWidgets('every setup step can be skipped', (t) async {

@@ -23,18 +23,21 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     private var endRideRequested = false
+    private var codeLink: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        noteEndRide(intent)
+        noteIntent(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        noteEndRide(intent)
+        noteIntent(intent)
     }
 
-    private fun noteEndRide(intent: Intent?) {
+    private fun noteIntent(intent: Intent?) {
+        val data = intent?.data
+        if (intent?.action == Intent.ACTION_VIEW && data?.path == "/open") codeLink = data.encodedFragment
         if (intent?.action != ACTION_END_RIDE) return
         endRideRequested = true
         RideLocationService.eventListener?.invoke(mapOf("type" to "end_requested"))
@@ -161,6 +164,10 @@ class MainActivity : FlutterFragmentActivity() {
                 "clearFixes" -> {
                     RideLocationService.fixLog(this, call.argument<String>("ride_id") ?: "").delete()
                     result.success(true)
+                }
+                "takeCodeLink" -> {
+                    result.success(codeLink)
+                    codeLink = null
                 }
                 "takeEndRequest" -> {
                     result.success(endRideRequested)

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import '../api_client.dart';
+import '../services/code_catcher.dart';
 import '../theme.dart';
 import '../widgets/cockpit.dart';
 import 'profile_fields.dart';
@@ -38,9 +39,29 @@ class _LoginScreenState extends State<LoginScreen> {
   String? _signupToken;
   int _wait = 0;
   Timer? _timer;
+  late final _catcher = CodeCatcher(
+    purpose: 'login',
+    wantsCopied: () => mounted && _step == _Step.code && _code.text.isEmpty,
+    onCode: (code, email) {
+      if (!mounted || _busy || _step == _Step.details) return;
+      setState(() {
+        if (email != null) _email.text = email;
+        _code.text = code;
+        _step = _Step.code;
+      });
+      unawaited(_verify());
+    },
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    _catcher.start();
+  }
 
   @override
   void dispose() {
+    _catcher.stop();
     _timer?.cancel();
     _email.dispose();
     _code.dispose();
@@ -299,7 +320,7 @@ class _LoginScreenState extends State<LoginScreen> {
   List<Widget> _codeStep(BikePalette p) => [
         _back(),
         _title('Enter the code',
-            'We sent 6 digits to ${_email.text.trim()}. Check spam if you do not see it.'),
+            'Tap Open My Bike in the email we sent to ${_email.text.trim()}, or type its 6 digits. Check spam if you do not see it.'),
         const SizedBox(height: 28),
         AutofillGroup(
           child: TextField(

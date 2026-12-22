@@ -80,9 +80,7 @@ class _ApiIntegrationsScreenState extends State<ApiIntegrationsScreen> {
                 res.isOffline && await SecureSession.verifyOfflinePin(pin);
             setS(() {
               busy = false;
-              errMsg = localOk
-                  ? 'Internet required to modify encrypted server keys.'
-                  : res.error;
+              errMsg = localOk ? l.internetNeededForKeys : res.error;
             });
           }
         }
@@ -114,13 +112,12 @@ class _ApiIntegrationsScreenState extends State<ApiIntegrationsScreen> {
                           options: const AuthenticationOptions(
                               biometricOnly: false));
                   if (ok && ctx.mounted) {
-                    showSnack(ctx,
-                        'Biometric confirmed — enter PIN once to issue server token.');
+                    showSnack(ctx, l.biometricConfirmedPin);
                   }
                 } catch (_) {}
               },
               icon: const Icon(Icons.fingerprint_rounded),
-              label: const Text('Fingerprint'),
+              label: Text(l.fingerprint),
             ),
           ],
         );
@@ -159,9 +156,7 @@ class _ApiIntegrationsScreenState extends State<ApiIntegrationsScreen> {
                     color: BikeColors.warningSoft,
                     borderRadius: BorderRadius.circular(12)),
                 child: Text(
-                  l.localeName == 'mr'
-                      ? 'Android Maps SDK की APK मध्ये बिल्डच्या वेळी जोडली जाते. नवीन की जतन केल्यावर "नवीन APK अपडेट आवश्यक" दिसेल.'
-                      : 'The Android Maps SDK key is compiled into the APK manifest. Saving a replacement marks status as Pending Update until the next signed release.',
+                  l.androidMapsNote,
                   style: const TextStyle(
                       fontSize: 12.5,
                       color: BikeColors.warning,
@@ -174,7 +169,7 @@ class _ApiIntegrationsScreenState extends State<ApiIntegrationsScreen> {
               autocorrect: false,
               enableSuggestions: false,
               decoration: InputDecoration(
-                labelText: 'API Key',
+                labelText: l.apiKeyLabel,
                 hintText: id == 'anthropic' ? 'sk-ant-...' : 'AIza...',
                 errorText: errMsg,
               ),
@@ -200,7 +195,7 @@ class _ApiIntegrationsScreenState extends State<ApiIntegrationsScreen> {
                       if (res.ok) {
                         Navigator.pop(ctx);
                         _load();
-                        showSnack(context, l.apiConnected);
+                        if (mounted) showSnack(context, l.apiConnected);
                       } else {
                         setS(() {
                           busy = false;
@@ -230,8 +225,12 @@ class _ApiIntegrationsScreenState extends State<ApiIntegrationsScreen> {
     setState(() => _testingId = null);
     await _load();
     if (!mounted) return;
+    final l = AppLocalizations.of(context);
     showSnack(
-        context, res.ok ? 'Connection OK (${res.data['status']})' : res.error,
+        context,
+        res.ok
+            ? '${l.connectionOk} (${_statusLabel(res.data['status']?.toString() ?? '', l)})'
+            : res.error,
         error: !res.ok);
   }
 
@@ -256,9 +255,7 @@ class _ApiIntegrationsScreenState extends State<ApiIntegrationsScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(l.remove),
-        content: Text(l.localeName == 'mr'
-            ? 'ही API की एन्क्रिप्टेड व्हॉल्टमधून काढायची का?'
-            : 'Remove this API key from the encrypted vault?'),
+        content: Text(l.removeKeyConfirm),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(ctx, false),
@@ -273,8 +270,8 @@ class _ApiIntegrationsScreenState extends State<ApiIntegrationsScreen> {
     if (!mounted) return;
     if (res.ok) {
       await _load();
-      showSnack(
-          context, l.localeName == 'mr' ? 'API की काढली.' : 'API key removed.');
+      if (!mounted) return;
+      showSnack(context, l.apiKeyRemoved);
     } else {
       showSnack(context, res.error, error: true);
     }
@@ -331,9 +328,7 @@ class _ApiIntegrationsScreenState extends State<ApiIntegrationsScreen> {
                         color: BikeColors.warningSoft,
                         borderRadius: BorderRadius.circular(14)),
                     child: Text(
-                      l.localeName == 'mr'
-                          ? 'Worker वर CREDENTIALS_MASTER_KEY सेट केलेले नाही. सुरक्षित एन्क्रिप्शनसाठी ते Cloudflare Secret म्हणून जोडा.'
-                          : 'CREDENTIALS_MASTER_KEY is not configured on the bike-api Worker. Add it as a Cloudflare Worker secret before saving keys.',
+                      l.masterKeyMissing,
                       style: const TextStyle(
                           fontSize: 12.5,
                           color: BikeColors.warning,

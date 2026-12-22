@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../api_client.dart';
 import '../core/calc.dart';
 import '../data/local_db.dart';
+import '../l10n/app_localizations.dart';
 import '../services/gpx_service.dart';
 import '../theme.dart';
 import '../utils.dart';
@@ -73,19 +74,19 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
   }
 
   Future<void> _deleteTrace() async {
+    final l = AppLocalizations.of(context);
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Delete GPS trace?'),
-        content: const Text(
-            'This removes the recorded route coordinates only. Distance totals, earnings, fuel, and expenses stay intact.'),
+        title: Text(l.deleteTraceTitle),
+        content: Text(l.deleteTraceBody),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancel')),
+              child: Text(l.cancel)),
           FilledButton(
               onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Delete trace')),
+              child: Text(l.deleteTraceBtn)),
         ],
       ),
     );
@@ -104,12 +105,13 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
       _segments = [];
       _localPoints = [];
     });
-    showSnack(context, 'GPS trace removed; financial history preserved.');
+    showSnack(context, l.traceRemovedMsg);
     widget.onChanged();
   }
 
   @override
   Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
     final ride =
         (_detail?['ride'] as Map<String, dynamic>?) ?? widget.initialRide ?? {};
     final stops = (ride['stops'] as List?) ?? [];
@@ -128,7 +130,7 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
         actions: [
           if (_localPoints.isNotEmpty)
             IconButton(
-              tooltip: 'Export GPX',
+              tooltip: l.exportGpx,
               icon: const Icon(Icons.share_location_rounded),
               onPressed: () => GpxService.shareRideGpx(widget.rideId,
                   Fmt.date(ride['business_date']?.toString()), _localPoints),
@@ -148,17 +150,15 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
                     height: 220,
                   )
                 else
-                  const Card(
+                  Card(
                     child: Padding(
-                      padding: EdgeInsets.all(18),
+                      padding: const EdgeInsets.all(18),
                       child: Row(
                         children: [
-                          Icon(Icons.route_outlined,
+                          const Icon(Icons.route_outlined,
                               color: BikeColors.lightMuted),
-                          SizedBox(width: 10),
-                          Expanded(
-                              child:
-                                  Text('No GPS trace stored for this ride.')),
+                          const SizedBox(width: 10),
+                          Expanded(child: Text(l.noGpsTrace)),
                         ],
                       ),
                     ),
@@ -187,30 +187,30 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
                         ),
                         const Divider(height: 18),
                         _kv(
-                            'Odometer distance',
+                            l.odoDistance,
                             ride['odo_distance_m'] != null
                                 ? '${Fmt.km2(ride['odo_distance_m'])} km'
-                                : 'Unavailable'),
+                                : l.unavailable),
                         _kv(
-                            'GPS distance',
+                            l.gpsDistance,
                             ride['gps_distance_m'] != null
                                 ? '${Fmt.km2(ride['gps_distance_m'])} km'
                                 : '—'),
                         _kv(
-                            'Planned distance',
+                            l.plannedDistance,
                             ride['planned_distance_m'] != null
                                 ? '${Fmt.km2(ride['planned_distance_m'])} km'
                                 : '—'),
-                        _kv('Elapsed / Moving',
+                        _kv(l.elapsedMoving,
                             '${Fmt.duration((ride['elapsed_sec'] as num?)?.toInt())} / ${Fmt.duration((ride['moving_sec'] as num?)?.toInt())}'),
-                        _kv('GPS gaps', '${ride['gap_count'] ?? 0}'),
+                        _kv(l.gpsGaps, '${ride['gap_count'] ?? 0}'),
                         _kv(
-                            'Est. fuel used',
+                            l.estFuelUsed,
                             ride['est_fuel_ml'] != null
                                 ? '${Fmt.litres(ride['est_fuel_ml'])} L (${Fmt.rs(ride['est_fuel_cost_paise'])})'
-                                : 'Set mileage / price'),
+                                : '${l.setMileage} / ${l.setFuelPrice}'),
                         if (ride['net_earnings_paise'] != null)
-                          _kv('Net earnings',
+                          _kv(l.netEarnings,
                               Fmt.rs(ride['net_earnings_paise'])),
                       ],
                     ),
@@ -218,9 +218,9 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
                 ),
                 if (stops.isNotEmpty) ...[
                   const SizedBox(height: 14),
-                  const Text('Stops timeline',
-                      style:
-                          TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                  Text(l.stopsTimeline,
+                      style: const TextStyle(
+                          fontSize: 16, fontWeight: FontWeight.w800)),
                   const SizedBox(height: 6),
                   ...stops.map((raw) {
                     final st = raw as Map;
@@ -229,7 +229,7 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
                       child: ListTile(
                         leading: const Icon(Icons.place_outlined,
                             color: BikeColors.primary),
-                        title: Text('${st['name'] ?? 'Stop'}',
+                        title: Text('${st['name'] ?? l.addStop}',
                             style:
                                 const TextStyle(fontWeight: FontWeight.w700)),
                         subtitle: st['note']?.toString().isNotEmpty == true
@@ -242,9 +242,9 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
                 ],
                 if (jobs.isNotEmpty) ...[
                   const SizedBox(height: 14),
-                  const Text('Paid work jobs',
-                      style:
-                          TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                  Text(l.paidWorkJobs,
+                      style: const TextStyle(
+                          fontSize: 16, fontWeight: FontWeight.w800)),
                   const SizedBox(height: 6),
                   ...jobs.map((raw) {
                     final j = raw as Map;
@@ -257,11 +257,11 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
                         leading: const Icon(Icons.payments_outlined,
                             color: BikeColors.success),
                         title: Text(
-                            '${j['platform'] ?? 'rapido'} · ${Fmt.km(workM)} work km',
+                            '${j['platform'] ?? 'rapido'} · ${Fmt.km(workM)} km',
                             style:
                                 const TextStyle(fontWeight: FontWeight.w700)),
                         subtitle: Text(
-                            'Net rcpt ${Fmt.rs(j['net_receipts_paise'])} · Fuel ${Fmt.rs(j['est_fuel_cost_paise'])}'),
+                            '${Fmt.rs(j['net_receipts_paise'])} · ${l.estPetrol}: ${Fmt.rs(j['est_fuel_cost_paise'])}'),
                         trailing: Text(Fmt.rs(j['net_earnings_paise']),
                             style:
                                 const TextStyle(fontWeight: FontWeight.w800)),
@@ -271,9 +271,9 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
                 ],
                 if (expenses.isNotEmpty) ...[
                   const SizedBox(height: 14),
-                  const Text('Direct expenses',
-                      style:
-                          TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                  Text(l.directExpenses,
+                      style: const TextStyle(
+                          fontSize: 16, fontWeight: FontWeight.w800)),
                   const SizedBox(height: 6),
                   ...expenses.map((raw) {
                     final e = raw as Map;
@@ -292,9 +292,9 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
                 ],
                 if (auditLogs.isNotEmpty) ...[
                   const SizedBox(height: 14),
-                  const Text('Correction history',
-                      style:
-                          TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                  Text(l.correctionHistory,
+                      style: const TextStyle(
+                          fontSize: 16, fontWeight: FontWeight.w800)),
                   const SizedBox(height: 6),
                   ...auditLogs.map((raw) {
                     final a = raw as Map;
@@ -317,8 +317,8 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
                     onPressed: _deleteTrace,
                     icon: const Icon(Icons.delete_outline_rounded,
                         color: BikeColors.danger),
-                    label: const Text('Delete GPS trace only',
-                        style: TextStyle(color: BikeColors.danger)),
+                    label: Text(l.deleteTraceOnlyBtn,
+                        style: const TextStyle(color: BikeColors.danger)),
                   ),
                 ],
               ],

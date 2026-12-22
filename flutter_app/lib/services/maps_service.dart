@@ -117,6 +117,36 @@ class MapsService {
     return {'ok': false, 'enough_history': false, 'sample_count': 0};
   }
 
+  static Future<List<Map<String, dynamic>>> searchPlaces(
+    BikeApi api, {
+    required String query,
+  }) async {
+    final q = query.trim();
+    if (q.length < 2) return [];
+    final res =
+        await api.get('/api/places/search?q=${Uri.encodeQueryComponent(q)}');
+    if (res.ok && res.data['places'] is List) {
+      return (res.data['places'] as List)
+          .map((e) => Map<String, dynamic>.from(e as Map))
+          .toList();
+    }
+    return [];
+  }
+
+  static Future<Map<String, dynamic>?> geocodeAddress(
+    BikeApi api, {
+    required String address,
+  }) async {
+    final a = address.trim();
+    if (a.length < 3) return null;
+    final res =
+        await api.get('/api/geocode?address=${Uri.encodeQueryComponent(a)}');
+    if (res.ok && res.data['lat'] != null && res.data['lng'] != null) {
+      return res.data;
+    }
+    return null;
+  }
+
   static Future<List<Map<String, dynamic>>> loadSavedPlaces(BikeApi api) async {
     final res = await api.get('/api/places');
     if (res.ok && res.data['places'] is List) {

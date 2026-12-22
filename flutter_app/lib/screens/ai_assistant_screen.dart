@@ -45,9 +45,61 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
     if (!mounted) return;
     if (res.ok) {
       await _load();
-      showSnack(context, 'Saved');
+      if (!mounted) return;
+      showSnack(context, AppLocalizations.of(context).savedMsg);
     } else {
       showSnack(context, res.error, error: true);
+    }
+  }
+
+  Future<void> _editMonthlyLimit(int currentLimit, AppLocalizations l) async {
+    final ctrl = TextEditingController(text: '$currentLimit');
+    final ok = await showDialog<int>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(l.editMonthlyLimit),
+        content: TextField(
+          controller: ctrl,
+          keyboardType: TextInputType.number,
+          decoration: InputDecoration(
+            labelText: l.aiMonthlyLimit,
+            helperText: l.monthlyLimitHint,
+          ),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx), child: Text(l.cancel)),
+          FilledButton(
+            onPressed: () {
+              final v = int.tryParse(ctrl.text.trim());
+              if (v == null || v < 10 || v > 10000) {
+                showSnack(ctx, l.invalidLimit, error: true);
+                return;
+              }
+              Navigator.pop(ctx, v);
+            },
+            child: Text(l.save),
+          ),
+        ],
+      ),
+    );
+    if (ok != null) {
+      await _saveSettings(monthlyLimit: ok);
+    }
+  }
+
+  String _topicLabel(String? topic, AppLocalizations l) {
+    switch (topic) {
+      case 'expenses':
+        return l.aiAnalyzeExpenses;
+      case 'mileage':
+        return l.aiAnalyzeMileage;
+      case 'profitability':
+        return l.aiAnalyzeProfit;
+      case 'maintenance':
+        return l.aiAnalyzeMaint;
+      default:
+        return l.secAiAssistant;
     }
   }
 
@@ -111,10 +163,19 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
                           onChanged: (v) => _saveSettings(enabled: v),
                         ),
                         const SizedBox(height: 6),
-                        Text('${l.apiMonthlyUsage}: $used / $limit',
-                            style:
-                                const TextStyle(fontWeight: FontWeight.w700)),
-                        const SizedBox(height: 6),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text('${l.apiMonthlyUsage}: $used / $limit',
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w700)),
+                            TextButton(
+                              onPressed: () => _editMonthlyLimit(limit, l),
+                              child: Text(l.editMonthlyLimit),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
                         LinearProgressIndicator(
                             value:
                                 limit > 0 ? (used / limit).clamp(0.0, 1.0) : 0),
@@ -203,7 +264,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text('${_analysisTopic ?? 'AI'}',
+                          Text(_topicLabel(_analysisTopic, l),
                               style: const TextStyle(
                                   fontWeight: FontWeight.w800,
                                   color: BikeColors.primary)),

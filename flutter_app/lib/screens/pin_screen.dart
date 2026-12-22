@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:local_auth/local_auth.dart';
 import '../api_client.dart';
+import '../l10n/app_localizations.dart';
 import '../services/secure_session.dart';
 import '../theme.dart';
 
@@ -46,7 +47,7 @@ class _PinUnlockScreenState extends State<PinUnlockScreen> {
       final can = await _auth.canCheckBiometrics;
       if (!can) return;
       final ok = await _auth.authenticate(
-        localizedReason: 'Unlock My Bike',
+        localizedReason: AppLocalizations.of(context).unlockMyBike,
         options:
             const AuthenticationOptions(biometricOnly: false, stickyAuth: true),
       );
@@ -66,18 +67,19 @@ class _PinUnlockScreenState extends State<PinUnlockScreen> {
 
   Future<void> _tapKey(String k) async {
     if (_busy) return;
+    final l = AppLocalizations.of(context);
     // Never turn an unreachable auth endpoint into PIN setup on an unknown device.
     if (widget.offlineMode && !widget.enrolledLocally) {
-      setState(
-          () => _error = 'Connect to internet once to set up this device.');
+      setState(() => _error = l.pinConnectOnce);
       return;
     }
 
     HapticFeedback.lightImpact();
     setState(() => _error = null);
     if (k == 'back') {
-      if (_pin.isNotEmpty)
+      if (_pin.isNotEmpty) {
         setState(() => _pin = _pin.substring(0, _pin.length - 1));
+      }
       return;
     }
     if (_pin.length >= 4) return;
@@ -99,7 +101,7 @@ class _PinUnlockScreenState extends State<PinUnlockScreen> {
         HapticFeedback.heavyImpact();
         setState(() {
           _busy = false;
-          _error = 'Incorrect PIN.';
+          _error = l.pinIncorrect;
         });
       }
       return;
@@ -119,7 +121,7 @@ class _PinUnlockScreenState extends State<PinUnlockScreen> {
           _step = 1;
           _firstPin = '';
           _busy = false;
-          _error = 'PINs did not match. Try again.';
+          _error = l.pinMismatch;
         });
         return;
       }
@@ -151,7 +153,7 @@ class _PinUnlockScreenState extends State<PinUnlockScreen> {
         HapticFeedback.heavyImpact();
         setState(() {
           _busy = false;
-          _error = 'Offline — incorrect PIN.';
+          _error = l.pinOfflineIncorrect;
         });
       }
     } else {
@@ -165,20 +167,19 @@ class _PinUnlockScreenState extends State<PinUnlockScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final needsOnlineSetup = widget.offlineMode && !widget.enrolledLocally;
     final title = needsOnlineSetup
-        ? 'Offline'
+        ? l.offlineMode
         : (!widget.pinSet && !widget.offlineMode
-            ? (_step == 1 ? 'Create your 4-digit PIN' : 'Confirm your PIN')
-            : 'Welcome back');
+            ? (_step == 1 ? l.pinCreateTitle : l.pinConfirmTitle)
+            : l.pinWelcomeBack);
     final sub = needsOnlineSetup
-        ? 'Cannot reach server. Retry when online.'
+        ? l.pinOfflineServerSubtitle
         : (widget.offlineMode
-            ? 'Unlock offline with your enrolled PIN'
-            : (!widget.pinSet
-                ? 'Protects your rides, fuel logs, RC & PUC photos.'
-                : 'Enter your PIN to unlock My Bike'));
+            ? l.pinOfflineUnlockSubtitle
+            : (!widget.pinSet ? l.pinSetupSubtitle : l.pinUnlockSubtitle));
 
     return Scaffold(
       backgroundColor: isDark ? BikeColors.darkBg : BikeColors.cockpit,
@@ -220,7 +221,7 @@ class _PinUnlockScreenState extends State<PinUnlockScreen> {
                 FilledButton.icon(
                   onPressed: widget.onRetryOnline,
                   icon: const Icon(Icons.refresh_rounded),
-                  label: const Text('Retry connection'),
+                  label: Text(l.retryConnection),
                 ),
               ],
               const SizedBox(height: 28),

@@ -465,49 +465,50 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   Future<void> _openExportSheet() async {
     final rep = _report;
     if (rep == null) return;
+    final l = AppLocalizations.of(context);
     final bikeName = _selectedBike?['name']?.toString() ?? 'Bike';
     await showBikeSheet(
       context,
-      'Export report',
+      l.exportReport,
       Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           FilledButton.icon(
             onPressed: () {
               Navigator.pop(context);
-              ExportService.shareExcel(rep, bikeName);
+              ExportService.shareExcel(rep, bikeName, lang: s.lang);
             },
             icon: const Icon(Icons.table_chart_rounded),
-            label: const Text('Export Excel (.xlsx)'),
+            label: Text(l.exportExcel),
           ),
           const SizedBox(height: 10),
           OutlinedButton.icon(
             onPressed: () {
               Navigator.pop(context);
-              ExportService.printPdf(rep, bikeName);
+              ExportService.printPdf(rep, bikeName, lang: s.lang);
             },
             icon: const Icon(Icons.picture_as_pdf_rounded),
-            label: const Text('Print / Save PDF (A4)'),
+            label: Text(l.exportPdf),
           ),
           const SizedBox(height: 8),
-          const Text(
-              'Privacy: exact GPS coordinates, document numbers, and photos are hidden in standard reports.',
-              style: TextStyle(fontSize: 12, color: BikeColors.lightMuted)),
+          Text(l.privacyOmitNote,
+              style:
+                  const TextStyle(fontSize: 12, color: BikeColors.lightMuted)),
         ],
       ),
     );
   }
 
   Future<void> _openAlertsSheet() async {
+    final l = AppLocalizations.of(context);
     final alerts = (_dash?['alerts'] as List?) ?? [];
     await showBikeSheet(
       context,
-      'Alerts (${alerts.length})',
+      '${l.secNotifications} (${alerts.length})',
       alerts.isEmpty
-          ? const Padding(
-              padding: EdgeInsets.all(24),
-              child: Center(
-                  child: Text('All clear! No upcoming or overdue alerts.')))
+          ? Padding(
+              padding: const EdgeInsets.all(24),
+              child: Center(child: Text(l.allClearAlerts)))
           : Column(
               children: alerts.map((raw) {
                 final a = raw as Map;
@@ -525,10 +526,11 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   }
 
   void _openBikePicker() {
+    final l = AppLocalizations.of(context);
     final bikes = (_dash?['bikes'] as List?) ?? [];
     showBikeSheet(
       context,
-      'Select bike',
+      l.secMyVehicles,
       Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -541,7 +543,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
               title: Text('${b['name']}',
                   style: const TextStyle(fontWeight: FontWeight.w700)),
               subtitle: Text(
-                  '${b['distance_mode'] == 'gps_only' ? s.meterUnavailable : (b['reg_number'] ?? 'No plate')}${b['tank_capacity_ml'] != null ? ' · ${(b['tank_capacity_ml'] as num) / 1000} L' : ''}'),
+                  '${b['distance_mode'] == 'gps_only' ? s.meterUnavailable : (b['reg_number'] ?? '—')}${b['tank_capacity_ml'] != null ? ' · ${(b['tank_capacity_ml'] as num) / 1000} L' : ''}'),
               trailing: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -572,7 +574,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
               openBikeSheet(context, widget.api, onSaved: _refreshAll);
             },
             icon: const Icon(Icons.add_rounded),
-            label: const Text('Add new bike'),
+            label: Text(l.addBikeBtn),
           ),
         ],
       ),
@@ -582,6 +584,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   Future<void> _openAddDoc({Map<String, dynamic>? renewFrom}) async {
     final bike = _selectedBike;
     if (bike == null) return;
+    final l = AppLocalizations.of(context);
     final typeCtrl =
         ValueNotifier<String>(renewFrom?['doc_type']?.toString() ?? 'PUC');
     final titleCtrl =
@@ -597,14 +600,14 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
     await showBikeSheet(
       context,
-      renewFrom != null ? 'Renew Document' : 'Add Government Document',
+      renewFrom != null ? l.renewBtn : l.docsSectionTitle,
       StatefulBuilder(builder: (ctx, setS) {
         Future<void> scanDoc() async {
           final x = await picker.pickImage(
               source: ImageSource.camera, maxWidth: 1400, imageQuality: 80);
           if (x == null) return;
           final f = File(x.path);
-          setS(() => scanMsg = 'Uploading & scanning expiry date...');
+          setS(() => scanMsg = l.checkingDots);
           try {
             fileKey = await widget.api
                 .uploadFile(f, 'doc', bikeId: bike['id']?.toString());
@@ -625,7 +628,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
             OutlinedButton.icon(
                 onPressed: scanDoc,
                 icon: const Icon(Icons.document_scanner_rounded),
-                label: const Text('Scan Document (Auto Expiry)')),
+                label: Text(l.scanDocExpiry)),
             if (scanMsg != null) ...[
               const SizedBox(height: 8),
               Text(scanMsg!,
@@ -726,13 +729,13 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                       if (r.ok) {
                         Navigator.pop(ctx);
                         _refreshAll();
-                        showSnack(context, 'Document saved!');
+                        showSnack(context, l.savedMsg);
                       } else {
                         setS(() => busy = false);
                         showSnack(ctx, r.error, error: true);
                       }
                     },
-              child: Text(busy ? 'Saving...' : 'Save Document'),
+              child: Text(busy ? l.savingDots : l.saveDocument),
             ),
           ],
         );
@@ -743,6 +746,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   Future<void> _openAddService() async {
     final bike = _selectedBike;
     if (bike == null) return;
+    final l = AppLocalizations.of(context);
     final titleCtrl = TextEditingController();
     final dateCtrl = TextEditingController();
     final kmCtrl = TextEditingController();
@@ -752,22 +756,24 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
     await showBikeSheet(
       context,
-      'Add Service Reminder',
+      l.serviceScheduleTitle,
       StatefulBuilder(builder: (ctx, setS) {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             TextField(
                 controller: titleCtrl,
-                decoration:
-                    const InputDecoration(labelText: 'Service Title *')),
+                decoration: InputDecoration(
+                    labelText:
+                        s.isMr ? 'सर्व्हिसचे नाव *' : 'Service Title *')),
             const SizedBox(height: 10),
             Row(children: [
               Expanded(
                 child: TextField(
                   controller: dateCtrl,
                   readOnly: true,
-                  decoration: const InputDecoration(labelText: 'Due Date'),
+                  decoration: InputDecoration(
+                      labelText: s.isMr ? 'अंतिम तारीख' : 'Due Date'),
                   onTap: () async {
                     final d = await showDatePicker(
                         context: ctx,
@@ -775,8 +781,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                             DateTime.now().add(const Duration(days: 30)),
                         firstDate: DateTime.now(),
                         lastDate: DateTime(2035));
-                    if (d != null)
+                    if (d != null) {
                       dateCtrl.text = d.toIso8601String().substring(0, 10);
+                    }
                   },
                 ),
               ),
@@ -785,8 +792,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                   child: TextField(
                       controller: kmCtrl,
                       keyboardType: TextInputType.number,
-                      decoration:
-                          const InputDecoration(labelText: 'Due Odo (km)'))),
+                      decoration: InputDecoration(
+                          labelText:
+                              s.isMr ? 'ओडोमीटर (km)' : 'Due Odo (km)'))),
             ]),
             const SizedBox(height: 10),
             Row(children: [
@@ -794,15 +802,15 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                   child: TextField(
                       controller: intDaysCtrl,
                       keyboardType: TextInputType.number,
-                      decoration:
-                          const InputDecoration(labelText: 'Repeat Days'))),
+                      decoration: InputDecoration(
+                          labelText: s.isMr ? 'दर दिवस' : 'Repeat Days'))),
               const SizedBox(width: 10),
               Expanded(
                   child: TextField(
                       controller: intKmCtrl,
                       keyboardType: TextInputType.number,
-                      decoration:
-                          const InputDecoration(labelText: 'Repeat km'))),
+                      decoration: InputDecoration(
+                          labelText: s.isMr ? 'दर km' : 'Repeat km'))),
             ]),
             const SizedBox(height: 16),
             FilledButton(
@@ -833,13 +841,13 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                       if (r.ok) {
                         Navigator.pop(ctx);
                         _refreshAll();
-                        showSnack(context, 'Service alert set!');
+                        showSnack(context, l.savedMsg);
                       } else {
                         setS(() => busy = false);
                         showSnack(ctx, r.error, error: true);
                       }
                     },
-              child: Text(busy ? 'Saving...' : 'Save Reminder'),
+              child: Text(busy ? l.savingDots : l.saveReminder),
             ),
           ],
         );
@@ -1039,19 +1047,18 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
               children: [
                 const BikeHeroArtwork(width: 170, height: 118),
                 const SizedBox(height: 16),
-                const Text('Add your motorcycle',
-                    style:
-                        TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+                Text(AppLocalizations.of(context).addBikeTitle,
+                    style: const TextStyle(
+                        fontSize: 20, fontWeight: FontWeight.w800)),
                 const SizedBox(height: 6),
-                const Text(
-                    'Works with GPS only (broken meter), odometer, or both.',
+                Text(AppLocalizations.of(context).addBikeSub,
                     textAlign: TextAlign.center),
                 const SizedBox(height: 18),
                 FilledButton.icon(
                   onPressed: () =>
                       openBikeSheet(context, widget.api, onSaved: _refreshAll),
                   icon: const Icon(Icons.add_rounded),
-                  label: const Text('Add bike'),
+                  label: Text(AppLocalizations.of(context).addBikeBtn),
                 ),
               ],
             ),
@@ -1139,7 +1146,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                             fontSize: 23, fontWeight: FontWeight.w800)),
                     if (_dash?['virtual_odo_m'] != null)
                       Text(
-                          'Est. virtual ODO: ${Fmt.km(_dash?['virtual_odo_m'])} km',
+                          '${s.gpsEstimate}: ${Fmt.km(_dash?['virtual_odo_m'])} km',
                           style: TextStyle(
                               fontSize: 12.5,
                               color: Theme.of(context)
@@ -1264,8 +1271,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                           fontSize: 13.5, fontWeight: FontWeight.w700)),
                   Text(
                       leftL != null
-                          ? '$leftL${capL != null ? ' / $capL' : ''} L (est.)'
-                          : 'Tank est. pending',
+                          ? '$leftL${capL != null ? ' / $capL' : ''} L'
+                          : s.gpsEstimate,
                       style: const TextStyle(fontSize: 13)),
                 ],
               ),
@@ -1299,7 +1306,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                 setState(() => _tab = 4);
                 _refreshAll();
               },
-              child: const Text('View all')),
+              child: Text(AppLocalizations.of(context).viewAll)),
         ],
       ),
       if (bikeAlerts.isEmpty)
@@ -1307,9 +1314,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           child: ListTile(
             leading: const Icon(Icons.check_circle_outline_rounded,
                 color: BikeColors.success),
-            title: const Text('All caught up',
-                style: TextStyle(fontWeight: FontWeight.w700)),
-            subtitle: const Text('Tap More to manage service & documents'),
+            title: Text(AppLocalizations.of(context).allCaughtUp,
+                style: const TextStyle(fontWeight: FontWeight.w700)),
+            subtitle: Text(AppLocalizations.of(context).manageServicesDocs),
             onTap: () {
               setState(() => _tab = 4);
               _refreshAll();
@@ -1347,10 +1354,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
             leading: const Icon(Icons.system_update_rounded,
                 color: BikeColors.primary),
             title: Text(
-                'Update available: v${widget.updater.availableUpdate!.versionName}',
+                '${AppLocalizations.of(context).appUpdates}: v${widget.updater.availableUpdate!.versionName}',
                 style: const TextStyle(fontWeight: FontWeight.w700)),
-            subtitle:
-                const Text('Tap More → App updates to install inside My Bike.'),
+            subtitle: Text(AppLocalizations.of(context).tapUpdatesHint),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               setState(() => _tab = 4);
@@ -1595,13 +1601,13 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
   // ---------- TRIPS TAB ----------
   List<Widget> _buildTripsTab() {
+    final l = AppLocalizations.of(context);
     if (_history.isEmpty) {
       return [
-        const Card(
+        Card(
             child: Padding(
-                padding: EdgeInsets.all(28),
-                child:
-                    Center(child: Text('No trips logged for this month yet.'))))
+                padding: const EdgeInsets.all(28),
+                child: Center(child: Text(l.noTripsYet))))
       ];
     }
     return _history.expand<Widget>((raw) {
@@ -1639,14 +1645,14 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                         color: BikeColors.primary, size: 20),
                   ),
                   title: Text(
-                      '${it['ride_purpose'] ?? 'personal'} · ${it['start_place'] ?? 'Ride'}${it['end_place'] != null ? ' → ${it['end_place']}' : ''}',
+                      '${it['ride_purpose'] ?? 'personal'} · ${it['start_place'] ?? (s.isMr ? 'फेरी' : 'Ride')}${it['end_place'] != null ? ' → ${it['end_place']}' : ''}',
                       style: const TextStyle(fontWeight: FontWeight.w700)),
                   subtitle: Text(
-                      '${it['start_odo_m'] != null ? '${Fmt.km(it['start_odo_m'])} → ${Fmt.km(it['end_odo_m'])} km' : 'GPS track'} · $src'),
+                      '${it['start_odo_m'] != null ? '${Fmt.km(it['start_odo_m'])} → ${Fmt.km(it['end_odo_m'])} km' : 'GPS'} · $src'),
                   trailing: Text(
                       it['distance_m'] != null
                           ? '${Fmt.km2(it['distance_m'])} km'
-                          : 'Active',
+                          : s.rideActive,
                       style: const TextStyle(fontWeight: FontWeight.w800)),
                   onTap: () => Navigator.push(
                     context,
@@ -1675,10 +1681,11 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                           borderRadius: BorderRadius.circular(12)),
                       child: const Icon(Icons.local_gas_station_outlined,
                           color: BikeColors.warning, size: 20)),
-                  title: Text('Fuel · ${Fmt.litres(it['qty_ml'])} L',
+                  title: Text(
+                      '${s.isMr ? 'पेट्रोल' : 'Fuel'} · ${Fmt.litres(it['qty_ml'])} L',
                       style: const TextStyle(fontWeight: FontWeight.w700)),
                   subtitle: Text(
-                      '${it['pump_name'] ?? 'Pump'} · ${it['odo_m'] != null ? 'ODO ${Fmt.km(it['odo_m'])} km' : s.meterUnavailable}'),
+                      '${it['pump_name'] ?? (s.isMr ? 'पंप' : 'Pump')} · ${it['odo_m'] != null ? 'ODO ${Fmt.km(it['odo_m'])} km' : s.meterUnavailable}'),
                   trailing: Text(Fmt.rsShort(it['amount_paise']),
                       style: const TextStyle(fontWeight: FontWeight.w800)),
                 ),
@@ -1698,7 +1705,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                     child: const Icon(Icons.receipt_long_outlined,
                         color: BikeColors.danger, size: 20)),
                 title: Text(
-                    '${it['vendor_name'] ?? it['category'] ?? 'Expense'}',
+                    '${it['vendor_name'] ?? it['category'] ?? l.tabCosts}',
                     style: const TextStyle(fontWeight: FontWeight.w700)),
                 subtitle: Text('${it['note'] ?? it['kind']}'),
                 trailing: Text(
@@ -1714,6 +1721,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
   // ---------- COSTS TAB ----------
   List<Widget> _buildCostsTab() {
+    final l = AppLocalizations.of(context);
     final bike = _selectedBike!;
     return [
       Container(
@@ -1726,11 +1734,11 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         child: Row(
           children: [
             _SegPill(
-                label: 'Petrol',
+                label: s.isMr ? 'पेट्रोल' : 'Petrol',
                 active: _costsSub == 0,
                 onTap: () => setState(() => _costsSub = 0)),
             _SegPill(
-                label: 'Maintenance',
+                label: l.maintenanceLabel,
                 active: _costsSub == 1,
                 onTap: () => setState(() => _costsSub = 1)),
           ],
@@ -1766,8 +1774,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                       style: const TextStyle(fontWeight: FontWeight.w700)),
                   if (f['is_full_tank'] == 1) ...[
                     const SizedBox(width: 6),
-                    const StatusBadge(
-                        label: 'Full',
+                    StatusBadge(
+                        label: l.fullTankTitle,
                         color: BikeColors.primary,
                         bg: BikeColors.primarySoft)
                   ],
@@ -1785,7 +1793,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           onPressed: () => openMaintSheet(context, widget.api,
               bike: bike, latestOdoM: _latestOdoM, onSaved: _refreshAll),
           icon: const Icon(Icons.add_rounded),
-          label: const Text('Add part / maintenance'),
+          label: Text(l.addPartMaint),
         ),
         const SizedBox(height: 12),
         ..._bills.map((raw) {
@@ -1797,7 +1805,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
               child: ListTile(
                 leading:
                     const Icon(Icons.build_outlined, color: BikeColors.danger),
-                title: Text('${b['vendor_name'] ?? 'Maintenance'}',
+                title: Text('${b['vendor_name'] ?? l.maintenanceLabel}',
                     style: const TextStyle(fontWeight: FontWeight.w700)),
                 subtitle: Text(
                     '${Fmt.date(b['business_date']?.toString())} · ${items.map((x) => x['item_name']).join(', ')}'),
@@ -1941,7 +1949,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       FilledButton.icon(
           onPressed: _openExportSheet,
           icon: const Icon(Icons.file_download_outlined),
-          label: const Text('Export report (PDF / Excel)')),
+          label: Text(AppLocalizations.of(context).exportReport)),
     ];
   }
 
@@ -1965,6 +1973,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
   // ---------- MORE TAB ----------
   List<Widget> _buildMoreTab() {
+    final l = AppLocalizations.of(context);
     final ai = (_dash?['ai'] as Map?) ?? {};
     final currentDocs = _docs.where((d) => d['is_current'] == 1).toList();
 
@@ -1973,7 +1982,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         child: ListTile(
           leading:
               const Icon(Icons.settings_rounded, color: BikeColors.primary),
-          title: Text(AppLocalizations.of(context).settingsTitle,
+          title: Text(l.settingsTitle,
               style: const TextStyle(fontWeight: FontWeight.w800)),
           subtitle: Text(
               s.isMr
@@ -2007,7 +2016,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         child: ListTile(
           leading:
               const Icon(Icons.vpn_key_outlined, color: BikeColors.primary),
-          title: Text(AppLocalizations.of(context).secApiIntegrations,
+          title: Text(l.secApiIntegrations,
               style: const TextStyle(fontWeight: FontWeight.w700)),
           subtitle: Text(
               s.isMr
@@ -2027,7 +2036,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         child: ListTile(
           leading: const Icon(Icons.auto_awesome_outlined,
               color: BikeColors.primary),
-          title: Text(AppLocalizations.of(context).secAiAssistant,
+          title: Text(l.secAiAssistant,
               style: const TextStyle(fontWeight: FontWeight.w700)),
           subtitle: Text(
               s.isMr
@@ -2050,13 +2059,13 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       Card(
         child: ListTile(
           leading: const Icon(Icons.sync_rounded, color: BikeColors.primary),
-          title: Text('Sync status: ${_syncBadgeLabel()}',
+          title: Text('${l.syncStatusLabel}: ${_syncBadgeLabel()}',
               style: const TextStyle(fontWeight: FontWeight.w700)),
           subtitle: Text(
-              '${widget.sync.pendingCount} pending · ${widget.sync.attentionCount} need attention'),
+              '${widget.sync.pendingCount} ${l.pendingCountLabel} · ${widget.sync.attentionCount} ${l.needsAttention}'),
           trailing: TextButton(
               onPressed: () => widget.sync.flush(force: true),
-              child: const Text('Sync now')),
+              child: Text(l.syncNow)),
         ),
       ),
       const SizedBox(height: 12),
@@ -2065,25 +2074,28 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           padding: const EdgeInsets.all(16),
           child:
               Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            const Text('Language / भाषा',
-                style: TextStyle(fontWeight: FontWeight.w800)),
+            Text(l.languageLabel,
+                style: const TextStyle(fontWeight: FontWeight.w800)),
             const SizedBox(height: 8),
             SegmentedButton<String>(
               segments: const [
-                ButtonSegment(value: 'en', label: Text('English')),
                 ButtonSegment(value: 'mr', label: Text('मराठी')),
+                ButtonSegment(value: 'en', label: Text('English')),
               ],
               selected: {s.lang},
               onSelectionChanged: (v) => widget.onLangChanged(v.first),
             ),
             const SizedBox(height: 14),
-            const Text('Theme', style: TextStyle(fontWeight: FontWeight.w800)),
+            Text(l.themeLabel,
+                style: const TextStyle(fontWeight: FontWeight.w800)),
             const SizedBox(height: 8),
             SegmentedButton<ThemeMode>(
-              segments: const [
-                ButtonSegment(value: ThemeMode.light, label: Text('Light')),
-                ButtonSegment(value: ThemeMode.dark, label: Text('Dark')),
-                ButtonSegment(value: ThemeMode.system, label: Text('System')),
+              segments: [
+                ButtonSegment(
+                    value: ThemeMode.light, label: Text(l.themeLight)),
+                ButtonSegment(value: ThemeMode.dark, label: Text(l.themeDark)),
+                ButtonSegment(
+                    value: ThemeMode.system, label: Text(l.themeSystem)),
               ],
               selected: {widget.themeMode},
               onSelectionChanged: (v) => widget.onThemeChanged(v.first),
@@ -2100,19 +2112,19 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Text('RC, PUC & Insurance',
-                    style:
-                        TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                Text(l.docsSectionTitle,
+                    style: const TextStyle(
+                        fontSize: 16, fontWeight: FontWeight.w800)),
                 TextButton.icon(
                     onPressed: () => _openAddDoc(),
                     icon: const Icon(Icons.add_rounded, size: 18),
-                    label: const Text('Add')),
+                    label: Text(l.add)),
               ],
             ),
             if (currentDocs.isEmpty)
-              const Text('Upload documents — numbers stay masked until tapped.',
-                  style:
-                      TextStyle(fontSize: 12.5, color: BikeColors.lightMuted))
+              Text(l.docsMaskedHint,
+                  style: const TextStyle(
+                      fontSize: 12.5, color: BikeColors.lightMuted))
             else
               ...currentDocs.map((raw) {
                 final d = raw as Map<String, dynamic>;
@@ -2127,7 +2139,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       StatusBadge(
-                          label: '${comp['label'] ?? 'Verify'}',
+                          label: '${comp['label'] ?? ''}',
                           color: severityColor('${comp['status']}')),
                       if (d['doc_number'] != null)
                         GestureDetector(
@@ -2135,14 +2147,14 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                               ? _revealedDocs.remove(id)
                               : _revealedDocs.add(id)),
                           child: Text(
-                              'No.: ${rev ? d['doc_number'] : Fmt.maskDoc(d['doc_number']?.toString())} ${rev ? '' : '(tap)'}',
+                              'No.: ${rev ? d['doc_number'] : Fmt.maskDoc(d['doc_number']?.toString())}',
                               style: const TextStyle(fontSize: 12)),
                         ),
                     ],
                   ),
                   trailing: TextButton(
                       onPressed: () => _openAddDoc(renewFrom: d),
-                      child: const Text('Renew')),
+                      child: Text(l.renewBtn)),
                 );
               }),
           ]),
@@ -2157,19 +2169,19 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Text('Service schedule',
-                    style:
-                        TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                Text(l.serviceScheduleTitle,
+                    style: const TextStyle(
+                        fontSize: 16, fontWeight: FontWeight.w800)),
                 TextButton.icon(
                     onPressed: _openAddService,
                     icon: const Icon(Icons.add_rounded, size: 18),
-                    label: const Text('Add')),
+                    label: Text(l.add)),
               ],
             ),
             if (_services.isEmpty)
-              const Text('Add your service due date or odometer km.',
-                  style:
-                      TextStyle(fontSize: 12.5, color: BikeColors.lightMuted))
+              Text(l.serviceHint,
+                  style: const TextStyle(
+                      fontSize: 12.5, color: BikeColors.lightMuted))
             else
               ..._services.map((raw) {
                 final sv = raw as Map;
@@ -2208,19 +2220,18 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         child: ListTile(
           leading:
               const Icon(Icons.inventory_2_outlined, color: BikeColors.primary),
-          title: const Text('Auto-built lists',
-              style: TextStyle(fontWeight: FontWeight.w700)),
-          subtitle:
-              Text('${_items.length} parts · ${_vendors.length} vendors/pumps'),
+          title: Text(l.autoBuiltLists,
+              style: const TextStyle(fontWeight: FontWeight.w700)),
+          subtitle: Text('${_items.length} · ${_vendors.length}'),
         ),
       ),
       const SizedBox(height: 10),
       Card(
         child: ListTile(
           leading: const Icon(Icons.mic_rounded, color: BikeColors.primary),
-          title: const Text('Voice entry',
-              style: TextStyle(fontWeight: FontWeight.w700)),
-          subtitle: const Text('Speak in English, Marathi or Hindi'),
+          title: Text(l.voiceEntryTitle,
+              style: const TextStyle(fontWeight: FontWeight.w700)),
+          subtitle: Text(l.voiceEntrySub),
           trailing: const Icon(Icons.chevron_right_rounded),
           onTap: () =>
               openVoiceSheet(context, widget.api, onParsed: _handleVoiceParsed),
@@ -2230,11 +2241,11 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       Card(
         child: ListTile(
           leading: const Icon(Icons.backup_outlined, color: BikeColors.primary),
-          title: const Text('Export backup JSON',
-              style: TextStyle(fontWeight: FontWeight.w700)),
+          title: Text(l.exportBackupJson,
+              style: const TextStyle(fontWeight: FontWeight.w700)),
           subtitle: Text(ai['claude_configured'] == true
-              ? 'Claude OCR connected'
-              : 'On-device ML Kit OCR active'),
+              ? 'Claude OCR · ${l.apiConnected}'
+              : 'ML Kit OCR'),
           onTap: _exportBackupJson,
         ),
       ),

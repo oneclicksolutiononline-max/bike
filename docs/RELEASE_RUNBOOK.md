@@ -98,5 +98,12 @@ Configure on the `bike-api` Worker via `wrangler secret put` (never in `wrangler
 2. Open a PR; wait for `CI (PR Checks)` (`dart format`, `flutter analyze`, `flutter test`, `node --test`, Android lint, debug build) to pass.
 3. Merge PR into `main`.
 4. Trigger `.github/workflows/release-android.yml` (via `workflow_dispatch` or pushing tag `v2.0.1`).
-5. The trusted release job builds `MyBike-v2.0.1.apk`, verifies signature/package/versionCode, runs `scripts/generate_update_manifest.py` to emit `update.json` + `SHA256SUMS`, creates a **draft** GitHub Release, verifies all assets, and publishes it as `latest`.
+5. The trusted release job builds `MyBike-v2.0.1.apk`, verifies signature/package/versionCode, runs `scripts/generate_update_manifest.py` to emit `update.json` + `SHA256SUMS`, creates a draft GitHub Release, verifies all 3 uploaded assets + SHA-256 checksums, and automatically publishes it as the **stable latest** release.
 6. Phones running v2.0.0+ automatically detect the update via `https://github.com/oneclicksolutiononline-max/bike/releases/latest/download/update.json` and install it inside the app.
+
+## 6. Rotating Android Google Maps SDK Key (Zero Admin Tokens in App)
+
+1. Save the replacement key in `Settings > API & Integrations > Google Maps SDK for Android` (status becomes `Pending Update`).
+2. Update the GitHub Actions secret `MAPS_API_KEY` (bound to `com.mybike.my_bike` + your permanent release certificate SHA-1).
+3. Bump `version:` in `flutter_app/pubspec.yaml` and run `.github/workflows/release-android.yml`.
+4. Install the newly published APK via `More → App updates`. The app will then use the new native Maps SDK key.

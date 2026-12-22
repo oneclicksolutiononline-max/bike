@@ -227,15 +227,26 @@ class RideLocationService : Service(), LocationListener {
         eventListener?.invoke(m)
     }
 
+    private fun isMarathi(): Boolean {
+        val prefs = getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+        val lang = prefs.getString("flutter.mb_lang", "mr") ?: "mr"
+        return lang != "en"
+    }
+
     private fun createChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val mr = isMarathi()
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             val ch = NotificationChannel(
                 CHANNEL_ID,
-                "Active Ride Tracking",
+                if (mr) "सुरू असलेली फेरी ट्रॅकिंग" else "Active Ride Tracking",
                 NotificationManager.IMPORTANCE_LOW,
             ).apply {
-                description = "Shows live ride time and distance while you are recording a ride."
+                description = if (mr) {
+                    "फेरी सुरू असताना थेट अंतर आणि वेळ दाखवते."
+                } else {
+                    "Shows live ride time and distance while you are recording a ride."
+                }
                 setShowBadge(false)
             }
             nm.createNotificationChannel(ch)
@@ -243,6 +254,7 @@ class RideLocationService : Service(), LocationListener {
     }
 
     private fun buildNotification(): Notification {
+        val mr = isMarathi()
         val launchIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
@@ -257,7 +269,11 @@ class RideLocationService : Service(), LocationListener {
         val mins = displayElapsedSec / 60
         val secs = displayElapsedSec % 60
         val timeStr = String.format(Locale.US, "%d:%02d", mins, secs)
-        val title = if (isPaused) "My Bike · Ride paused" else "My Bike · Recording ride"
+        val title = if (mr) {
+            if (isPaused) "माझी बाईक · फेरी थांबवली" else "माझी बाईक · फेरी सुरू आहे"
+        } else {
+            if (isPaused) "My Bike · Ride paused" else "My Bike · Recording ride"
+        }
         val body = "$kmStr · $timeStr"
 
         val toggleIntent = Intent(this, RideLocationService::class.java).apply {
@@ -280,6 +296,13 @@ class RideLocationService : Service(), LocationListener {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
+        val toggleLabel = if (mr) {
+            if (isPaused) "पुन्हा सुरू" else "थांबा"
+        } else {
+            if (isPaused) "Resume" else "Pause"
+        }
+        val endLabel = if (mr) "बंद करा" else "End"
+
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle(title)
@@ -289,8 +312,8 @@ class RideLocationService : Service(), LocationListener {
             .setOnlyAlertOnce(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(NotificationCompat.CATEGORY_NAVIGATION)
-            .addAction(0, if (isPaused) "Resume" else "Pause", togglePending)
-            .addAction(0, "End", stopPending)
+            .addAction(0, toggleLabel, togglePending)
+            .addAction(0, endLabel, stopPending)
             .build()
     }
 

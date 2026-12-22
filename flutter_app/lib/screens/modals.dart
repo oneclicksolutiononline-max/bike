@@ -6,6 +6,7 @@ import 'package:speech_to_text/speech_to_text.dart';
 import 'package:uuid/uuid.dart';
 import '../api_client.dart';
 import '../core/calc.dart';
+import '../l10n/app_localizations.dart';
 import '../l10n/strings.dart';
 import '../services/ocr_service.dart';
 import '../services/sync_engine.dart';
@@ -110,36 +111,36 @@ Future<void> openBikeSheet(
   String distanceMode = existing?['distance_mode']?.toString() ?? 'gps_only';
   bool busy = false;
 
+  final l = AppLocalizations.of(context);
   await showBikeSheet(
     context,
-    isEdit ? 'Edit Bike' : 'Add New Bike',
+    isEdit ? l.editBikeTitle : l.addBikeBtn,
     StatefulBuilder(builder: (ctx, setS) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           TextField(
               controller: nameCtrl,
-              decoration:
-                  const InputDecoration(labelText: 'Bike Name / Nickname *')),
+              decoration: InputDecoration(labelText: l.bikeNameLabel)),
           const SizedBox(height: 10),
-          const Text('Distance mode',
-              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+          Text(l.distanceModeLabel,
+              style:
+                  const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
           const SizedBox(height: 6),
           SegmentedButton<String>(
-            segments: const [
-              ButtonSegment(value: 'gps_only', label: Text('GPS only')),
-              ButtonSegment(value: 'both', label: Text('Both')),
-              ButtonSegment(value: 'odo_only', label: Text('Meter')),
+            segments: [
+              ButtonSegment(value: 'gps_only', label: Text(l.modeGpsShort)),
+              ButtonSegment(value: 'both', label: Text(l.modeBothShort)),
+              ButtonSegment(value: 'odo_only', label: Text(l.modeOdoShort)),
             ],
             selected: {distanceMode},
             onSelectionChanged: (v) => setS(() => distanceMode = v.first),
           ),
           if (distanceMode == 'gps_only')
-            const Padding(
-              padding: EdgeInsets.only(top: 6),
-              child: Text(
-                  'मीटर बंद आहे — no odometer reading required anywhere.',
-                  style: TextStyle(
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(l.gpsOnlyHint,
+                  style: const TextStyle(
                       fontSize: 12,
                       color: BikeColors.primary,
                       fontWeight: FontWeight.w600)),
@@ -150,16 +151,14 @@ Future<void> openBikeSheet(
                 child: TextField(
                     controller: regCtrl,
                     textCapitalization: TextCapitalization.characters,
-                    decoration: const InputDecoration(
-                        labelText: 'Plate No. (optional)'))),
+                    decoration: InputDecoration(labelText: l.plateOptional))),
             const SizedBox(width: 10),
             Expanded(
                 child: TextField(
                     controller: tankCtrl,
                     keyboardType:
                         const TextInputType.numberWithOptions(decimal: true),
-                    decoration:
-                        const InputDecoration(labelText: 'Tank Size (L)'))),
+                    decoration: InputDecoration(labelText: l.tankSizeL))),
           ]),
           const SizedBox(height: 10),
           Row(children: [
@@ -168,16 +167,14 @@ Future<void> openBikeSheet(
                     controller: expCtrl,
                     keyboardType:
                         const TextInputType.numberWithOptions(decimal: true),
-                    decoration:
-                        const InputDecoration(labelText: 'Mileage (km/L)'))),
+                    decoration: InputDecoration(labelText: l.mileageKmpl))),
             const SizedBox(width: 10),
             Expanded(
                 child: TextField(
                     controller: priceCtrl,
                     keyboardType:
                         const TextInputType.numberWithOptions(decimal: true),
-                    decoration:
-                        const InputDecoration(labelText: 'Petrol ₹/L'))),
+                    decoration: InputDecoration(labelText: l.petrolRateLabel))),
           ]),
           if (!isEdit && distanceMode != 'gps_only') ...[
             const SizedBox(height: 10),
@@ -185,27 +182,25 @@ Future<void> openBikeSheet(
                 controller: odoCtrl,
                 keyboardType:
                     const TextInputType.numberWithOptions(decimal: true),
-                decoration:
-                    const InputDecoration(labelText: 'Opening ODO (km)')),
+                decoration: InputDecoration(labelText: l.openingOdo)),
           ],
           const SizedBox(height: 10),
           TextField(
               controller: vOdoCtrl,
               keyboardType:
                   const TextInputType.numberWithOptions(decimal: true),
-              decoration: const InputDecoration(
-                  labelText: 'Virtual ODO baseline km (optional)')),
+              decoration: InputDecoration(labelText: l.virtualOdoBase)),
           const SizedBox(height: 10),
           TextField(
               controller: brandCtrl,
-              decoration: const InputDecoration(labelText: 'Brand (optional)')),
+              decoration: InputDecoration(labelText: l.brandOptional)),
           const SizedBox(height: 16),
           FilledButton(
             onPressed: busy
                 ? null
                 : () async {
                     if (nameCtrl.text.trim().isEmpty) {
-                      showSnack(ctx, 'Enter a bike name', error: true);
+                      showSnack(ctx, l.enterBikeName, error: true);
                       return;
                     }
                     setS(() => busy = true);
@@ -238,15 +233,14 @@ Future<void> openBikeSheet(
                       HapticFeedback.mediumImpact();
                       Navigator.pop(ctx);
                       onSaved();
-                      showSnack(
-                          context, isEdit ? 'Bike updated' : 'Bike added!');
+                      showSnack(context, isEdit ? l.bikeUpdated : l.bikeAdded);
                     } else {
                       setS(() => busy = false);
                       showSnack(ctx, res.error, error: true);
                     }
                   },
             child: Text(
-                busy ? 'Saving...' : (isEdit ? 'Save Changes' : 'Save Bike')),
+                busy ? l.savingDots : (isEdit ? l.saveChanges : l.saveBike)),
           ),
         ],
       );
@@ -311,9 +305,10 @@ Future<StartRideSelection?> openStartRideSheet(
   bool scanning = false;
   StartRideSelection? outcome;
 
+  final l = AppLocalizations.of(context);
   await showBikeSheet(
     context,
-    'Start Ride / फेरी सुरू',
+    l.startRide,
     StatefulBuilder(builder: (ctx, setS) {
       Future<void> capture(ImageSource src) async {
         final x = await picker.pickImage(
@@ -323,7 +318,7 @@ Future<StartRideSelection?> openStartRideSheet(
         setS(() {
           pickedFile = file;
           scanning = true;
-          ocrMsg = 'Scanning odometer (ML Kit + AI)...';
+          ocrMsg = l.checkingDots;
         });
         final ocr = await OcrService.scanMeter(file, api);
         if (ocr.odoKm != null) odoCtrl.text = ocr.odoKm!.toStringAsFixed(1);
@@ -341,7 +336,7 @@ Future<StartRideSelection?> openStartRideSheet(
       Future<void> submit({String rolloverMode = 'auto'}) async {
         final odoNorm = AppStrings.normalizeDigits(odoCtrl.text.trim());
         if (mode == 'odo_only' && odoNorm.isEmpty) {
-          showSnack(ctx, 'Enter opening odometer reading', error: true);
+          showSnack(ctx, l.enterOpeningOdo, error: true);
           return;
         }
         setS(() => busy = true);
@@ -370,23 +365,22 @@ Future<StartRideSelection?> openStartRideSheet(
           final info = res.data;
           final choice = await showBikeSheet<String>(
             ctx,
-            'Close Previous & Start New?',
+            l.closePrevTitle,
             Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
-                  'Your previous ride (${Fmt.date(info['open_ride']?['business_date']?.toString())}) is still open. '
-                  'Closing it now avoids double counting.',
-                  style: const TextStyle(height: 1.45),
+                  '${Fmt.date(info['open_ride']?['business_date']?.toString())}',
+                  style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
                 const SizedBox(height: 16),
                 FilledButton(
                     onPressed: () => Navigator.pop(ctx, 'rollover'),
-                    child: const Text('Close Previous & Start New')),
+                    child: Text(l.closePrevBtn)),
                 const SizedBox(height: 8),
                 OutlinedButton(
                     onPressed: () => Navigator.pop(ctx, 'keep_open'),
-                    child: const Text('Same Ride Still Active (Overnight)')),
+                    child: Text(l.sameRideOvernight)),
               ],
             ),
           );
@@ -428,7 +422,7 @@ Future<StartRideSelection?> openStartRideSheet(
             clientRideId: clientRideId,
             offlineQueued: true,
           );
-          Navigator.pop(ctx);
+          if (ctx.mounted) Navigator.pop(ctx);
         } else {
           setS(() => busy = false);
           showSnack(ctx, res.error, error: true);
@@ -438,27 +432,29 @@ Future<StartRideSelection?> openStartRideSheet(
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Text('Purpose',
-              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+          Text(l.purposeLabel,
+              style:
+                  const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
           const SizedBox(height: 6),
           SegmentedButton<String>(
-            segments: const [
-              ButtonSegment(value: 'personal', label: Text('Personal')),
-              ButtonSegment(value: 'rapido', label: Text('Rapido')),
-              ButtonSegment(value: 'other_work', label: Text('Work')),
+            segments: [
+              ButtonSegment(value: 'personal', label: Text(l.purposePersonal)),
+              ButtonSegment(value: 'rapido', label: Text(l.purposeRapido)),
+              ButtonSegment(value: 'other_work', label: Text(l.workShort)),
             ],
             selected: {purpose},
             onSelectionChanged: (v) => setS(() => purpose = v.first),
           ),
           const SizedBox(height: 12),
-          const Text('Distance mode',
-              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+          Text(l.distanceModeLabel,
+              style:
+                  const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
           const SizedBox(height: 6),
           SegmentedButton<String>(
-            segments: const [
-              ButtonSegment(value: 'gps_only', label: Text('मीटर बंद')),
-              ButtonSegment(value: 'both', label: Text('Both')),
-              ButtonSegment(value: 'odo_only', label: Text('Meter')),
+            segments: [
+              ButtonSegment(value: 'gps_only', label: Text(l.modeGpsShort)),
+              ButtonSegment(value: 'both', label: Text(l.modeBothShort)),
+              ButtonSegment(value: 'odo_only', label: Text(l.modeOdoShort)),
             ],
             selected: {mode},
             onSelectionChanged: (v) => setS(() => mode = v.first),
@@ -471,14 +467,14 @@ Future<StartRideSelection?> openStartRideSheet(
                   onPressed:
                       scanning ? null : () => capture(ImageSource.camera),
                   icon: const Icon(Icons.camera_alt_rounded),
-                  label: const Text('Scan Meter'),
+                  label: Text(l.scanMeter),
                 ),
               ),
               const SizedBox(width: 8),
               OutlinedButton.icon(
                 onPressed: scanning ? null : () => capture(ImageSource.gallery),
                 icon: const Icon(Icons.photo_library_outlined),
-                label: const Text('Gallery'),
+                label: Text(l.gallery),
               ),
             ]),
             if (pickedFile != null) ...[
@@ -505,27 +501,24 @@ Future<StartRideSelection?> openStartRideSheet(
               textAlign: TextAlign.center,
               decoration: InputDecoration(
                   labelText: latestOdoM != null
-                      ? 'Odometer km (Last: ${Fmt.km(latestOdoM)})'
-                      : 'Odometer km'),
+                      ? '${l.odoDistance} (${Fmt.km(latestOdoM)})'
+                      : l.odoDistance),
             ),
           ],
           const SizedBox(height: 10),
           TextField(
               controller: placeCtrl,
-              decoration:
-                  const InputDecoration(labelText: 'Destination (optional)')),
+              decoration: InputDecoration(labelText: l.destNameOptional)),
           const SizedBox(height: 10),
           TextField(
               controller: noteCtrl,
-              decoration: const InputDecoration(labelText: 'Note (optional)')),
+              decoration: InputDecoration(labelText: l.noteOptional)),
           const SizedBox(height: 16),
           FilledButton(
             onPressed: busy ? null : () => submit(),
             child: Text(busy
-                ? 'Starting...'
-                : (mode == 'gps_only'
-                    ? 'Start GPS Ride'
-                    : 'Confirm & Start Ride')),
+                ? l.startingDots
+                : (mode == 'gps_only' ? l.startGpsRide : l.confirmStartRide)),
           ),
         ],
       );
@@ -559,9 +552,10 @@ Future<bool> openEndRideReviewSheet(
   bool busy = false;
   bool closed = false;
 
+  final l = AppLocalizations.of(context);
   await showBikeSheet(
     context,
-    'Review & End Ride',
+    l.reviewEndRideTitle,
     StatefulBuilder(builder: (ctx, setS) {
       final odoVal = AppStrings.parseNum(odoCtrl.text);
       final startOdoM = (openRide['start_odo_m'] as num?)?.toInt();
@@ -590,21 +584,22 @@ Future<bool> openEndRideReviewSheet(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('GPS measured: ${Fmt.km2(gpsDistanceM)} km',
+                Text('${l.gpsDistance}: ${Fmt.km2(gpsDistanceM)} km',
                     style: const TextStyle(
                         fontWeight: FontWeight.w800,
                         color: BikeColors.lightText)),
                 if (openRide['planned_distance_m'] != null)
-                  Text('Planned: ${Fmt.km2(openRide['planned_distance_m'])} km',
+                  Text(
+                      '${l.plannedDistance}: ${Fmt.km2(openRide['planned_distance_m'])} km',
                       style: const TextStyle(
                           fontSize: 12.5, color: BikeColors.lightText)),
                 Text(
-                    'Elapsed ${Fmt.duration(elapsedSec)} · Moving ${Fmt.duration(movingSec)} · Gaps: $gapCount',
+                    '${l.elapsedTime} ${Fmt.duration(elapsedSec)} · ${l.movingTime} ${Fmt.duration(movingSec)} · ${l.gpsGaps}: $gapCount',
                     style: const TextStyle(
                         fontSize: 12, color: BikeColors.lightText)),
                 const SizedBox(height: 4),
                 Text(
-                  'Est. fuel: ${fuelEst.fuelMl != null ? '${Fmt.litres(fuelEst.fuelMl)} L (${Fmt.rs(fuelEst.fuelCostPaise)})' : 'Set mileage / price'}',
+                  '${l.estPetrol}: ${fuelEst.fuelMl != null ? '${Fmt.litres(fuelEst.fuelMl)} L (${Fmt.rs(fuelEst.fuelCostPaise)})' : '${l.setMileage} / ${l.setFuelPrice}'}',
                   style: const TextStyle(
                       fontSize: 12.5,
                       fontWeight: FontWeight.w700,
@@ -622,25 +617,27 @@ Future<bool> openEndRideReviewSheet(
                   const TextInputType.numberWithOptions(decimal: true),
               decoration: InputDecoration(
                 labelText: startOdoM != null
-                    ? 'Closing ODO km (Start: ${Fmt.km(startOdoM)})'
-                    : 'Closing ODO km',
+                    ? '${l.odoDistance} (${Fmt.km(startOdoM)})'
+                    : l.odoDistance,
               ),
             ),
             if (odoDistM != null)
               Padding(
                 padding: const EdgeInsets.only(top: 6),
                 child: Text(
-                  'Odometer: ${Fmt.km2(odoDistM)} km vs GPS: ${Fmt.km2(gpsDistanceM)} km (diff ${Fmt.km2((gpsDistanceM - odoDistM).abs())} km)',
+                  '${l.odoDistance}: ${Fmt.km2(odoDistM)} km vs GPS: ${Fmt.km2(gpsDistanceM)} km (${Fmt.km2((gpsDistanceM - odoDistM).abs())} km)',
                   style: const TextStyle(
                       fontSize: 12, fontWeight: FontWeight.w600),
                 ),
               ),
             const SizedBox(height: 10),
             SegmentedButton<String>(
-              segments: const [
-                ButtonSegment(value: 'odo', label: Text('Odometer')),
-                ButtonSegment(value: 'gps', label: Text('GPS')),
-                ButtonSegment(value: 'manual_review', label: Text('Manual')),
+              segments: [
+                ButtonSegment(value: 'odo', label: Text(l.modeOdoShort)),
+                const ButtonSegment(value: 'gps', label: Text('GPS')),
+                ButtonSegment(
+                    value: 'manual_review',
+                    label: Text(l.localeName == 'mr' ? 'मॅन्युअल' : 'Manual')),
               ],
               selected: {sourceChoice},
               onSelectionChanged: (v) => setS(() => sourceChoice = v.first),
@@ -654,15 +651,13 @@ Future<bool> openEndRideReviewSheet(
               onChanged: (_) => setS(() {}),
               keyboardType:
                   const TextInputType.numberWithOptions(decimal: true),
-              decoration:
-                  const InputDecoration(labelText: 'Reviewed distance (km)'),
+              decoration: InputDecoration(labelText: l.liveKm),
             ),
           ],
           const SizedBox(height: 10),
           TextField(
               controller: placeCtrl,
-              decoration:
-                  const InputDecoration(labelText: 'End location (optional)')),
+              decoration: InputDecoration(labelText: l.destNameOptional)),
           const SizedBox(height: 16),
           FilledButton(
             onPressed: busy
@@ -693,7 +688,7 @@ Future<bool> openEndRideReviewSheet(
                       closed = true;
                       Navigator.pop(ctx);
                       showSnack(context,
-                          'Ride ended (${Fmt.km2(res.data['distance_m'])} km)');
+                          '${l.endRide} (${Fmt.km2(res.data['distance_m'])} km)');
                     } else if (res.isOffline) {
                       await sync.enqueue(
                         entityType: 'ride_close',
@@ -703,15 +698,16 @@ Future<bool> openEndRideReviewSheet(
                         body: body,
                       );
                       closed = true;
-                      Navigator.pop(ctx);
-                      showSnack(
-                          context, 'Saved on phone — will sync when online.');
+                      if (ctx.mounted) {
+                        Navigator.pop(ctx);
+                        showSnack(context, l.savedOnPhone);
+                      }
                     } else {
                       setS(() => busy = false);
                       showSnack(ctx, res.error, error: true);
                     }
                   },
-            child: Text(busy ? 'Saving...' : 'Save & End Ride'),
+            child: Text(busy ? l.savingDots : l.saveEndRide),
           ),
         ],
       );
@@ -757,9 +753,10 @@ Future<void> openFuelSheet(
   final pumps = (vRes.data['vendors'] as List?) ?? [];
 
   if (!context.mounted) return;
+  final l = AppLocalizations.of(context);
   await showBikeSheet(
     context,
-    'Add Fuel / पेट्रोल भरा',
+    l.addFuel,
     StatefulBuilder(builder: (ctx, setS) {
       void recalc() {
         final q = AppStrings.parseNum(qtyCtrl.text) ?? 0;
@@ -774,7 +771,7 @@ Future<void> openFuelSheet(
         final f = File(x.path);
         setS(() {
           files[slot] = f;
-          statusMsg = 'Scanning $label...';
+          statusMsg = l.checkingDots;
         });
         try {
           keys[slot] =
@@ -841,11 +838,11 @@ Future<void> openFuelSheet(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(children: [
-            slotTile('meter', 'Meter'),
+            slotTile('meter', l.modeOdoShort),
             const SizedBox(width: 8),
-            slotTile('pump', 'Pump'),
+            slotTile('pump', l.localeName == 'mr' ? 'पंप' : 'Pump'),
             const SizedBox(width: 8),
-            slotTile('receipt', 'Slip'),
+            slotTile('receipt', l.localeName == 'mr' ? 'पावती' : 'Slip'),
           ]),
           if (statusMsg != null) ...[
             const SizedBox(height: 8),
@@ -860,9 +857,7 @@ Future<void> openFuelSheet(
             controller: odoCtrl,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             decoration: InputDecoration(
-                labelText: isGpsOnly
-                    ? 'Odometer km (optional — meter off)'
-                    : 'Odometer (km) *'),
+                labelText: isGpsOnly ? l.gpsOnlyHint : l.odoDistance),
           ),
           const SizedBox(height: 10),
           Row(children: [
@@ -872,7 +867,9 @@ Future<void> openFuelSheet(
                     onChanged: (_) => recalc(),
                     keyboardType:
                         const TextInputType.numberWithOptions(decimal: true),
-                    decoration: const InputDecoration(labelText: 'Qty (L)'))),
+                    decoration: InputDecoration(
+                        labelText:
+                            l.localeName == 'mr' ? 'लिटर (L)' : 'Qty (L)'))),
             const SizedBox(width: 8),
             Expanded(
                 child: TextField(
@@ -880,30 +877,27 @@ Future<void> openFuelSheet(
                     onChanged: (_) => recalc(),
                     keyboardType:
                         const TextInputType.numberWithOptions(decimal: true),
-                    decoration:
-                        const InputDecoration(labelText: 'Rate (₹/L)'))),
+                    decoration: InputDecoration(labelText: l.petrolRateLabel))),
             const SizedBox(width: 8),
             Expanded(
                 child: TextField(
                     controller: amtCtrl,
                     keyboardType:
                         const TextInputType.numberWithOptions(decimal: true),
-                    decoration:
-                        const InputDecoration(labelText: 'Amount (₹)'))),
+                    decoration: InputDecoration(labelText: l.amountLabel))),
           ]),
           const SizedBox(height: 8),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
-            title: const Text('Full Tank',
-                style: TextStyle(fontWeight: FontWeight.w700)),
-            subtitle: const Text('Enables true full-to-full mileage',
-                style: TextStyle(fontSize: 12)),
+            title: Text(l.fullTankTitle,
+                style: const TextStyle(fontWeight: FontWeight.w700)),
+            subtitle: Text(l.fullTankSub, style: const TextStyle(fontSize: 12)),
             value: isFull,
             onChanged: (v) => setS(() => isFull = v),
           ),
           TextField(
               controller: pumpCtrl,
-              decoration: const InputDecoration(labelText: 'Petrol Pump Name')),
+              decoration: InputDecoration(labelText: l.pumpNameLabel)),
           if (pumps.isNotEmpty) ...[
             const SizedBox(height: 6),
             Wrap(
@@ -941,13 +935,13 @@ Future<void> openFuelSheet(
                       HapticFeedback.mediumImpact();
                       Navigator.pop(ctx);
                       onSaved();
-                      showSnack(context, 'Fuel entry saved!');
+                      showSnack(context, l.fuelSaved);
                     } else {
                       setS(() => busy = false);
                       showSnack(ctx, res.error, error: true);
                     }
                   },
-            child: Text(busy ? 'Saving...' : 'Save Fuel'),
+            child: Text(busy ? l.savingDots : l.saveFuel),
           ),
         ],
       );
@@ -976,9 +970,10 @@ Future<void> openJobSheet(
   bool isNetPayout = false;
   bool busy = false;
 
+  final l = AppLocalizations.of(context);
   await showBikeSheet(
     context,
-    'Add Paid Job (Rapido / Work)',
+    l.addPaidJobTitle,
     StatefulBuilder(builder: (ctx, setS) {
       final fareP = ((AppStrings.parseNum(fareCtrl.text) ?? 0) * 100).round();
       final econ = BikeCalc.computeJobEconomics(
@@ -1003,8 +998,9 @@ Future<void> openJobSheet(
         children: [
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
-            title: const Text('Amount is already final net payout',
-                style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700)),
+            title: Text(l.netPayoutToggle,
+                style: const TextStyle(
+                    fontSize: 13.5, fontWeight: FontWeight.w700)),
             value: isNetPayout,
             onChanged: (v) => setS(() => isNetPayout = v),
           ),
@@ -1017,8 +1013,8 @@ Future<void> openJobSheet(
                         const TextInputType.numberWithOptions(decimal: true),
                     decoration: InputDecoration(
                         labelText: isNetPayout
-                            ? 'Net payout (₹)'
-                            : 'Gross fare (₹)'))),
+                            ? l.netPayoutLabel
+                            : l.grossFareLabel))),
             const SizedBox(width: 8),
             Expanded(
                 child: TextField(
@@ -1026,8 +1022,7 @@ Future<void> openJobSheet(
                     onChanged: (_) => setS(() {}),
                     keyboardType:
                         const TextInputType.numberWithOptions(decimal: true),
-                    decoration:
-                        const InputDecoration(labelText: 'Fee / ded. (₹)'))),
+                    decoration: InputDecoration(labelText: l.feeDedLabel))),
           ]),
           const SizedBox(height: 8),
           Row(children: [
@@ -1037,8 +1032,7 @@ Future<void> openJobSheet(
                     onChanged: (_) => setS(() {}),
                     keyboardType:
                         const TextInputType.numberWithOptions(decimal: true),
-                    decoration:
-                        const InputDecoration(labelText: 'Tips/extra (₹)'))),
+                    decoration: InputDecoration(labelText: l.tipsExtraLabel))),
             const SizedBox(width: 8),
             Expanded(
                 child: TextField(
@@ -1046,8 +1040,7 @@ Future<void> openJobSheet(
                     onChanged: (_) => setS(() {}),
                     keyboardType:
                         const TextInputType.numberWithOptions(decimal: true),
-                    decoration:
-                        const InputDecoration(labelText: 'Parking (₹)'))),
+                    decoration: InputDecoration(labelText: l.parkingLabel))),
             const SizedBox(width: 8),
             Expanded(
                 child: TextField(
@@ -1055,7 +1048,7 @@ Future<void> openJobSheet(
                     onChanged: (_) => setS(() {}),
                     keyboardType:
                         const TextInputType.numberWithOptions(decimal: true),
-                    decoration: const InputDecoration(labelText: 'Toll (₹)'))),
+                    decoration: InputDecoration(labelText: l.tollLabel))),
           ]),
           const SizedBox(height: 8),
           Row(children: [
@@ -1065,7 +1058,7 @@ Future<void> openJobSheet(
                     onChanged: (_) => setS(() {}),
                     keyboardType:
                         const TextInputType.numberWithOptions(decimal: true),
-                    decoration: const InputDecoration(labelText: 'Pickup km'))),
+                    decoration: InputDecoration(labelText: l.pickupKm))),
             const SizedBox(width: 8),
             Expanded(
                 child: TextField(
@@ -1073,7 +1066,7 @@ Future<void> openJobSheet(
                     onChanged: (_) => setS(() {}),
                     keyboardType:
                         const TextInputType.numberWithOptions(decimal: true),
-                    decoration: const InputDecoration(labelText: 'Paid km'))),
+                    decoration: InputDecoration(labelText: l.paidKm))),
             const SizedBox(width: 8),
             Expanded(
                 child: TextField(
@@ -1081,7 +1074,7 @@ Future<void> openJobSheet(
                     onChanged: (_) => setS(() {}),
                     keyboardType:
                         const TextInputType.numberWithOptions(decimal: true),
-                    decoration: const InputDecoration(labelText: 'Return km'))),
+                    decoration: InputDecoration(labelText: l.returnKm))),
           ]),
           const SizedBox(height: 8),
           TextField(
@@ -1089,8 +1082,7 @@ Future<void> openJobSheet(
               onChanged: (_) => setS(() {}),
               keyboardType:
                   const TextInputType.numberWithOptions(decimal: true),
-              decoration:
-                  const InputDecoration(labelText: 'Work duration (min)')),
+              decoration: InputDecoration(labelText: l.workDurationMin)),
           const SizedBox(height: 12),
           Container(
             padding: const EdgeInsets.all(12),
@@ -1101,11 +1093,11 @@ Future<void> openJobSheet(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                    'Work distance: ${Fmt.km(econ.workM)} km · Fuel: ${econ.estFuelCostPaise != null ? Fmt.rs(econ.estFuelCostPaise) : 'Set mileage/price'}',
+                    '${l.liveKm}: ${Fmt.km(econ.workM)} km · ${l.estPetrol}: ${econ.estFuelCostPaise != null ? Fmt.rs(econ.estFuelCostPaise) : l.setMileage}',
                     style: const TextStyle(
                         fontSize: 12.5, color: BikeColors.lightText)),
                 Text(
-                    'Net earnings: ${Fmt.rs(econ.netEarningsPaise)}  (${econ.earnPerWorkKmPaise != null ? '${Fmt.rs(econ.earnPerWorkKmPaise)}/km' : '—'})',
+                    '${l.netEarnings}: ${Fmt.rs(econ.netEarningsPaise)}  (${econ.earnPerWorkKmPaise != null ? '${Fmt.rs(econ.earnPerWorkKmPaise)}/km' : '—'})',
                     style: const TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w800,
@@ -1147,17 +1139,13 @@ Future<void> openJobSheet(
                     if (res.ok) {
                       Navigator.pop(ctx);
                       onSaved();
-                      showSnack(
-                          context,
-                          res.data['exceeds_ride_distance'] == true
-                              ? 'Job saved (note: leg km exceeds recorded ride).'
-                              : 'Paid job saved!');
+                      showSnack(context, l.jobSaved);
                     } else {
                       setS(() => busy = false);
                       showSnack(ctx, res.error, error: true);
                     }
                   },
-            child: Text(busy ? 'Saving...' : 'Save Job'),
+            child: Text(busy ? l.savingDots : l.saveJob),
           ),
         ],
       );
@@ -1184,9 +1172,10 @@ Future<void> openOfferCalculatorSheet(
           ? (fuelPricePaise / 100).toStringAsFixed(0)
           : '105');
 
+  final l = AppLocalizations.of(context);
   await showBikeSheet(
     context,
-    'Offer Calculator (Preview Only)',
+    l.offerCalcTitle,
     StatefulBuilder(builder: (ctx, setS) {
       final econ = BikeCalc.computeJobEconomics(
         grossOrPayoutPaise:
@@ -1213,8 +1202,7 @@ Future<void> openOfferCalculatorSheet(
                     onChanged: (_) => setS(() {}),
                     keyboardType:
                         const TextInputType.numberWithOptions(decimal: true),
-                    decoration:
-                        const InputDecoration(labelText: 'Offer fare (₹)'))),
+                    decoration: InputDecoration(labelText: l.grossFareLabel))),
             const SizedBox(width: 8),
             Expanded(
                 child: TextField(
@@ -1222,7 +1210,7 @@ Future<void> openOfferCalculatorSheet(
                     onChanged: (_) => setS(() {}),
                     keyboardType:
                         const TextInputType.numberWithOptions(decimal: true),
-                    decoration: const InputDecoration(labelText: 'Fee (₹)'))),
+                    decoration: InputDecoration(labelText: l.feeDedLabel))),
             const SizedBox(width: 8),
             Expanded(
                 child: TextField(
@@ -1230,8 +1218,7 @@ Future<void> openOfferCalculatorSheet(
                     onChanged: (_) => setS(() {}),
                     keyboardType:
                         const TextInputType.numberWithOptions(decimal: true),
-                    decoration:
-                        const InputDecoration(labelText: 'Parking (₹)'))),
+                    decoration: InputDecoration(labelText: l.parkingLabel))),
           ]),
           const SizedBox(height: 8),
           Row(children: [
@@ -1241,7 +1228,7 @@ Future<void> openOfferCalculatorSheet(
                     onChanged: (_) => setS(() {}),
                     keyboardType:
                         const TextInputType.numberWithOptions(decimal: true),
-                    decoration: const InputDecoration(labelText: 'Pickup km'))),
+                    decoration: InputDecoration(labelText: l.pickupKm))),
             const SizedBox(width: 8),
             Expanded(
                 child: TextField(
@@ -1249,7 +1236,7 @@ Future<void> openOfferCalculatorSheet(
                     onChanged: (_) => setS(() {}),
                     keyboardType:
                         const TextInputType.numberWithOptions(decimal: true),
-                    decoration: const InputDecoration(labelText: 'Trip km'))),
+                    decoration: InputDecoration(labelText: l.paidKm))),
             const SizedBox(width: 8),
             Expanded(
                 child: TextField(
@@ -1257,7 +1244,7 @@ Future<void> openOfferCalculatorSheet(
                     onChanged: (_) => setS(() {}),
                     keyboardType:
                         const TextInputType.numberWithOptions(decimal: true),
-                    decoration: const InputDecoration(labelText: 'Return km'))),
+                    decoration: InputDecoration(labelText: l.returnKm))),
           ]),
           const SizedBox(height: 8),
           Row(children: [
@@ -1267,8 +1254,7 @@ Future<void> openOfferCalculatorSheet(
                     onChanged: (_) => setS(() {}),
                     keyboardType:
                         const TextInputType.numberWithOptions(decimal: true),
-                    decoration:
-                        const InputDecoration(labelText: 'Mileage km/L'))),
+                    decoration: InputDecoration(labelText: l.mileageKmpl))),
             const SizedBox(width: 8),
             Expanded(
                 child: TextField(
@@ -1276,8 +1262,7 @@ Future<void> openOfferCalculatorSheet(
                     onChanged: (_) => setS(() {}),
                     keyboardType:
                         const TextInputType.numberWithOptions(decimal: true),
-                    decoration:
-                        const InputDecoration(labelText: 'Petrol ₹/L'))),
+                    decoration: InputDecoration(labelText: l.petrolRateLabel))),
           ]),
           const SizedBox(height: 14),
           Container(
@@ -1291,19 +1276,19 @@ Future<void> openOfferCalculatorSheet(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                    'Total work: ${Fmt.km(econ.workM)} km · Fuel: ${Fmt.litres(econ.estFuelMl)} L (${Fmt.rs(econ.estFuelCostPaise)})',
+                    '${l.liveKm}: ${Fmt.km(econ.workM)} km · ${l.estPetrol}: ${Fmt.litres(econ.estFuelMl)} L (${Fmt.rs(econ.estFuelCostPaise)})',
                     style: const TextStyle(
                         fontSize: 13, color: BikeColors.lightText)),
                 const SizedBox(height: 4),
                 Text(
-                  'Estimated net: ${Fmt.rs(econ.netEarningsPaise)}',
+                  '${l.netEarnings}: ${Fmt.rs(econ.netEarningsPaise)}',
                   style: TextStyle(
                       fontSize: 22,
                       fontWeight: FontWeight.w800,
                       color: negative ? BikeColors.danger : BikeColors.success),
                 ),
                 Text(
-                  '${econ.earnPerWorkKmPaise != null ? '${Fmt.rs(econ.earnPerWorkKmPaise)}/work km' : '—'} · ${econ.earnPerPaidKmPaise != null ? '${Fmt.rs(econ.earnPerPaidKmPaise)}/paid km' : '—'}',
+                  '${econ.earnPerWorkKmPaise != null ? '${Fmt.rs(econ.earnPerWorkKmPaise)}/km' : '—'} · ${econ.earnPerPaidKmPaise != null ? '${Fmt.rs(econ.earnPerPaidKmPaise)}/paid km' : '—'}',
                   style: const TextStyle(
                       fontSize: 12.5,
                       fontWeight: FontWeight.w700,
@@ -1329,16 +1314,17 @@ Future<void> openExpenseSheet(
   final noteCtrl = TextEditingController();
   String cat = 'parking';
   bool busy = false;
+  final l = AppLocalizations.of(context);
   await showBikeSheet(
     context,
-    'Add Ride Expense',
+    l.addRideExpenseTitle,
     StatefulBuilder(builder: (ctx, setS) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           DropdownButtonFormField<String>(
-            value: cat,
-            decoration: const InputDecoration(labelText: 'Category'),
+            initialValue: cat,
+            decoration: InputDecoration(labelText: l.categoryLabel),
             items: const ['parking', 'toll', 'puncture', 'tea', 'other']
                 .map((c) => DropdownMenuItem(value: c, child: Text(c)))
                 .toList(),
@@ -1349,11 +1335,11 @@ Future<void> openExpenseSheet(
               controller: amtCtrl,
               keyboardType:
                   const TextInputType.numberWithOptions(decimal: true),
-              decoration: const InputDecoration(labelText: 'Amount (₹) *')),
+              decoration: InputDecoration(labelText: l.amountLabel)),
           const SizedBox(height: 10),
           TextField(
               controller: noteCtrl,
-              decoration: const InputDecoration(labelText: 'Note (optional)')),
+              decoration: InputDecoration(labelText: l.noteOptional)),
           const SizedBox(height: 16),
           FilledButton(
             onPressed: busy
@@ -1371,13 +1357,13 @@ Future<void> openExpenseSheet(
                     if (res.ok) {
                       Navigator.pop(ctx);
                       onSaved();
-                      showSnack(context, 'Expense saved!');
+                      showSnack(context, l.expenseSaved);
                     } else {
                       setS(() => busy = false);
                       showSnack(ctx, res.error, error: true);
                     }
                   },
-            child: Text(busy ? 'Saving...' : 'Save Expense'),
+            child: Text(busy ? l.savingDots : l.saveExpense),
           ),
         ],
       );
@@ -1408,17 +1394,17 @@ Future<void> openMaintSheet(
   bool busy = false;
 
   if (!context.mounted) return;
+  final l = AppLocalizations.of(context);
   await showBikeSheet(
     context,
-    'Add Part / Maintenance',
+    l.addPartMaint,
     StatefulBuilder(builder: (ctx, setS) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           TextField(
               controller: vendorCtrl,
-              decoration:
-                  const InputDecoration(labelText: 'Garage / Vendor Name')),
+              decoration: InputDecoration(labelText: l.garageVendorLabel)),
           if (vendors.isNotEmpty)
             Wrap(
                 spacing: 6,
@@ -1431,8 +1417,7 @@ Future<void> openMaintSheet(
           const SizedBox(height: 10),
           TextField(
               controller: itemCtrl,
-              decoration:
-                  const InputDecoration(labelText: 'Part / Work Item *')),
+              decoration: InputDecoration(labelText: l.partWorkItemLabel)),
           if (itemsMaster.isNotEmpty)
             Wrap(
               spacing: 6,
@@ -1442,10 +1427,11 @@ Future<void> openMaintSheet(
                         label: Text('${m['name']}'),
                         onPressed: () {
                           itemCtrl.text = '${m['name']}';
-                          if (m['last_rate_paise'] != null)
+                          if (m['last_rate_paise'] != null) {
                             rateCtrl.text =
                                 ((m['last_rate_paise'] as num) / 100)
                                     .toString();
+                          }
                         },
                       ))
                   .toList(),
@@ -1456,22 +1442,21 @@ Future<void> openMaintSheet(
                 child: TextField(
                     controller: qtyCtrl,
                     keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(labelText: 'Qty'))),
+                    decoration: InputDecoration(labelText: l.qtyLabel))),
             const SizedBox(width: 8),
             Expanded(
                 child: TextField(
                     controller: rateCtrl,
                     keyboardType:
                         const TextInputType.numberWithOptions(decimal: true),
-                    decoration: const InputDecoration(labelText: 'Rate (₹)'))),
+                    decoration: InputDecoration(labelText: l.rateLabel))),
             const SizedBox(width: 8),
             Expanded(
                 child: TextField(
                     controller: labourCtrl,
                     keyboardType:
                         const TextInputType.numberWithOptions(decimal: true),
-                    decoration:
-                        const InputDecoration(labelText: 'Labour (₹)'))),
+                    decoration: InputDecoration(labelText: l.labourLabel))),
           ]),
           const SizedBox(height: 10),
           Row(children: [
@@ -1480,15 +1465,13 @@ Future<void> openMaintSheet(
                     controller: odoCtrl,
                     keyboardType:
                         const TextInputType.numberWithOptions(decimal: true),
-                    decoration: const InputDecoration(
-                        labelText: 'Odometer km (opt.)'))),
+                    decoration: InputDecoration(labelText: l.odoDistance))),
             const SizedBox(width: 10),
             Expanded(
                 child: TextField(
                     controller: warCtrl,
                     keyboardType: TextInputType.number,
-                    decoration:
-                        const InputDecoration(labelText: 'Warranty (months)'))),
+                    decoration: InputDecoration(labelText: l.warrantyMonths))),
           ]),
           const SizedBox(height: 16),
           FilledButton(
@@ -1520,13 +1503,13 @@ Future<void> openMaintSheet(
                       HapticFeedback.mediumImpact();
                       Navigator.pop(ctx);
                       onSaved();
-                      showSnack(context, 'Saved! Item & vendor lists updated.');
+                      showSnack(context, l.maintSaved);
                     } else {
                       setS(() => busy = false);
                       showSnack(ctx, res.error, error: true);
                     }
                   },
-            child: Text(busy ? 'Saving...' : 'Save Maintenance'),
+            child: Text(busy ? l.savingDots : l.saveMaintenance),
           ),
         ],
       );
@@ -1541,10 +1524,12 @@ Future<void> openVoiceSheet(BuildContext context, BikeApi api,
   final textCtrl = TextEditingController();
   bool listening = false;
   bool parsing = false;
+  final l = AppLocalizations.of(context);
+  final speechLocale = l.localeName == 'mr' ? 'mr_IN' : 'en_IN';
 
   await showBikeSheet(
     context,
-    'Voice Log (English / Marathi / Hindi)',
+    l.voiceSheetTitle,
     StatefulBuilder(builder: (ctx, setS) {
       Future<void> toggleMic() async {
         if (listening) {
@@ -1554,12 +1539,12 @@ Future<void> openVoiceSheet(BuildContext context, BikeApi api,
         }
         final ok = await speech.initialize();
         if (!ok) {
-          showSnack(ctx, 'Microphone permission denied', error: true);
+          if (ctx.mounted) showSnack(ctx, l.micDenied, error: true);
           return;
         }
         setS(() => listening = true);
         await speech.listen(
-            localeId: 'en_IN',
+            listenOptions: SpeechListenOptions(localeId: speechLocale),
             onResult: (r) => setS(() => textCtrl.text = r.recognizedWords));
       }
 
@@ -1582,18 +1567,14 @@ Future<void> openVoiceSheet(BuildContext context, BikeApi api,
             ),
           ),
           const SizedBox(height: 10),
-          Text(
-              listening
-                  ? 'Listening... tap to stop'
-                  : 'Tap mic & speak (e.g. "2.5 L petrol at 105.40")',
+          Text(listening ? l.listeningTapStop : l.voiceHint,
               textAlign: TextAlign.center,
               style: const TextStyle(fontSize: 13)),
           const SizedBox(height: 12),
           TextField(
               controller: textCtrl,
               maxLines: 2,
-              decoration: const InputDecoration(
-                  hintText: 'Or type quick note here...')),
+              decoration: InputDecoration(hintText: l.voiceTypeHint)),
           const SizedBox(height: 14),
           FilledButton(
             onPressed: parsing
@@ -1611,7 +1592,7 @@ Future<void> openVoiceSheet(BuildContext context, BikeApi api,
                           Map<String, dynamic>.from(res.data['data'] as Map));
                     }
                   },
-            child: Text(parsing ? 'Parsing...' : 'Fill Form Automatically'),
+            child: Text(parsing ? l.parsingDots : l.fillFormAuto),
           ),
         ],
       );
@@ -1632,9 +1613,10 @@ Future<void> openAddStopSheet(
   final nameCtrl = TextEditingController();
   final noteCtrl = TextEditingController();
   bool busy = false;
+  final l = AppLocalizations.of(context);
   await showBikeSheet(
     context,
-    'Add stop',
+    l.addStop,
     StatefulBuilder(builder: (ctx, setS) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1642,19 +1624,18 @@ Future<void> openAddStopSheet(
           TextField(
               controller: nameCtrl,
               autofocus: true,
-              decoration:
-                  const InputDecoration(labelText: 'Stop / Place name *')),
+              decoration: InputDecoration(labelText: l.stopPlaceName)),
           const SizedBox(height: 10),
           TextField(
               controller: noteCtrl,
-              decoration: const InputDecoration(labelText: 'Note (optional)')),
+              decoration: InputDecoration(labelText: l.noteOptional)),
           const SizedBox(height: 16),
           FilledButton(
             onPressed: busy
                 ? null
                 : () async {
                     if (nameCtrl.text.trim().isEmpty) {
-                      showSnack(ctx, 'Enter a place name', error: true);
+                      showSnack(ctx, l.enterPlaceName, error: true);
                       return;
                     }
                     setS(() => busy = true);
@@ -1670,13 +1651,13 @@ Future<void> openAddStopSheet(
                       HapticFeedback.mediumImpact();
                       Navigator.pop(ctx);
                       onSaved();
-                      showSnack(context, 'Stop added');
+                      showSnack(context, l.stopAdded);
                     } else {
                       setS(() => busy = false);
                       showSnack(ctx, res.error, error: true);
                     }
                   },
-            child: Text(busy ? 'Saving...' : 'Save stop'),
+            child: Text(busy ? l.savingDots : l.saveStop),
           ),
         ],
       );

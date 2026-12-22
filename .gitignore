@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+*.pyo
+dist/
+private-backups/
+*.jks
+*.keystore
+key.properties
+.env
+.env.*
+*.apk
+*.aab
+.DS_Store

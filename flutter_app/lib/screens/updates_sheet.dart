@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../l10n/app_localizations.dart';
 import '../l10n/strings.dart';
 import '../services/updater_service.dart';
 import '../theme.dart';
@@ -19,13 +20,14 @@ class AppUpdatesCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
     return ListenableBuilder(
       listenable: updater,
       builder: (context, _) {
         final upd = updater.availableUpdate;
         final checkedStr = updater.lastCheckedAt != null
             ? Fmt.todayRelativeTime(updater.lastCheckedAt!.toIso8601String())
-            : 'Never';
+            : l.neverChecked;
         return Card(
           child: Padding(
             padding: const EdgeInsets.all(16),
@@ -50,7 +52,7 @@ class AppUpdatesCard extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 6),
-                Text('Last checked: $checkedStr',
+                Text('${l.lastCheckedLabel}: $checkedStr',
                     style: const TextStyle(
                         fontSize: 12, color: BikeColors.lightMuted)),
                 if (updater.statusMessage != null) ...[
@@ -77,7 +79,7 @@ class AppUpdatesCard extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                            'New: v${upd.versionName} (build ${upd.versionCode}) · ${Fmt.bytesHuman(upd.sizeBytes)}',
+                            '${l.newVersionLabel}: v${upd.versionName} (${l.buildLabel} ${upd.versionCode}) · ${Fmt.bytesHuman(upd.sizeBytes)}',
                             style: const TextStyle(
                                 fontWeight: FontWeight.w800,
                                 color: BikeColors.lightText)),
@@ -138,7 +140,7 @@ class AppUpdatesCard extends StatelessWidget {
                             child: CircularProgressIndicator(strokeWidth: 2))
                         : const Icon(Icons.refresh_rounded),
                     label: Text(updater.state == UpdaterState.checking
-                        ? 'Checking...'
+                        ? l.checkingDots
                         : s.checkNow),
                   ),
                 SwitchListTile(

@@ -56,7 +56,7 @@ class SettingsScreen extends StatelessWidget {
               _Tile(
                   icon: Icons.person_outline_rounded,
                   title: l.secMyProfile,
-                  subtitle: 'Owner · PIN protected',
+                  subtitle: l.ownerPinProtected,
                   onTap: () {}),
               _Tile(
                   icon: Icons.two_wheeler_outlined,
@@ -182,7 +182,7 @@ class SettingsScreen extends StatelessWidget {
               _Tile(
                   icon: Icons.backup_outlined,
                   title: l.secBackupRestore,
-                  subtitle: '${sync.pendingCount} pending',
+                  subtitle: '${sync.pendingCount} ${l.pendingCountLabel}',
                   onTap: onExportBackup),
               _Tile(
                   icon: Icons.shield_outlined,

@@ -126,13 +126,78 @@ class RideMap extends StatefulWidget {
   State<RideMap> createState() => _RideMapState();
 }
 
+/// A route on a page. The page scrolls over it; a tap opens it full size.
+class RouteCard extends StatelessWidget {
+  final List<List<GeoPoint>> segments;
+  final List<GeoPoint> planned;
+  const RouteCard(
+      {super.key, this.segments = const [], this.planned = const []});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    RideMap map({required bool still}) =>
+        RideMap(segments: segments, planned: planned, still: still);
+    return Pressable(
+      label: 'Open the map',
+      onTap: () => Navigator.of(context, rootNavigator: true)
+          .push(CupertinoPageRoute<void>(
+              fullscreenDialog: true,
+              builder: (context) => Scaffold(
+                    body: Stack(fit: StackFit.expand, children: [
+                      map(still: false),
+                      Positioned(
+                        left: 12,
+                        right: 12,
+                        top: MediaQuery.paddingOf(context).top + 8,
+                        child: Row(children: [
+                          Material(
+                            color: p.glass,
+                            shape: const CircleBorder(),
+                            child: IconButton(
+                                tooltip: 'Close',
+                                onPressed: () => Navigator.pop(context),
+                                icon: Icon(CupertinoIcons.xmark,
+                                    size: 20, color: p.text)),
+                          ),
+                          const Spacer(),
+                          const MapLookPicker(),
+                        ]),
+                      ),
+                    ]),
+                  ))),
+      child: SizedBox(
+        height: 330,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(24),
+          child: Stack(fit: StackFit.expand, children: [
+            map(still: true),
+            Positioned(
+              right: 12,
+              top: 12,
+              child: Container(
+                width: 42,
+                height: 42,
+                decoration:
+                    BoxDecoration(color: p.glass, shape: BoxShape.circle),
+                child: Icon(CupertinoIcons.arrow_up_left_arrow_down_right,
+                    size: 18, color: p.text),
+              ),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
 class _RideMapState extends State<RideMap> {
   bool _follow = true;
   void Function()? _recenter;
 
   List<GeoPoint> get _all => [
         for (final s in widget.segments) ...s,
-        ...widget.planned,
+        if (hasGoogleMap) ...widget.planned,
         if (widget.here != null) widget.here!,
       ];
 
@@ -177,7 +242,7 @@ class _RideMapState extends State<RideMap> {
       if (!widget.still)
         Positioned(
           right: 12,
-          bottom: widget.padding.bottom + 12,
+          bottom: widget.padding.bottom + 26,
           child: AnimatedScale(
             scale: _follow ? 0 : 1,
             duration: const Duration(milliseconds: 220),
@@ -395,9 +460,8 @@ class _GoogleRideState extends State<_GoogleRide> {
           g.Polyline(
               polylineId: const g.PolylineId('plan'),
               points: v.planned.map(_ll).toList(),
-              color: const Color(0xFF8A8D94),
-              width: 5,
-              patterns: [g.PatternItem.dash(18), g.PatternItem.gap(12)]),
+              color: BikeColors.blue,
+              width: 7),
         for (final (i, s) in lines.indexed) ...[
           g.Polyline(
               polylineId: g.PolylineId('edge$i'),
@@ -570,13 +634,7 @@ class _StreetRideState extends State<_StreetRide> {
             tileBuilder: p.isDark ? fm.darkModeTileBuilder : null,
           ),
           fm.PolylineLayer(polylines: [
-            if (v.planned.length > 1)
-              fm.Polyline(
-                points: v.planned.map(_ll).toList(),
-                color: p.muted,
-                strokeWidth: 4,
-                pattern: fm.StrokePattern.dashed(segments: const [10, 8]),
-              ),
+            // A way planned by Google may only be drawn on Google's map.
             for (final s in route)
               if (s.length > 1)
                 fm.Polyline(

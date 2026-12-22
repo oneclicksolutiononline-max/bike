@@ -9,6 +9,8 @@ import '../utils.dart';
 import '../widgets/cockpit.dart';
 import '../widgets/ios_ui.dart';
 import '../widgets/ride_map.dart';
+import '../widgets/trip_speed.dart';
+import 'where_to_screen.dart' show minutesText;
 import 'modals.dart' show showBikeSheet;
 import 'money_forms.dart';
 
@@ -174,6 +176,35 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
     await widget.store.refresh();
   }
 
+  /// Why this trip took longer or shorter than the same trip usually does.
+  static String? _lesson(Map ride) {
+    final u = ride['usual'];
+    final sec = (ride['elapsed_sec'] as num?)?.toInt();
+    if (u is! Map || u['elapsed_sec'] is! num || sec == null) return null;
+    int d(String k) => ride[k] is num && u[k] is num
+        ? ((ride[k] as num) - (u[k] as num)).round()
+        : 0;
+    final usual = (u['elapsed_sec'] as num).toInt();
+    final gap = sec - usual;
+    String min(int s) => minutesText(s.abs());
+    final head = 'This way usually takes ${min(usual)}.';
+    if (gap.abs() < 120) return '$head You were on time.';
+    final stood = d('idle_sec'), far = d('distance_m');
+    final longer = gap > 0;
+    final why = longer
+        ? stood > gap * .5
+            ? 'mostly from standing still ${min(stood)} more'
+            : far > 1500
+                ? 'the way was ${Fmt.km(far)} km longer'
+                : 'you were moving slower on the way'
+        : stood < gap * .5
+            ? 'you stood still ${min(stood)} less'
+            : far < -1500
+                ? 'the way was ${Fmt.km(-far)} km shorter'
+                : 'you were moving faster on the way';
+    return '$head Today it was ${min(gap)} ${longer ? 'longer' : 'quicker'}: $why.';
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
@@ -187,6 +218,8 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
     final m = (ride['distance_m'] as num?) ?? 0;
     final speed = moving > 60 ? m / moving * 3.6 : null;
     final rate = ride['fuel_price_used_paise'] as num?;
+    final stats = TripStats.fromJson(ride['stats']);
+    final stood = sec == null ? 0 : sec - moving;
 
     return AppPage(
       title: Fmt.trip(ride),
@@ -223,32 +256,35 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
             note: Fmt.route(ride) ?? Fmt.purpose(ride['ride_purpose'])),
         const SizedBox(height: 14),
         if (route.isNotEmpty) ...[
-          SizedBox(
-            height: 330,
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(24),
-              child: Stack(children: [
-                Positioned.fill(child: RideMap(segments: route)),
-                const Positioned(left: 12, top: 12, child: MapLookPicker()),
-              ]),
-            ),
-          ),
+          RouteCard(segments: route),
           const SizedBox(height: 10),
         ],
         Panel(
-            child: FigureRow([
-          (value: Fmt.duration(sec), label: 'Time', color: null),
-          (
-            value: speed == null ? '—' : '${speed.round()} km/h',
-            label: 'Average speed',
-            color: null
+          child: FigureRow([
+            (value: Fmt.duration(sec), label: 'Total time', color: null),
+            (
+              value: moving > 0 ? Fmt.duration(moving) : '—',
+              label: 'Moving',
+              color: null
+            ),
+            (
+              value: Fmt.rsWhole(ride['est_fuel_cost_paise'] as num?),
+              label: 'Petrol cost',
+              color: null
+            ),
+          ]),
+        ),
+        TripSpeed(average: speed, stats: stats),
+        if (_lesson(ride) case final text?)
+          Panel(
+            child: Row(children: [
+              Icon(CupertinoIcons.lightbulb_fill, size: 22, color: p.warning),
+              const SizedBox(width: 12),
+              Expanded(
+                  child: Text(text,
+                      style: const TextStyle(fontSize: 15.5, height: 1.4))),
+            ]),
           ),
-          (
-            value: Fmt.rsWhole(ride['est_fuel_cost_paise'] as num?),
-            label: 'Petrol cost',
-            color: null
-          ),
-        ])),
         Section(
           header: 'Details',
           footer: route.isEmpty ? 'No route was recorded for this trip.' : null,
@@ -258,8 +294,17 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
               RowTile(title: 'From', value: '${ride['start_place']}'),
             if ('${ride['end_place'] ?? ''}'.isNotEmpty)
               RowTile(title: 'To', value: '${ride['end_place']}'),
-            if (moving > 0)
-              RowTile(title: 'Moving', value: Fmt.duration(moving)),
+            if (ride['start_at'] != null && ride['end_at'] != null)
+              RowTile(
+                  title: 'Started and ended',
+                  value: Fmt.timeSpan(ride['start_at'], ride['end_at'])),
+            if (moving > 0 && stood > 30)
+              RowTile(
+                  title: 'Standing still',
+                  subtitle: stats == null || stats.stops == 0
+                      ? null
+                      : '${stats.stops} ${stats.stops == 1 ? 'stop' : 'stops'}',
+                  value: Fmt.duration(stood)),
             if (ride['est_fuel_ml'] != null)
               RowTile(
                   title: 'Petrol used',

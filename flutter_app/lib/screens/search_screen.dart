@@ -149,9 +149,9 @@ class _SearchScreenState extends State<SearchScreen> {
     ),
     (
       icon: CupertinoIcons.arrow_branch,
-      title: 'Plan a route',
+      title: 'Where to?',
       words: 'map navigation directions',
-      open: actions.planRoute
+      open: actions.whereTo
     ),
     (
       icon: Icons.currency_rupee_rounded,

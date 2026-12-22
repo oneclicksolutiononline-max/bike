@@ -40,6 +40,9 @@ function mediaOf(bucket, userId) {
   };
 }
 
+// Columns added after the first accounts were made.
+const ADDED_COLUMNS = [["rides", "stats_json", "TEXT"]];
+
 // Copied once for the account that owns the data from before accounts existed.
 const LEGACY_TABLES = [
   "bikes", "readings", "rides", "ride_jobs", "ride_expenses", "income_entries", "fuel_logs", "vendors", "items",
@@ -61,6 +64,10 @@ export class UserData {
       const sql = this.state.storage.sql;
       this.state.storage.transactionSync(() => {
         for (const s of USER_SCHEMA) sql.exec(s);
+        for (const [table, column, type] of ADDED_COLUMNS) {
+          const has = sql.exec(`PRAGMA table_info(${table})`).toArray().some((c) => c.name === column);
+          if (!has) sql.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`).toArray();
+        }
       });
       const done = sql.exec("SELECT value FROM app_config WHERE key = 'legacy_import'").toArray()[0];
       if (legacy && !done) await this.importLegacy();

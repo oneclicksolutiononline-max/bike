@@ -1016,3 +1016,49 @@ test("the email button opens the app with the code, and only the app reads it", 
   const links = await callApi(env, "GET", "/.well-known/assetlinks.json");
   assert.equal(links.json[0].target.package_name, "com.mybike.my_bike");
 });
+
+test("trips keep their speeds, and usual places are learned by weekday and hour", async () => {
+  const { env } = await setupEnv();
+  const cookie = await authCookie(env);
+  const post = (p, body) => callApi(env, "POST", p, { cookie, body });
+  const bikeId = (await post("/api/bikes", { name: "B", distance_mode: "gps_only" })).json.id;
+  const home = { lat: 18.5, lng: 73.8 }, work = { lat: 18.59, lng: 73.74 }, gym = { lat: 18.51, lng: 73.85 };
+  const day = (n, h, m) => new Date(Date.UTC(2026, 11, n, h, m) - 5.5 * 36e5).toISOString();
+  const trip = async (n, h, m, from, to, place, min, idle) => {
+    const id = (await post("/api/rides/start", { bike_id: bikeId, distance_mode: "gps_only", at: day(n, h, m) })).json.ride.id;
+    const r = await post(`/api/rides/${id}/close`, {
+      gps_distance_m: 14000, distance_source: "gps", elapsed_sec: min * 60, moving_sec: (min - idle) * 60, idle_sec: idle * 60, at: day(n, h, m + min),
+      start_lat: from.lat, start_lng: from.lng, end_lat: to.lat, end_lng: to.lng, place, stats: { max_kmh: 61.26, slow_kmh: 9, stops: 4, profile: [20, 40, 999, "x"] },
+    });
+    assert.equal(r.status, 200, r.text);
+    return r.json.ride;
+  };
+  // Work on weekday mornings, the gym on evenings.
+  for (const n of [1, 2, 3, 4]) {
+    await trip(n, 9, 5 + n, home, work, "Hinjawadi", 32, 4);
+    await trip(n, 19, 0, home, gym, "Swargate", 15, 1);
+  }
+  const last = await trip(8, 9, 10, home, work, "Hinjawadi", 47, 16);
+  assert.deepEqual(last.stats, { max_kmh: 61.3, slow_kmh: 9, stops: 4, profile: [20, 40, 200, 0] });
+  assert.deepEqual([last.usual.trips, last.usual.elapsed_sec, last.usual.idle_sec], [4, 1920, 240]);
+  const detail = (await callApi(env, "GET", `/api/rides/${last.id}`, { cookie })).json.ride;
+  assert.equal(detail.usual.trips, 4);
+  assert.equal(detail.stats.max_kmh, 61.3);
+
+  const habits = async (at, at2 = home) => (await callApi(env, "GET", `/api/habits?lat=${at2.lat}&lng=${at2.lng}&at=${encodeURIComponent(at)}`, { cookie })).json.places;
+  const real = Date.now;
+  Date.now = () => Date.parse(day(9, 9, 0));
+  try {
+    const morning = await habits(day(9, 9, 0));
+    assert.deepEqual([morning[0].label, morning[0].usual_now, morning[0].usual_sec], ["Hinjawadi", true, 1920]);
+    assert.equal((await habits(day(9, 19, 10)))[0].label, "Swargate");
+    // Already at work: it is not offered as a destination.
+    assert.ok(!(await habits(day(9, 9, 0), work)).some((p) => p.label === "Hinjawadi"));
+    await post("/api/places", { label: "Work", kind: "work", lat: 1, lng: 1 });
+    await post("/api/places", { label: "Work", kind: "work", ...work });
+    assert.equal((await callApi(env, "GET", "/api/places", { cookie })).json.places.length, 1);
+    assert.equal((await habits(day(9, 9, 0)))[0].kind, "work");
+  } finally {
+    Date.now = real;
+  }
+});

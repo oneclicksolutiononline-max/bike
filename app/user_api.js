@@ -591,6 +591,119 @@ function haversineM(lat1, lng1, lat2, lng2) {
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
+// ---------- What the rider's own trips teach ----------
+const SAME_PLACE_M = 350;
+const NEAR_START_M = 700;
+
+/** First point of an encoded route line, or null. */
+function firstPoint(line) {
+  const out = [];
+  let i = 0;
+  for (let n = 0; n < 2; n++) {
+    let shift = 0, value = 0, b;
+    do {
+      if (i >= String(line || "").length) return null;
+      b = line.charCodeAt(i++) - 63;
+      value |= (b & 31) << shift;
+      shift += 5;
+    } while (b >= 32);
+    out.push((value & 1 ? ~(value >> 1) : value >> 1) / 1e5);
+  }
+  return { lat: out[0], lng: out[1] };
+}
+
+const median = (list) => {
+  const a = list.filter((v) => v !== null && v !== undefined).sort((x, y) => x - y);
+  return a.length ? a[Math.floor((a.length - 1) / 2)] : null;
+};
+
+/** Weekday (0 is Sunday) and minute of the day in India. */
+function clockOf(iso) {
+  const d = new Date(Date.parse(iso) + IST_OFFSET_MS);
+  return { day: d.getUTCDay(), minute: d.getUTCHours() * 60 + d.getUTCMinutes() };
+}
+
+/** Finished trips of the last half year that have both ends on the map. */
+async function pastTrips(env) {
+  const since = new Date(Date.now() - 183 * 864e5).toISOString();
+  const { results } = await env.DB.prepare(`SELECT id, start_at, start_place, end_place, distance_m, elapsed_sec, moving_sec, idle_sec,
+    start_lat, start_lng, end_lat, end_lng, substr(track_polyline, 1, 24) AS head
+    FROM rides WHERE status != 'open' AND end_lat IS NOT NULL AND distance_m >= 300 AND start_at >= ? ORDER BY start_at DESC LIMIT 800`).bind(since).all();
+  return (results || []).flatMap((r) => {
+    const from = r.start_lat !== null ? { lat: r.start_lat, lng: r.start_lng } : firstPoint(r.head);
+    return from ? [{ ...r, from, to: { lat: r.end_lat, lng: r.end_lng }, ...clockOf(r.start_at) }] : [];
+  });
+}
+
+const apart = (a, b) => haversineM(a.lat, a.lng, b.lat, b.lng);
+
+/** Places the rider goes to, the usual ones for this weekday and hour first. */
+async function learnPlaces(env, { here, at }) {
+  const [trips, saved] = await Promise.all([
+    pastTrips(env),
+    env.DB.prepare("SELECT * FROM saved_places").all().then((r) => r.results || []),
+  ]);
+  const now = clockOf(at);
+  const weekend = (d) => d === 0 || d === 6;
+  const places = [];
+  for (const t of trips) {
+    let p = places.find((x) => apart(x, t.to) <= SAME_PLACE_M);
+    if (!p) places.push((p = { ...t.to, trips: [] }));
+    p.trips.push(t);
+  }
+  const out = places.flatMap((p) => {
+    if (here && apart(p, here) <= NEAR_START_M) return [];
+    const known = saved.find((x) => apart(x, p) <= SAME_PLACE_M);
+    const names = {};
+    for (const t of p.trips) if (t.end_place) names[t.end_place] = (names[t.end_place] || 0) + 1;
+    const label = known?.label || Object.keys(names).sort((a, b) => names[b] - names[a])[0];
+    if (!label) return [];
+    const fromHere = here ? p.trips.filter((t) => apart(t.from, here) <= NEAR_START_M) : p.trips;
+    const gap = (t) => Math.min(Math.abs(t.minute - now.minute), 1440 - Math.abs(t.minute - now.minute));
+    const usual = fromHere.filter((t) => gap(t) <= 90 && (t.day === now.day || weekend(t.day) === weekend(now.day)));
+    const pick = usual.length >= 2 ? usual : fromHere;
+    const times = pick.map((t) => t.elapsed_sec).filter(Boolean).sort((a, b) => a - b);
+    return [{
+      label, kind: known?.kind || "learned", lat: p.lat, lng: p.lng,
+      trips: p.trips.length,
+      usual_now: usual.length >= 2,
+      same_weekday: usual.filter((t) => t.day === now.day).length,
+      usual_minute: median(pick.map((t) => t.minute)),
+      usual_sec: median(times),
+      quickest_sec: times[0] ?? null,
+      slowest_sec: times.at(-1) ?? null,
+      usual_m: median(pick.map((t) => t.distance_m)),
+      from_here: fromHere.length,
+      score: usual.reduce((n, t) => n + (t.day === now.day ? 3 : 1.5), 0) * 10 + p.trips.length,
+    }];
+  });
+  return out.sort((a, b) => b.score - a.score).slice(0, 12).map(({ score: _score, ...p }) => p);
+}
+
+/** How this trip compares with earlier ones between the same two places. */
+async function usualFor(env, ride) {
+  const from = ride.start_lat !== null ? { lat: ride.start_lat, lng: ride.start_lng } : firstPoint(ride.track_polyline);
+  if (!from || ride.end_lat === null || ride.status === "open") return null;
+  const to = { lat: ride.end_lat, lng: ride.end_lng };
+  const same = (await pastTrips(env)).filter((t) => t.id !== ride.id && t.elapsed_sec && apart(t.from, from) <= NEAR_START_M && apart(t.to, to) <= NEAR_START_M);
+  if (same.length < 3) return null;
+  return {
+    trips: same.length,
+    elapsed_sec: median(same.map((t) => t.elapsed_sec)),
+    moving_sec: median(same.map((t) => t.moving_sec)),
+    idle_sec: median(same.map((t) => t.idle_sec)),
+    distance_m: median(same.map((t) => t.distance_m)),
+  };
+}
+
+/** Keeps only the figures the app shows, within sane limits. */
+function cleanStats(v) {
+  if (!v || typeof v !== "object") return null;
+  const speed = (x) => (parseNum(x) === null ? null : Math.min(200, Math.max(0, Math.round(parseNum(x) * 10) / 10)));
+  const profile = Array.isArray(v.profile) ? v.profile.slice(0, 80).map(speed).map((x) => x ?? 0) : [];
+  return JSON.stringify({ max_kmh: speed(v.max_kmh), slow_kmh: speed(v.slow_kmh), stops: Math.min(999, Math.max(0, Math.round(parseNum(v.stops) || 0))), profile });
+}
+
 export async function checkRateLimit(env, bucketKey, maxRequests, windowSeconds = 60) {
   const now = Date.now();
   const row = await env.DB.prepare("SELECT window_start, count FROM rate_limits WHERE bucket_key = ?").bind(bucketKey).first();
@@ -2024,7 +2137,10 @@ export async function handleUserRequest(request, env) {
         ]);
         return jsonRes({
           ok: true,
-          ride: { ...ride, trip_no: await getTripNo(env, ride), stops: safeJsonParse(ride.stops_json, []) },
+          ride: {
+            ...ride, trip_no: await getTripNo(env, ride), stops: safeJsonParse(ride.stops_json, []),
+            stats: safeJsonParse(ride.stats_json, null), usual: await usualFor(env, ride),
+          },
           jobs: jobsR.results || [],
           expenses: expR.results || [],
           fuel_logs: fuelR.results || [],
@@ -2134,6 +2250,7 @@ export async function handleUserRequest(request, env) {
             est_fuel_ml = ?, est_fuel_cost_paise = ?,
             status = 'closed', close_method = ?, note = COALESCE(?, note),
             ride_purpose = COALESCE(?, ride_purpose), start_place = COALESCE(start_place, ?), track_polyline = COALESCE(?, track_polyline),
+            start_lat = COALESCE(start_lat, ?), start_lng = COALESCE(start_lng, ?), stats_json = COALESCE(?, stats_json),
             version = version + 1, updated_at = ?
             WHERE id = ?`).bind(
             readingId, odoM, ts, body.place || ride.end_place || null,
@@ -2148,12 +2265,15 @@ export async function handleUserRequest(request, env) {
             ["personal", "rapido", "other_work"].includes(body.ride_purpose) ? body.ride_purpose : null,
             body.start_place || null,
             typeof body.track_polyline === "string" && body.track_polyline.length <= 200000 ? body.track_polyline : null,
+            parseNum(body.start_lat), parseNum(body.start_lng), cleanStats(body.stats),
             ts, rideId
           )
         );
         await env.DB.batch(stmts);
         const updated = await env.DB.prepare("SELECT * FROM rides WHERE id = ?").bind(rideId).first();
         updated.trip_no = await getTripNo(env, updated);
+        updated.stats = safeJsonParse(updated.stats_json, null);
+        updated.usual = await usualFor(env, updated);
         const resp = { ok: true, ride: updated, distance_m: finalDistM, gps_distance_m: gpsDistM, odo_distance_m: odoDistM, distance_source: distanceSource };
         await saveIdempotency(env, idemKey, resp, 200);
         return jsonRes(resp);
@@ -2988,6 +3108,8 @@ export async function handleUserRequest(request, env) {
         }
         const id = uid("plc");
         const ts = nowIso();
+        // There is one Home and one Work.
+        if (["home", "work"].includes(body.kind)) await env.DB.prepare("DELETE FROM saved_places WHERE kind = ?").bind(body.kind).run();
         await env.DB.prepare(`INSERT INTO saved_places (
           id, owner_id, label, lat, lng, place_id, kind, use_count, last_used_at, created_at
         ) VALUES (?, 'owner', ?, ?, ?, ?, ?, 1, ?, ?)`).bind(
@@ -3002,23 +3124,40 @@ export async function handleUserRequest(request, env) {
         return jsonRes({ ok: true });
       }
 
+      if (path === "/api/habits" && method === "GET") {
+        const lat = parseNum(url.searchParams.get("lat")), lng = parseNum(url.searchParams.get("lng"));
+        const at = url.searchParams.get("at");
+        return jsonRes({
+          ok: true,
+          places: await learnPlaces(env, { here: lat === null || lng === null ? null : { lat, lng }, at: at && !Number.isNaN(Date.parse(at)) ? at : nowIso() }),
+        });
+      }
+
+      // Text search, or with ?near=<type> the closest places of that type.
       if (path === "/api/places/search" && method === "GET") {
         const q = String(url.searchParams.get("q") || "").trim();
-        if (!q) return errRes("Enter a search query.");
+        const near = url.searchParams.get("near");
+        const here = { lat: parseNum(url.searchParams.get("lat")), lng: parseNum(url.searchParams.get("lng")) };
+        const placed = here.lat !== null && here.lng !== null;
+        if (near && !(["gas_station", "car_repair", "parking", "hospital", "atm", "restaurant"].includes(near) && placed)) return errRes("Choose what to look for, with your location on.");
+        if (!q && !near) return errRes("Enter a search query.");
         const rl = await checkRateLimit(env, "places_owner", 25, 60);
         if (!rl.allowed) return errRes("Too many place searches. Please wait a minute.", 429);
         const resolved = await getIntegrationSecret(env, "google_places");
         if (!resolved.key || !resolved.enabled) {
           return jsonRes({ ok: false, needs_places_key: true, error: "Configure Google Places API in Settings > API & Integrations." }, 503);
         }
-        const resp = await fetch("https://places.googleapis.com/v1/places:searchText", {
+        const circle = (radius) => ({ circle: { center: { latitude: here.lat, longitude: here.lng }, radius } });
+        const resp = await fetch(`https://places.googleapis.com/v1/places:${near ? "searchNearby" : "searchText"}`, {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
             "X-Goog-Api-Key": resolved.key,
             "X-Goog-FieldMask": "places.id,places.displayName,places.formattedAddress,places.location",
           },
-          body: JSON.stringify({ textQuery: q, maxResultCount: 5, languageCode: url.searchParams.get("lang") === "mr" ? "mr-IN" : "en-IN" }),
+          body: JSON.stringify(near
+            ? { includedTypes: [near], maxResultCount: 12, rankPreference: "DISTANCE", languageCode: "en-IN", locationRestriction: circle(15000) }
+            : { textQuery: q, maxResultCount: 8, languageCode: "en-IN", ...(placed ? { locationBias: circle(40000) } : {}) }),
         });
         if (!resp.ok) return errRes(`Places search failed (HTTP ${resp.status}).`, 502);
         const data = await resp.json();
@@ -3028,6 +3167,7 @@ export async function handleUserRequest(request, env) {
           address: p.formattedAddress || "",
           lat: p.location?.latitude,
           lng: p.location?.longitude,
+          distance_m: placed && p.location ? Math.round(haversineM(here.lat, here.lng, p.location.latitude, p.location.longitude)) : null,
         }));
         return jsonRes({ ok: true, places });
       }

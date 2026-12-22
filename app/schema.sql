@@ -104,6 +104,7 @@ CREATE TABLE IF NOT EXISTS rides (
   version INTEGER NOT NULL DEFAULT 1,
   trace_deleted_at TEXT,
   track_polyline TEXT,
+  stats_json TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   FOREIGN KEY (bike_id) REFERENCES bikes(id) ON DELETE CASCADE

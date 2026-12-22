@@ -26,7 +26,7 @@ class RidingView extends StatelessWidget {
   Widget build(BuildContext context) {
     final pad = MediaQuery.paddingOf(context);
     final here = actions.recordingHere;
-    final plan = store.openRide?['planned_polyline']?.toString() ?? '';
+    final plan = gps.plannedLine;
     final at = gps.lastLat != null && gps.lastLng != null
         ? (lat: gps.lastLat!, lng: gps.lastLng!)
         : null;
@@ -46,9 +46,28 @@ class RidingView extends StatelessWidget {
         right: 12,
         top: pad.top + 8,
         child: Row(children: [
-          Flexible(child: _status(context, here)),
-          const Spacer(),
-          if (here) const MapLookPicker(),
+          Expanded(
+              child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: _status(context, here))),
+          const SizedBox(width: 8),
+          if (here) ...[
+            const MapLookPicker(),
+            const SizedBox(width: 8),
+            Material(
+              color: context.palette.glass,
+              shape: const CircleBorder(),
+              clipBehavior: Clip.antiAlias,
+              child: IconButton(
+                  tooltip: 'Petrol pumps near me',
+                  constraints:
+                      const BoxConstraints.tightFor(width: 44, height: 44),
+                  onPressed: () =>
+                      actions.whereTo(context, near: 'gas_station'),
+                  icon: Icon(Icons.local_gas_station_rounded,
+                      size: 21, color: context.palette.text)),
+            ),
+          ],
         ]),
       ),
       Positioned(
@@ -188,11 +207,15 @@ class RidingView extends StatelessWidget {
                   ]),
             ),
             const SizedBox(height: 6),
-            Row(children: [
-              Expanded(
-                  child: pair(Fmt.duration(gps.elapsedSec),
-                      stopped ? 'since the start' : 'riding')),
-              if (cost != null) pair(Fmt.rsWhole(cost), 'petrol'),
+            Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+              for (final x in [
+                pair(Fmt.duration(gps.elapsedSec), 'total'),
+                if (gps.movingSec > 30)
+                  pair('${(gps.distanceM / gps.movingSec * 3.6).round()}',
+                      'average'),
+                if (cost != null) pair(Fmt.rsWhole(cost), 'petrol'),
+              ])
+                Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: x)),
             ]),
             const SizedBox(height: 14),
           ] else

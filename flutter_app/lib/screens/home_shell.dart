@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import '../api_client.dart';
 import '../l10n/app_localizations.dart';
 import '../services/gps_tracker.dart';
+import '../services/maps_service.dart';
 import '../services/sync_engine.dart';
 import '../services/updater_service.dart';
 import '../state/account.dart';
@@ -67,7 +68,16 @@ class _HomeShellState extends State<HomeShell>
       if (!_actions.recordingHere) widget.onSessionExpired();
     },
   );
-  late final RideActions _actions = RideActions(_store, widget.gps);
+  late final RideActions _actions =
+      RideActions(_store, widget.gps, begin: _beginTo);
+
+  void _beginTo(Place to, RouteOption? way) {
+    _goTo(0);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final home = _navKeys[0].currentContext;
+      if (home != null) unawaited(_actions.startTrip(home, to: to, way: way));
+    });
+  }
 
   final _navKeys = List.generate(_count, (_) => GlobalKey<NavigatorState>());
   final _heroes =

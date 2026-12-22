@@ -6,6 +6,7 @@ import 'package:geolocator/geolocator.dart';
 import '../../core/calc.dart';
 import '../../l10n/app_localizations.dart';
 import '../../services/gps_tracker.dart';
+import '../../services/maps_service.dart';
 import '../../state/account.dart';
 import '../../state/bike_store.dart';
 import '../../theme.dart';
@@ -20,7 +21,9 @@ import '../garage_sheets.dart';
 import '../modals.dart';
 import '../ride_actions.dart';
 import '../riding_view.dart';
+import '../route_screen.dart';
 import '../search_screen.dart';
+import '../where_to_screen.dart';
 
 /// The bike while parked; the live map while riding.
 class HomeTab extends StatefulWidget {
@@ -52,13 +55,15 @@ class _HomeTabState extends State<HomeTab> {
   List<List<GeoPoint>> _route = const [];
   GeoPoint? _here;
   bool _soFar = false;
+  Position? _at;
+  List<Place> _usual = const [];
 
   @override
   void initState() {
     super.initState();
     store.addListener(_loadRoute);
     _loadRoute();
-    unawaited(_findPhone());
+    if (_routeOf == null) unawaited(_findPhone());
   }
 
   @override
@@ -82,6 +87,7 @@ class _HomeTabState extends State<HomeTab> {
     final id = _lastTrip?['id']?.toString();
     if (id == null || id == _routeOf) return;
     _routeOf = id;
+    unawaited(_findPhone());
     unawaited(() async {
       final r = await store.api.get('/api/rides/$id', cacheKey: 'ride_$id');
       final line = '${(r.data['ride'] as Map?)?['track_polyline'] ?? ''}';
@@ -97,15 +103,21 @@ class _HomeTabState extends State<HomeTab> {
   Future<void> _findPhone() async {
     try {
       final ok = await Geolocator.checkPermission();
-      if (ok != LocationPermission.whileInUse &&
-          ok != LocationPermission.always) {
-        return;
-      }
-      final at = await Geolocator.getLastKnownPosition();
+      final at =
+          ok != LocationPermission.whileInUse && ok != LocationPermission.always
+              ? null
+              : await Geolocator.getLastKnownPosition();
       if (at != null && mounted) {
-        setState(() => _here = (lat: at.latitude, lng: at.longitude));
+        setState(() {
+          _at = at;
+          _here = (lat: at.latitude, lng: at.longitude);
+        });
       }
-    } catch (_) {}
+    } catch (_) {
+    } finally {
+      final usual = await MapsService.usual(store.api, _at);
+      if (mounted) setState(() => _usual = usual);
+    }
   }
 
   @override
@@ -290,6 +302,7 @@ class _HomeTabState extends State<HomeTab> {
     final fa = store.fuelAnalytics;
     final pct = (fa['estimated_fuel_percent'] as num?)?.toDouble();
     final cards = [
+      _whereTo(context),
       _map(context),
       _next(context, l),
       _money(context),
@@ -316,6 +329,44 @@ class _HomeTabState extends State<HomeTab> {
             padding: const EdgeInsets.symmetric(horizontal: 12),
             child: Reveal(index: i + 3, child: c)),
     ];
+  }
+
+  // ---------- Where to? ----------
+  Widget _whereTo(BuildContext context) {
+    final p = context.palette;
+    final best = _usual.where((x) => x.usualNow).firstOrNull;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Column(children: [
+        Pressable(
+          onTap: () => widget.actions.whereTo(context),
+          child: Panel(
+            margin: EdgeInsets.zero,
+            padding: const EdgeInsets.fromLTRB(16, 15, 14, 15),
+            child: Row(children: [
+              Icon(CupertinoIcons.search, size: 22, color: p.text),
+              const SizedBox(width: 12),
+              const Expanded(
+                child: Text('Where to?',
+                    style: TextStyle(
+                        fontSize: 19,
+                        letterSpacing: -.4,
+                        fontWeight: FontWeight.w600)),
+              ),
+              Icon(CupertinoIcons.arrow_turn_up_right,
+                  size: 20, color: p.accent),
+            ]),
+          ),
+        ),
+        if (best != null) ...[
+          const SizedBox(height: 10),
+          UsualCard(
+              place: best,
+              onTap: () => pushPage(context, 'Where to?',
+                  RouteScreen(actions: widget.actions, to: best, from: _at))),
+        ],
+      ]),
+    );
   }
 
   // ---------- Map ----------

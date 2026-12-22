@@ -572,3 +572,103 @@ class GpsFixFilter {
         addedMeters: distM, moving: moving);
   }
 }
+
+/// One recorded position of a trip.
+class TripPoint {
+  final double lat;
+  final double lng;
+  final double? speedMps;
+  final double accuracyM;
+  final int timeMs;
+  final int segment;
+  const TripPoint(this.lat, this.lng, this.speedMps, this.accuracyM,
+      this.timeMs, this.segment);
+}
+
+/// Speeds of a trip in km/h, and how often it stood still.
+class TripStats {
+  final double? max;
+
+  /// Lowest average over any half kilometre. The plain minimum would always
+  /// be zero, because every trip starts from standing.
+  final double? slowest;
+  final int stops;
+
+  /// Average speed on equal parts of the way, first to last.
+  final List<double> profile;
+  const TripStats(
+      {this.max, this.slowest, this.stops = 0, this.profile = const []});
+
+  Map<String, dynamic> toJson() => {
+        'max_kmh': max,
+        'slow_kmh': slowest,
+        'stops': stops,
+        'profile': profile,
+      };
+
+  static TripStats? fromJson(Object? j) => j is! Map
+      ? null
+      : TripStats(
+          max: (j['max_kmh'] as num?)?.toDouble(),
+          slowest: (j['slow_kmh'] as num?)?.toDouble(),
+          stops: (j['stops'] as num?)?.toInt() ?? 0,
+          profile: [
+              for (final v in (j['profile'] as List?) ?? const [])
+                (v as num).toDouble()
+            ]);
+
+  static const _window = 500.0;
+
+  static TripStats of(List<TripPoint> points) {
+    // Distance and riding time so far, at each position.
+    final way = <double>[0], time = <double>[0];
+    var stops = 0;
+    for (var i = 1; i < points.length; i++) {
+      final a = points[i - 1], b = points[i];
+      if (a.segment != b.segment) continue;
+      final m = BikeCalc.haversineMeters(a.lat, a.lng, b.lat, b.lng);
+      final sec = (b.timeMs - a.timeMs) / 1000;
+      if (sec <= 0) continue;
+      final stood = m / sec < 0.8;
+      if (stood && sec >= 15) stops++;
+      way.add(way.last + m);
+      time.add(time.last + (stood ? 0 : sec));
+    }
+    // One wild reading is not a top speed: the middle of three counts.
+    double? top;
+    final speeds = [
+      for (final p in points)
+        if (p.speedMps != null && p.accuracyM <= 25 && p.speedMps! <= 45)
+          p.speedMps! * 3.6
+    ];
+    for (var i = 2; i < speeds.length; i++) {
+      final three = [speeds[i - 2], speeds[i - 1], speeds[i]]..sort();
+      top = math.max(top ?? 0, three[1]);
+    }
+    double? slow;
+    for (var from = 0, to = 0; to < way.length; to++) {
+      while (way[to] - way[from + (from < to ? 1 : 0)] >= _window) {
+        from++;
+      }
+      final m = way[to] - way[from], sec = time[to] - time[from];
+      if (m >= _window && sec > 0) {
+        slow = math.min(slow ?? double.infinity, m / sec * 3.6);
+      }
+    }
+    final profile = <double>[];
+    if (way.last >= 1000) {
+      final parts = (way.last / 250).floor().clamp(8, 48);
+      var i = 0;
+      for (var n = 1; n <= parts; n++) {
+        final from = i;
+        while (i < way.length - 1 && way[i] < way.last * n / parts) {
+          i++;
+        }
+        final sec = time[i] - time[from];
+        final v = sec <= 0 ? 0.0 : (way[i] - way[from]) / sec * 3.6;
+        profile.add(double.parse(math.min(v, 160.0).toStringAsFixed(1)));
+      }
+    }
+    return TripStats(max: top, slowest: slow, stops: stops, profile: profile);
+  }
+}

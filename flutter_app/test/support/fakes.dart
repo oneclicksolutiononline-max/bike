@@ -32,6 +32,29 @@ class FakeApi extends BikeApi {
         'ride': {'id': 'srv_1', 'status': 'open'},
       };
     }
+    if (path == '/api/routes/compute') {
+      return {
+        'ok': true,
+        'routes': [
+          {
+            'distance_m': 14200,
+            'duration_sec': 2280,
+            'static_duration_sec': 1860,
+            'description': 'Baner Road',
+            'encoded_polyline': '_p~iF~ps|U_ulLnnqC',
+            'badges': ['fastest'],
+          },
+          {
+            'distance_m': 12900,
+            'duration_sec': 2520,
+            'static_duration_sec': 2460,
+            'description': 'Pashan Road',
+            'encoded_polyline': '_p~iF~ps|U_ulLnnqC',
+            'badges': ['shortest'],
+          },
+        ],
+      };
+    }
     if (path.endsWith('/close')) {
       return {
         'ok': true,
@@ -157,6 +180,48 @@ class FakeApi extends BikeApi {
               'fuel_cost_paise': km * 190,
             },
         ],
+      };
+    }
+    if (path.startsWith('/api/habits')) {
+      return {
+        'places': [
+          {
+            'label': 'Hinjawadi',
+            'kind': 'work',
+            'lat': 18.59,
+            'lng': 73.74,
+            'trips': 41,
+            'usual_now': true,
+            'usual_minute': 9 * 60 + 5,
+            'usual_sec': 1920,
+            'quickest_sec': 1560,
+            'slowest_sec': 2820,
+          },
+          {
+            'label': 'Swargate',
+            'lat': 18.5,
+            'lng': 73.86,
+            'trips': 9,
+            'usual_sec': 900,
+          },
+        ],
+      };
+    }
+    if (path.startsWith('/api/places')) {
+      return {
+        'places': path.contains('search')
+            ? [
+                {
+                  'label': 'Sample Fuels',
+                  'address': 'Main Road, Baner',
+                  'lat': 18.56,
+                  'lng': 73.78,
+                  'distance_m': 800,
+                },
+              ]
+            : [
+                {'label': 'Home', 'kind': 'home', 'lat': 18.5, 'lng': 73.8},
+              ],
       };
     }
     if (path.startsWith('/api/transactions')) {
@@ -488,6 +553,22 @@ class FakeApi extends BikeApi {
           'net_earnings_paise': 21400,
           'fuel_price_used_paise': 10540,
           'track_polyline': tripPolyline,
+          'idle_sec': 360,
+          'stats': {
+            'max_kmh': 61.3,
+            'slow_kmh': 9.4,
+            'stops': 4,
+            'profile': [
+              for (var i = 0; i < 40; i++) 18 + 14 * ((i * 7) % 5) / 2
+            ],
+          },
+          'usual': {
+            'trips': 12,
+            'elapsed_sec': 2100,
+            'moving_sec': 1920,
+            'idle_sec': 120,
+            'distance_m': 18100,
+          },
         },
         'jobs': [
           {

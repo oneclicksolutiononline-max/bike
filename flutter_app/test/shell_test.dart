@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -37,6 +38,9 @@ void main() {
     expect(find.text('370'), findsOneWidget);
     expect(find.textContaining('24,863 km run', findRichText: true),
         findsOneWidget);
+    expect(find.text('Where to?'), findsOneWidget);
+    await t.drag(find.byType(CustomScrollView).first, const Offset(0, -500));
+    await t.pumpAndSettle();
     expect(find.text('Mark as done'), findsOneWidget);
     await _tapTab(t, 'Trips');
     expect(
@@ -144,9 +148,48 @@ void main() {
     expect(sent['start_place'], 'Baner');
     expect(sent['place'], 'Wakad');
     expect(sent['track_polyline'], isNotEmpty);
+    expect(sent['start_lat'], closeTo(18.5, .001));
+    expect((sent['stats'] as Map)['max_kmh'], closeTo(39.6, .1));
     expect(find.text('Trip 3').hitTestable(), findsWidgets);
     expect(app.gps.localRideId, isNull);
     await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a usual place opens its ways and starts the trip there',
+      (t) async {
+    final app = await _open(t);
+    await _tapTab(t, 'Trips');
+    await t.tap(find.bySemanticsLabel('Add'));
+    await t.pumpAndSettle();
+    await t.dragUntilVisible(find.text('Where to?'),
+        find.byType(SingleChildScrollView).last, const Offset(0, -200));
+    await t.tap(find.text('Where to?'));
+    await t.pumpAndSettle();
+    expect(find.text('Hinjawadi?'), findsOneWidget);
+    expect(find.text('You usually leave at 9:05 AM'), findsOneWidget);
+    expect(find.text('Set work'), findsOneWidget);
+
+    await t.enterText(find.byType(CupertinoSearchTextField), 'fuel');
+    await t.pump(const Duration(milliseconds: 600));
+    await t.pumpAndSettle();
+    expect(app.api.requests.where((r) => r.contains('search?q=fuel')).single,
+        contains('lat=18.5'));
+    await t.tap(find.text('Sample Fuels'));
+    await t.pumpAndSettle();
+    expect(find.text('38 min'), findsOneWidget);
+    expect(find.text('7 min more because of traffic'), findsOneWidget);
+    await t.tap(find.text('42 min'));
+    await t.pumpAndSettle();
+    await t.ensureVisible(find.text('Start trip'));
+    await t.tap(find.text('Start trip'));
+    await t.pumpAndSettle();
+    expect(app.api.bodies['/api/rides/start']!['planned_distance_m'], 12900);
+    expect(app.api.bodies['/api/rides/start'],
+        isNot(contains('planned_polyline')));
+    expect(find.text('End trip').hitTestable(), findsOneWidget);
+    expect(app.gps.destination, 'Sample Fuels');
+    await t.pumpWidget(const SizedBox());
+    app.gps.dispose();
   });
 
   testWidgets('a trip made offline is queued with its start and end',

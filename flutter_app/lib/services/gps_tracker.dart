@@ -65,6 +65,12 @@ class GpsTracker extends ChangeNotifier {
   bool serviceOff = false;
 
   final List<List<({double lat, double lng})>> segments = [];
+  final List<TripPoint> _points = [];
+  TripStats get stats => TripStats.of(_points);
+
+  /// The way chosen before the start, as an encoded line. Kept on the phone.
+  String plannedLine = '';
+  String? destination;
   List<Map<String, dynamic>> stops = [];
 
   double get distanceM => _filter.totalDistanceM;
@@ -89,6 +95,7 @@ class GpsTracker extends ChangeNotifier {
       ridePurpose = active['ride_purpose']?.toString() ?? 'personal';
       distanceMode = active['distance_mode']?.toString() ?? 'gps_only';
       startDateYmd = active['business_date']?.toString();
+      plannedLine = active['planned_polyline']?.toString() ?? '';
       startWallAt = DateTime.tryParse(active['start_at']?.toString() ?? '');
       segmentIndex = (active['current_segment'] as int?) ?? 0;
       pausedAccumMs = (active['paused_ms'] as int?) ?? 0;
@@ -307,6 +314,7 @@ class GpsTracker extends ChangeNotifier {
     int? plannedDistanceM,
     int? plannedDurationSec,
     String? plannedPolyline,
+    String? destinationLabel,
     String? existingServerId,
     String? localId,
     bool startGpsService = true,
@@ -340,7 +348,10 @@ class GpsTracker extends ChangeNotifier {
     lastFixAt = null;
     _lastUsableAt = null;
     segments.clear();
+    _points.clear();
     segments.add([]);
+    plannedLine = plannedPolyline ?? '';
+    destination = destinationLabel;
     stops = [];
     _filter.breakSegment();
     _filter.restoreTotals(
@@ -476,6 +487,7 @@ class GpsTracker extends ChangeNotifier {
     bikeId = null;
     state = RideTrackState.idle;
     segments.clear();
+    _points.clear();
     stops.clear();
     lastLat = null;
     lastLng = null;
@@ -567,6 +579,7 @@ class GpsTracker extends ChangeNotifier {
           segmentIndex += 1;
         }
         segments.last.add((lat: lat, lng: lng));
+        _points.add(TripPoint(lat, lng, spd, acc, timeMs, segmentIndex));
         _seq += 1;
         await LocalDb.insertGpsPoint({
           'local_ride_id': localRideId!,
@@ -589,6 +602,7 @@ class GpsTracker extends ChangeNotifier {
 
   Future<void> _reloadPoints() async {
     segments.clear();
+    _points.clear();
     if (localRideId == null) return;
     final rows = await LocalDb.getGpsPoints(localRideId!);
     int? curSeg;
@@ -601,6 +615,13 @@ class GpsTracker extends ChangeNotifier {
       final lat = (r['lat'] as num).toDouble();
       final lng = (r['lng'] as num).toDouble();
       segments.last.add((lat: lat, lng: lng));
+      _points.add(TripPoint(
+          lat,
+          lng,
+          (r['speed_mps'] as num?)?.toDouble(),
+          (r['accuracy_m'] as num?)?.toDouble() ?? 99,
+          (r['time_ms'] as num?)?.toInt() ?? 0,
+          seg));
       lastLat = lat;
       lastLng = lng;
       _seq = (r['seq'] as int?) ?? _seq;

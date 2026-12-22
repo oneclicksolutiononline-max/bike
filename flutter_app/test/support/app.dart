@@ -50,6 +50,12 @@ void mockPlugins() {
             'isLocationServiceEnabled' => true,
             'checkPermission' || 'requestPermission' => locationAllowed ? 2 : 0,
             'getLocationAccuracy' => approximateOnly ? 0 : 1,
+            'getLastKnownPosition' || 'getCurrentPosition' => {
+                'latitude': 18.5,
+                'longitude': 73.8,
+                'timestamp': DateTime.now().millisecondsSinceEpoch,
+                'accuracy': 8.0,
+              },
             _ => null,
           });
 }

@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 import '../l10n/strings.dart';
 import '../services/gps_tracker.dart';
+import '../services/maps_service.dart';
 import '../state/bike_store.dart';
 import '../theme.dart';
 import '../utils.dart';
@@ -14,14 +15,19 @@ import '../widgets/ios_ui.dart';
 import 'garage_sheets.dart';
 import 'modals.dart';
 import 'money_forms.dart';
-import 'route_planner_screen.dart';
 import 'trip_detail_screen.dart';
+import 'where_to_screen.dart';
 
 /// Trip, money and planning flows shared by the tabs.
 class RideActions {
   final BikeStore store;
   final GpsTracker gps;
-  const RideActions(this.store, this.gps);
+
+  /// Goes to Home and starts a trip to a chosen place.
+  final void Function(Place to, RouteOption? way)? begin;
+  const RideActions(this.store, this.gps, {this.begin});
+
+  void beginTo(Place to, RouteOption? way) => begin?.call(to, way);
 
   /// True while this phone holds an unfinished trip.
   bool get recordingHere =>
@@ -35,7 +41,7 @@ class RideActions {
   // ---------- Trips ----------
   /// Starts at once: tracking first, then the server is told.
   Future<void> startTrip(BuildContext context,
-      {RoutePlannerResult? planned}) async {
+      {Place? to, RouteOption? way}) async {
     final bike = store.bike;
     if (bike == null || recordingHere) return;
     if (!await _locationReady(context)) return;
@@ -46,11 +52,12 @@ class RideActions {
       purpose: store.lastPurpose,
       mode: 'gps_only',
       localId: id,
-      destLat: planned?.destLat,
-      destLng: planned?.destLng,
-      plannedDistanceM: planned?.plannedDistanceM,
-      plannedDurationSec: planned?.plannedDurationSec,
-      plannedPolyline: planned?.plannedPolyline,
+      destLat: to?.lat,
+      destLng: to?.lng,
+      destinationLabel: to?.label,
+      plannedDistanceM: way?.distanceM,
+      plannedDurationSec: way?.durationSec,
+      plannedPolyline: way?.line,
     );
     unawaited(HapticFeedback.mediumImpact());
     final body = {
@@ -61,9 +68,8 @@ class RideActions {
       'at': at,
       // A trip left open somewhere else is closed by this one.
       'mode': 'rollover',
-      'planned_distance_m': planned?.plannedDistanceM,
-      'planned_duration_sec': planned?.plannedDurationSec,
-      'planned_polyline': planned?.plannedPolyline,
+      'planned_distance_m': way?.distanceM,
+      'planned_duration_sec': way?.durationSec,
     };
     final r = await store.api
         .send('POST', '/api/rides/start', body: body, idemKey: id);
@@ -139,6 +145,7 @@ class RideActions {
     final elapsed = gps.elapsedSec;
     final at = DateTime.now().toUtc().toIso8601String();
     await gps.stopAndFinalize();
+    final stats = gps.stats;
     unawaited(HapticFeedback.heavyImpact());
     final from = gps.firstPoint, to = gps.lastPoint;
     final places = await Future.wait([
@@ -158,8 +165,11 @@ class RideActions {
       'ride_purpose': gps.ridePurpose,
       'start_place': places[0],
       'place': places[1],
+      'start_lat': from?.lat,
+      'start_lng': from?.lng,
       'end_lat': to?.lat,
       'end_lng': to?.lng,
+      'stats': stats.toJson(),
       'track_polyline': gps.encodedTrack,
       'at': at,
     };
@@ -283,18 +293,8 @@ class RideActions {
           fuelPricePaise: store.fuelPricePaise,
           onSaved: store.refresh));
 
-  void planRoute(BuildContext context) => pushPage(
-        context,
-        'Plan route',
-        RoutePlannerScreen(
-          api: store.api,
-          mileageKmpl: store.mileageKmpl,
-          fuelPricePaise: store.fuelPricePaise,
-          onStartWithRoute: (r) {
-            if (context.mounted) startTrip(context, planned: r);
-          },
-        ),
-      );
+  void whereTo(BuildContext context, {String? near}) =>
+      pushPage(context, 'Where to?', WhereToScreen(actions: this, near: near));
 
   // ---------- Money ----------
   void addFuel(BuildContext context, {Map<String, dynamic>? voice}) =>
@@ -358,8 +358,10 @@ class RideActions {
                   (c) => openDocumentSheet(c, store)),
             ]),
             Section(header: 'Tools', children: [
-              row(CupertinoIcons.arrow_branch, 'Plan a route',
-                  'Compare two-wheeler routes', planRoute),
+              row(CupertinoIcons.arrow_branch, 'Where to?',
+                  'Best way there for a two-wheeler', whereTo),
+              row(Icons.local_gas_station_rounded, 'Petrol pumps near me',
+                  'Closest first', (c) => whereTo(c, near: 'gas_station')),
               row(Icons.currency_rupee_rounded, 'Offer calculator',
                   'Check if a paid trip is worth taking', offerCalculator),
               row(CupertinoIcons.mic_fill, 'Voice entry',

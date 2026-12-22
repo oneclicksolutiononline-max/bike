@@ -145,6 +145,7 @@ jobs:
           fi
           gh release create "$TAG" "$APK" dist/update.json dist/SHA256SUMS \
             --draft \
+            --target "$GITHUB_SHA" \
             --title "My Bike ${TAG}" \
             --notes "Signed universal Android APK for My Bike ${TAG} (build ${{ steps.ver.outputs.version_code }}). Includes GPS ride tracking, Google Maps two-wheeler route comparison with Places search, paid ride profit math, Apple-style English UI, live data refresh, encrypted API vault, Claude AI settings, offline SQLite sync, and verified in-app updates. ${MAPS_NOTE}"
 

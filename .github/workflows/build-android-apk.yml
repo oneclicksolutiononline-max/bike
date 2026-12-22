@@ -17,6 +17,10 @@ jobs:
       run:
         working-directory: flutter_app
     steps:
+      - name: Is the Google map key set?
+        env:
+          GOOGLE_MAPS: ${{ secrets.MAPS_API_KEY != '' }}
+        run: echo "map key set = ${GOOGLE_MAPS}"
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with:
@@ -30,7 +34,11 @@ jobs:
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos
       - run: flutter test
-      - run: flutter build apk --debug --target-platform android-arm,android-arm64
+      - name: Build with the Google map when its key is set
+        env:
+          MAPS_API_KEY: ${{ secrets.MAPS_API_KEY }}
+          GOOGLE_MAPS: ${{ secrets.MAPS_API_KEY != '' }}
+        run: flutter build apk --debug --target-platform android-arm,android-arm64 --dart-define="GOOGLE_MAPS=${GOOGLE_MAPS}"
       - uses: actions/upload-artifact@v4
         with:
           name: MyBike-test-apk

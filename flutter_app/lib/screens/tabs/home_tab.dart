@@ -75,19 +75,8 @@ class _HomeTabState extends State<HomeTab> {
     super.dispose();
   }
 
-  Map<String, dynamic>? get _lastTrip {
-    for (final g in store.history) {
-      for (final i in ((g as Map)['items'] as List?) ?? const []) {
-        if ((i as Map)['kind'] == 'ride' && i['status'] != 'open') {
-          return Map<String, dynamic>.from(i);
-        }
-      }
-    }
-    return null;
-  }
-
   void _loadRoute() {
-    final id = _lastTrip?['id']?.toString();
+    final id = store.lastTrip?['id']?.toString();
     if (id == null || id == _routeOf) return;
     _routeOf = id;
     unawaited(_findPhone());
@@ -392,7 +381,7 @@ class _HomeTabState extends State<HomeTab> {
   Widget _map(BuildContext context) {
     final p = context.palette;
     final today = store.todaysTrips;
-    final last = _lastTrip;
+    final last = store.lastTrip;
     final m = store.dash!['today_completed_m'] as num?;
     final n = today.length;
     final to = last == null ? null : '${last['end_place'] ?? ''}'.trim();

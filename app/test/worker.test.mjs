@@ -4,8 +4,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import worker, { UserData } from "../worker.js";
-import { hashPin } from "../user_api.js";
+import { handleUserRequest, hashPin } from "../user_api.js";
 import { USER_SCHEMA } from "../user_schema.js";
+import { Lru, SYNC_SCHEMA } from "../sync.js";
 import { render } from "../scripts/build-user-schema.mjs";
 
 const APP_DIR = path.resolve(import.meta.dirname, "..");
@@ -116,6 +117,7 @@ async function setupEnv({ seedV1 = "" } = {}) {
   accounts.exec(`INSERT INTO users (id, email, legacy, created_at, updated_at) VALUES ('usr_owner', 'owner@example.com', 1, '', '')`);
   const objects = new Map();
   const mails = [];
+  const sockets = [];
   const env = {
     DB: createD1Shim(accounts),
     MEDIA: createMediaShim(),
@@ -127,12 +129,12 @@ async function setupEnv({ seedV1 = "" } = {}) {
     if (!objects.has(id)) {
       const storage = createObjectStorage();
       for (const q of USER_SCHEMA) storage.db.exec(q);
-      objects.set(id, { storage, object: new UserData({ storage, blockConcurrencyWhile: (f) => f() }, env) });
+      objects.set(id, { storage, object: new UserData({ storage, blockConcurrencyWhile: (f) => f(), getWebSockets: () => (id === "usr_owner" ? sockets : []) }, env) });
     }
     return objects.get(id);
   };
   env.USERS = { idFromName: (id) => id, get: (id) => ({ fetch: (r) => open(id).object.fetch(r) }) };
-  return { accounts, db: open("usr_owner").storage.db, dbOf: (id) => open(id).storage.db, env, mails };
+  return { accounts, sockets, objectOf: (id) => open(id).object, db: open("usr_owner").storage.db, dbOf: (id) => open(id).storage.db, env, mails };
 }
 
 async function callApi(env, method, urlPath, { body, cookie, headers = {} } = {}) {
@@ -1123,4 +1125,304 @@ test("an answer is made once, reused until something changes, and each change is
     globalThis.Date = RealDate;
   }
   assert.equal((await raw("GET", "/api/live")).status, 426);
+});
+
+// ---------- Cache and live updates ----------
+/** What the app does with an answer that only says what differs. */
+function applyChange(old, c) {
+  if ("v" in c) return c.v;
+  if (c.l) return c.l.flatMap((op) => (Array.isArray(op) ? old.slice(op[0], op[0] + op[1]) : [op.p ? applyChange(old[op.p[0]], op.p[1]) : op.v]));
+  const out = { ...old };
+  for (const k of c.d || []) delete out[k];
+  for (const [k, v] of Object.entries(c.o)) out[k] = applyChange(old?.[k], v);
+  return out;
+}
+
+const touches = (dep, scope) => {
+  const [d, s] = [dep.split("|"), scope.split("|")];
+  return d.length === 3 && d.every((x, i) => x === "*" || x === s[i]);
+};
+
+/** Follows the same rules as the app: asks only for what is not known to be right. */
+class Phone {
+  constructor(env, cookie) {
+    Object.assign(this, { env, cookie, kept: new Map(), changes: new Map(), rev: null, base: null, live: false, asked: 0, bytes: 0, kinds: { kept: 0, same: 0, part: 0, full: 0 } });
+  }
+  raw(method, p, { body, headers = {} } = {}) {
+    return worker.fetch(new Request(`https://bike-api.test${p}`, {
+      method, headers: { Cookie: this.cookie, "Content-Type": "application/json", "X-Sync": "2", ...headers }, body: body && JSON.stringify(body),
+    }), this.env, {});
+  }
+  hear(n) {
+    if (n.changed === null) {
+      this.changes.clear();
+      this.rev = this.base = n.rev;
+      this.version = n.version;
+      return;
+    }
+    for (const s of n.changed) this.changes.set(s, Math.max(n.rev, this.changes.get(s) || 0));
+    if (n.from <= this.rev) this.rev = Math.max(this.rev, n.rev);
+  }
+  async check() {
+    this.asked++;
+    this.hear(await (await this.raw("GET", `/api/sync?since=${this.rev ?? ""}&version=${this.version ?? ""}`)).json());
+  }
+  isRight(k) {
+    const today = new Date(Date.now() + 198e5).toISOString().slice(0, 10);
+    return this.live && k.rev >= this.base && (!k.deps.includes("@day") || k.day === today)
+      && ![...this.changes].some(([s, rev]) => rev > k.rev && k.deps.some((d) => touches(d, s)));
+  }
+  async get(p) {
+    const k = this.kept.get(p);
+    if (k && this.isRight(k)) { this.kinds.kept++; return k.data; }
+    this.asked++;
+    const r = await this.raw("GET", p, { headers: k ? { "If-None-Match": k.tag } : {} });
+    const text = await r.text();
+    this.bytes += text.length;
+    const now = { tag: r.headers.get("ETag"), rev: Number(r.headers.get("X-Rev")), deps: (r.headers.get("X-Deps") || "").split(" "), day: r.headers.get("ETag")?.split(".")[1] };
+    if (r.status === 304) { this.kinds.same++; now.data = k.data; }
+    else if (r.headers.get("X-Change-Of")) {
+      assert.equal(r.headers.get("X-Change-Of"), k.tag);
+      this.kinds.part++;
+      now.data = applyChange(k.data, JSON.parse(text));
+    } else { this.kinds.full++; now.data = JSON.parse(text); }
+    if (r.status < 400) this.kept.set(p, now);
+    return now.data;
+  }
+}
+
+/** A socket as the object sees it, that hands every message to [phone]. */
+const socketOf = (phone, about = { v: 2 }) => ({
+  closed: null,
+  send(m) { about.v === 2 ? phone.hear(JSON.parse(m)) : phone.heard.push(m); },
+  close(code) { this.closed = code; },
+  deserializeAttachment: () => about,
+});
+
+const dayOf = (n) => new Date(Date.now() + 198e5 - n * 864e5).toISOString().slice(0, 10);
+
+/** Every kind of entry, now and in earlier months, changed and deleted again. */
+function randomWork(rand, send, seen) {
+  const pick = (l) => l[Math.floor(rand() * l.length)];
+  const made = { bikes: [], fuel: [], income: [], expenses: [], maintenance: [], documents: [], services: [], places: [], rides: [], open: {}, jobs: [], rideExp: [] };
+  let n = 0;
+  const at = () => { const d = pick([0, 0, 1, 5, 33, 64, 95]); return { d, date: dayOf(d), iso: new Date(Date.now() - d * 864e5 - Math.floor(rand() * 36e5)).toISOString() }; };
+  const drop = (list, base) => async () => { const id = pick(made[list]); if (!id) return; made[list].splice(made[list].indexOf(id), 1); return send("DELETE", `${base}${id}`); };
+  const ops = {
+    bike: async () => { if (made.bikes.length > 1) return send("PUT", `/api/bikes/${pick(made.bikes)}`, { name: `Bike ${n}`, expected_mileage_kmpl: 40 + (n % 20) }); const r = await send("POST", "/api/bikes", { name: `Bike ${n}`, distance_mode: "gps_only", default_fuel_price: 105, expected_mileage_kmpl: 50 }); made.bikes.push(r.json.id); return r; },
+    start: async () => { const b = pick(made.bikes); if (made.open[b]) return; const t = at(); const r = await send("POST", "/api/rides/start", { bike_id: b, distance_mode: "gps_only", start_place: "Home", start_at: t.iso, business_date: t.date, client_ride_id: `c${n}` }); if (r.status < 300) made.open[b] = r.json.ride.id; return r; },
+    close: async () => { const b = pick(made.bikes); const id = made.open[b]; if (!id) return; const r = await send("POST", `/api/rides/${id}/close`, { gps_distance_m: 3000 + n, place: "Office", elapsed_sec: 900, moving_sec: 800, start_lat: 18.5, start_lng: 73.8, end_lat: 18.6, end_lng: 73.9 }); if (r.status < 300) { delete made.open[b]; made.rides.push(id); } return r; },
+    dropRide: drop("rides", "/api/rides/"),
+    fuel: async () => { const t = at(); const r = await send("POST", "/api/fuel", { bike_id: pick(made.bikes), qty_l: 2 + (n % 5), rate: 100 + (n % 9), is_full_tank: n % 2 === 0, business_date: t.date, filled_at: t.iso, pump_name: `Pump ${n % 4}`, client_id: `f${n}` }); if (r.status < 300) made.fuel.push(r.json.id); return r; },
+    dropFuel: drop("fuel", "/api/fuel/"),
+    income: async () => { const r = await send("POST", "/api/income", { bike_id: pick(made.bikes), source: pick(["Rapido", "Uber"]), amount: 100 + n, business_date: at().date }); made.income.push(r.json.id); return r; },
+    dropIncome: drop("income", "/api/income/"),
+    expense: async () => { const r = await send("POST", "/api/expenses", { bike_id: pick(made.bikes), category: "parking", amount: 20 + n, business_date: at().date }); made.expenses.push(r.json.id); return r; },
+    dropExpense: drop("expenses", "/api/expenses/"),
+    maintenance: async () => { const r = await send("POST", "/api/maintenance", { bike_id: pick(made.bikes), vendor_name: `Garage ${n % 3}`, business_date: at().date, items: [{ item_name: `Part ${n % 5}`, qty: 1, unit_rate: 50 + n }] }); if (r.status < 300) made.maintenance.push(r.json.id || r.json.bill_id); return r; },
+    dropMaintenance: drop("maintenance", "/api/maintenance/"),
+    document: async () => { const r = await send("POST", "/api/documents", { bike_id: pick(made.bikes), doc_type: "PUC", title: `Doc ${n}`, issue_date: at().date, expiry_date: dayOf(-(n % 40)), cost: 90 }); if (r.status < 300) made.documents.push(r.json.id); return r; },
+    dropDocument: drop("documents", "/api/documents/"),
+    service: async () => { const r = await send("POST", "/api/services", { bike_id: pick(made.bikes), title: `Service ${n}`, interval_km: 1000, interval_days: 60 }); if (r.status < 300) made.services.push(r.json.id); return r; },
+    snooze: async () => { const id = pick(made.services); return id && send("POST", `/api/services/${id}/snooze`, { days: 3 }); },
+    done: async () => { const id = pick(made.services); return id && send("POST", `/api/services/${id}/complete`, {}); },
+    dropService: drop("services", "/api/services/"),
+    place: async () => { const r = await send("POST", "/api/places", { label: `Place ${n}`, lat: 18 + n / 1000, lng: 73 }); if (r.status < 300) made.places.push(r.json.id || r.json.place?.id); return r; },
+    dropPlace: drop("places", "/api/places/"),
+    job: async () => { const id = pick(made.rides); return id && send("POST", `/api/rides/${id}/jobs`, { platform: "rapido", gross_fare: 80 + n, paid_km: 3 }); },
+    rideExpense: async () => { const id = pick(made.rides); return id && send("POST", `/api/rides/${id}/expenses`, { category: "toll", amount: 15 }); },
+    vendor: () => send("POST", "/api/vendors", { name: `Shop ${n % 6}`, vendor_type: "garage" }),
+    item: () => send("POST", "/api/items", { name: `Item ${n % 6}` }),
+    aiSettings: () => send("PUT", "/api/ai/settings", { daily_limit: 20 + n, monthly_limit: 100 + n }),
+    trace: async () => { const id = pick(made.rides); return id && send("POST", `/api/rides/${id}/trace-chunk`, { chunk_index: n % 3, ciphertext_base64: btoa(`x${n}`), point_count: 5 }); },
+  };
+  return {
+    made,
+    async step() {
+      n++;
+      const name = made.bikes.length < 2 ? "bike" : pick(Object.keys(ops));
+      const r = await ops[name]();
+      if (r) (seen[name] ||= {})[r.status] = (seen[name][r.status] || 0) + 1;
+      return name;
+    },
+  };
+}
+
+const readsOf = (made, rand) => {
+  const b = made.bikes[Math.floor(rand() * made.bikes.length)];
+  const [m0, m1] = [dayOf(0).slice(0, 7), dayOf(33).slice(0, 7)];
+  const q = `bike_id=${b}`;
+  return [
+    `/api/dashboard?${q}`, `/api/history?${q}&month=${m0}`, `/api/history?${q}&month=${m1}`, `/api/transactions?${q}&month=${m0}`, `/api/transactions?${q}&month=${m1}`,
+    `/api/reports?${q}&period=monthly&month=${m0}`, `/api/reports?${q}&period=yearly&year=${m0.slice(0, 4)}`, `/api/reports?${q}&period=weekly&date=${dayOf(0)}`,
+    `/api/reports?${q}&period=range&from=${dayOf(70)}&to=${dayOf(20)}`, `/api/documents?${q}`, `/api/services?${q}`, `/api/maintenance?${q}`, `/api/fuel?${q}`,
+    `/api/trips/months?${q}`, "/api/items", "/api/vendors", "/api/vendors?type=pump", "/api/places", "/api/bikes", "/api/income/sources", "/api/integrations", "/api/alerts",
+    ...(made.rides.length ? [`/api/rides/${made.rides[Math.floor(rand() * made.rides.length)]}`] : []),
+  ];
+};
+
+function seededRandom(seed) {
+  let s = seed;
+  return () => ((s = (Math.imul(s, 1103515245) + 12345) & 0x7fffffff) / 0x7fffffff);
+}
+
+for (const seed of [1, 2, 3, 4]) {
+  test(`after any change every kept answer equals a fresh one (${seed})`, async () => {
+    const ctx = await setupEnv();
+    const { env } = ctx;
+    const cookie = await authCookie(env);
+    const rand = seededRandom(seed);
+    const [writer, reader] = [new Phone(env, cookie), new Phone(env, cookie)];
+    await reader.check();
+    await writer.check();
+    ctx.sockets.push(socketOf(reader));
+    reader.live = writer.live = true;
+    const send = async (method, p, body) => {
+      const r = await writer.raw(method, p, { body });
+      const text = await r.text();
+      if (r.headers.get("X-News")) writer.hear(JSON.parse(r.headers.get("X-News")));
+      return { status: r.status, json: JSON.parse(text) };
+    };
+    const seen = {};
+    const work = randomWork(rand, send, seen);
+    const fresh = async (p) => (await handleUserRequest(new Request(`https://x${p}`), { DB: createD1Shim(ctx.db), CREDENTIALS_MASTER_KEY: env.CREDENTIALS_MASTER_KEY })).json();
+    for (let i = 0; i < 170; i++) {
+      const op = await work.step();
+      if (work.made.bikes.length < 2) continue;
+      // Now and then a phone is out of reach for some changes and catches up later.
+      if (i % 23 === 0) { ctx.sockets.length = 0; reader.live = false; }
+      if (i % 23 === 4) { await reader.check(); ctx.sockets.push(socketOf(reader)); reader.live = true; }
+      for (const p of readsOf(work.made, rand)) {
+        const right = await fresh(p);
+        for (const phone of [reader, writer]) assert.deepEqual(await phone.get(p), right, `${op} ${i} ${p}`);
+      }
+    }
+    for (const [name, by] of Object.entries(seen)) assert.ok(Object.keys(by).some((s) => s < 300), `${name} never worked: ${JSON.stringify(by)}`);
+    assert.ok(reader.kinds.kept > reader.kinds.same + reader.kinds.part + reader.kinds.full, JSON.stringify(reader.kinds));
+    assert.ok(reader.kinds.part > 50, JSON.stringify(reader.kinds));
+  });
+}
+
+test("a petrol entry reads again only what it touches", async () => {
+  const ctx = await setupEnv();
+  const { env } = ctx;
+  const phone = new Phone(env, await authCookie(env));
+  await phone.check();
+  ctx.sockets.push(socketOf(phone));
+  phone.live = true;
+  const send = async (method, p, body) => { const r = await phone.raw(method, p, { body }); return { r, json: await r.json() }; };
+  const b = (await send("POST", "/api/bikes", { name: "A", distance_mode: "gps_only", expected_mileage_kmpl: 50, default_fuel_price: 100 })).json.id;
+  const petrol = (more = {}) => send("POST", "/api/fuel", { bike_id: b, qty_l: 3, rate: 100, is_full_tank: true, business_date: dayOf(40), filled_at: new Date(Date.now() - 40 * 864e5).toISOString(), pump_name: "P", ...more });
+  await petrol();
+  const s = await send("POST", "/api/rides/start", { bike_id: b, distance_mode: "gps_only", start_at: new Date(Date.now() - 34 * 864e5).toISOString(), business_date: dayOf(34) });
+  await send("POST", `/api/rides/${s.json.ride.id}/close`, { gps_distance_m: 10000, end_at: new Date(Date.now() - 34 * 864e5 + 6e5).toISOString() });
+  const [m0, m1] = [dayOf(0).slice(0, 7), dayOf(34).slice(0, 7)];
+  const touched = [`/api/dashboard?bike_id=${b}`, `/api/history?bike_id=${b}&month=${m1}`, `/api/transactions?bike_id=${b}&month=${m1}`, `/api/reports?bike_id=${b}&month=${m1}`];
+  const other = [`/api/documents?bike_id=${b}`, "/api/items", `/api/maintenance?bike_id=${b}`, `/api/services?bike_id=${b}x`, "/api/places", `/api/history?bike_id=${b}&month=2020-01`];
+  const all = [...touched, ...other];
+  for (const p of all) await phone.get(p);
+
+  // An older, dearer fill: the trip after it costs more now.
+  const cost = () => phone.get(touched[1]).then((h) => h.groups.flatMap((g) => g.items).find((i) => i.kind === "ride").est_fuel_cost_paise);
+  assert.equal(await cost(), 2000);
+  const added = await petrol({ rate: 150, business_date: dayOf(35), filled_at: new Date(Date.now() - 35 * 864e5).toISOString() });
+  const news = JSON.parse(added.r.headers.get("X-News"));
+  assert.ok(news.changed.includes(`${b}|rides|${m1}`) && news.changed.includes(`${b}|fuel|${dayOf(35).slice(0, 7)}`), JSON.stringify(news));
+  const object = ctx.objectOf("usr_owner"), asked = [];
+  const exec = object.state.storage.sql.exec;
+  object.state.storage.sql.exec = (q, ...a) => { asked.push(q); return exec(q, ...a); };
+  phone.asked = 0;
+  for (const p of other) await phone.get(p);
+  assert.deepEqual([phone.asked, asked.length], [0, 0]);
+  await phone.get(touched[0]);
+  assert.ok(!asked.some((q) => /FROM (documents WHERE bike_id = \? AND is_current|ride_expenses|ride_jobs|income_entries|sync_conflicts|integrations|bikes WHERE is_active = 1 ORDER)/.test(q) && !/service_schedules/.test(q) && /SUM/.test(q)), asked.join("\n"));
+  object.state.storage.sql.exec = exec;
+  assert.equal(await cost(), 3000);
+
+  // Deleting it brings the old price back.
+  await send("DELETE", `/api/fuel/${added.json.id}`);
+  assert.equal(await cost(), 2000);
+  // Money of this month leaves an earlier month alone.
+  await phone.get(touched[2]);
+  phone.asked = 0;
+  await send("POST", "/api/income", { bike_id: b, source: "Rapido", amount: 5, business_date: dayOf(0) });
+  if (m0 !== m1) { await phone.get(touched[1]); await phone.get(touched[2]); assert.equal(phone.asked, 0); }
+});
+
+test("a change and its number are saved together or not at all", async () => {
+  const ctx = await setupEnv();
+  const { env } = ctx;
+  const phone = new Phone(env, await authCookie(env));
+  const b = (await (await phone.raw("POST", "/api/bikes", { body: { name: "A", distance_mode: "gps_only" } })).json()).id;
+  const object = ctx.objectOf("usr_owner");
+  const numbers = () => JSON.stringify(ctx.db.prepare("SELECT * FROM revisions ORDER BY 1, 2, 3").all());
+  const [before, rev] = [numbers(), object.rev];
+  const income = (id, amount) => object.db.prepare("INSERT INTO income_entries (id, bike_id, source, amount_paise, business_date, received_at, created_at, updated_at) VALUES (?, ?, 'x', ?, '2026-01-02', '', '', '')").bind(id, b, amount);
+  await assert.rejects(object.db.batch([income("i1", 5), income("i2", null)]));
+  assert.equal(numbers(), before);
+  assert.equal(object.settle(), null);
+
+  // Stopped right after saving, before anyone was told: the next start notices.
+  await object.db.batch([income("i3", 5)]);
+  const again = new UserData(object.state, env);
+  await again.prepare(false);
+  assert.equal(again.rev, rev + 1);
+  assert.equal(again.revisions.newest([`${b}|income|2026-01`]), rev + 1);
+});
+
+test("signing out everywhere works at once without asking the accounts database each time", async () => {
+  const ctx = await setupEnv();
+  const { env } = ctx;
+  const a = await newPerson(ctx, "a@example.com");
+  const phone = new Phone(env, a.cookie);
+  await phone.get("/api/items");
+  let asked = 0;
+  const prepare = env.DB.prepare;
+  env.DB.prepare = (q) => { asked++; return prepare(q); };
+  for (let i = 0; i < 20; i++) await phone.raw("GET", "/api/dashboard");
+  assert.equal(asked, 0);
+  const object = ctx.objectOf(a.id);
+  const socket = socketOf(phone);
+  object.state.getWebSockets = () => [socket];
+  assert.equal((await phone.raw("POST", "/api/auth/sign-out-everywhere")).status, 200);
+  assert.equal(socket.closed, 4001);
+  for (const p of ["/api/dashboard", "/api/items", "/api/sync", "/api/live"]) assert.equal((await phone.raw("GET", p)).status, 401, p);
+  // Only this worker can speak to the keeper directly.
+  assert.equal((await worker.fetch(new Request("https://bike-api.test/internal/sign-out-everywhere", { method: "POST", headers: { "X-Internal-User": a.id } }), env, {})).status, 404);
+});
+
+test("what is kept stays small, and older app versions still get their one number", async () => {
+  const ctx = await setupEnv();
+  const { env } = ctx;
+  const cookie = await authCookie(env);
+  const phone = new Phone(env, cookie);
+  const b = (await (await phone.raw("POST", "/api/bikes", { body: { name: "A", distance_mode: "gps_only" } })).json()).id;
+  for (let y = 0; y < 30; y++) for (let m = 10; m <= 12; m++) await phone.get(`/api/history?bike_id=${b}&month=${1990 + y}-${m}`);
+  const o = ctx.objectOf("usr_owner");
+  assert.ok(o.answers.size <= 60 && o.parts.size <= 160);
+  const lru = new Lru(10, 100);
+  for (const k of ["a", "b", "c"]) lru.set(k, k, 40);
+  assert.deepEqual([lru.get("a"), lru.get("b"), lru.chars], [undefined, "b", 80]);
+  lru.set("d", "d", 40);
+  assert.deepEqual([lru.get("c"), lru.get("b")], [undefined, "b"]);
+
+  const old = { heard: [] };
+  ctx.sockets.push(socketOf(old, { v: 1 }));
+  const get = (tag) => worker.fetch(new Request(`https://bike-api.test/api/dashboard?bike_id=${b}`, { headers: { Cookie: cookie, ...(tag && { "If-None-Match": tag }) } }), env, {});
+  const tag = (await get()).headers.get("ETag");
+  assert.equal((await get(tag)).status, 304);
+  const w = await phone.raw("POST", "/api/items", { body: { name: "Oil" } });
+  assert.deepEqual(old.heard, [w.headers.get("X-Data-Tag")]);
+  assert.notEqual(old.heard[0], tag);
+  const next = await get(tag);
+  assert.deepEqual([next.status, next.headers.get("ETag"), next.headers.get("X-Change-Of")], [200, old.heard[0], null]);
+});
+
+test("months, newest readings and newest trips are found by an index", async () => {
+  const { db } = await setupEnv();
+  for (const s of SYNC_SCHEMA) db.exec(s);
+  const plan = (q, ...a) => db.prepare(`EXPLAIN QUERY PLAN ${q}`).all(...a).map((r) => r.detail).join("; ");
+  assert.match(plan("SELECT SUM(distance_m) FROM rides WHERE bike_id = ? AND business_date >= ? AND business_date < ?", "b", "2026-12", "2026-12~"), /SEARCH rides USING INDEX idx_rides_bike_date \(bike_id=\? AND business_date>\? AND business_date<\?\)/);
+  assert.match(plan("SELECT * FROM readings WHERE bike_id = ? ORDER BY odo_m DESC, reading_at DESC LIMIT 1", "b"), /USING INDEX idx_readings_bike_odo \(bike_id=\?\)$/);
+  assert.match(plan("SELECT id FROM rides WHERE bike_id = ? ORDER BY start_at DESC LIMIT 5", "b"), /USING (COVERING )?INDEX idx_rides_bike_start \(bike_id=\?\)$/);
 });

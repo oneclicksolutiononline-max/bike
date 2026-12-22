@@ -319,7 +319,17 @@ class LocalDb {
       },
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
+    // Now and then, so the copies cannot grow without end.
+    if (_writes++ % 20 == 0) {
+      await db.delete('local_cache',
+          where: 'cache_key NOT IN (SELECT cache_key FROM local_cache '
+              'ORDER BY updated_at DESC LIMIT $maxCopies)');
+    }
   }
+
+  /// Copies of answers kept on the phone; the least recently used go first.
+  static const maxCopies = 120;
+  static int _writes = 0;
 
   static Future<Map<String, dynamic>?> readCache(String key,
       {String? ownerId}) async {
@@ -331,6 +341,12 @@ class LocalDb {
       limit: 1,
     );
     if (rows.isEmpty) return null;
+    final now = DateTime.now().toUtc();
+    final used = DateTime.tryParse('${rows.first['updated_at']}');
+    if (used == null || now.difference(used).inHours >= 24) {
+      await db.update('local_cache', {'updated_at': now.toIso8601String()},
+          where: 'cache_key = ?', whereArgs: ['${ownerId ?? owner}::$key']);
+    }
     try {
       return jsonDecode(rows.first['payload_json'] as String)
           as Map<String, dynamic>;

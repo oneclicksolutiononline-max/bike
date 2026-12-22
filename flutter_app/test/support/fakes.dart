@@ -1,5 +1,6 @@
 import 'package:intl/intl.dart';
 import 'package:my_bike/api_client.dart';
+import 'package:my_bike/data/answer_cache.dart';
 import 'package:my_bike/services/sync_engine.dart';
 
 String ymd(int daysFromToday) => DateFormat('yyyy-MM-dd')
@@ -76,6 +77,11 @@ class FakeApi extends BikeApi {
     return {'ok': true};
   }
 
+  List<Map<String, dynamic>> get todayTrips => [
+        _ride('r1', 'rapido', 'Baner', 'Hinjawadi', 18400, 8, 40, no: 2),
+        _ride('r2', 'personal', 'Home', 'Market', 24200, 7, 5),
+      ];
+
   /// Empty by default: a route line needs the native map view.
   String tripPolyline = '';
 
@@ -129,6 +135,13 @@ class FakeApi extends BikeApi {
   void disconnect() => push = null;
   @override
   Future<ApiResult?> kept(String cacheKey) async => null;
+  int checks = 0;
+  bool changed = true;
+  @override
+  Future<bool?> check() async {
+    checks++;
+    return failGets ? null : changed;
+  }
 
   @override
   Future<ApiResult> get(String path, {String? cacheKey}) async {
@@ -312,6 +325,9 @@ class FakeApi extends BikeApi {
         'latest_reading': {'reading_at': isoAt(0, 9, 12)},
         'latest_odo_m': latestOdoM,
         'open_ride': openRide,
+        'today': indiaToday(),
+        'today_trips': todayTrips,
+        'last_trip': todayTrips.first,
         'today_income_paise': 61400,
         'lifetime': {
           'since': ymd(-90),
@@ -354,8 +370,7 @@ class FakeApi extends BikeApi {
             'date': ymd(0),
             'total_distance_m': 42600,
             'items': [
-              _ride('r1', 'rapido', 'Baner', 'Hinjawadi', 18400, 8, 40, no: 2),
-              _ride('r2', 'personal', 'Home', 'Market', 24200, 7, 5),
+              ...todayTrips,
             ],
           },
           {

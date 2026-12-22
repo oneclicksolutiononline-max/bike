@@ -18,6 +18,7 @@ jobs:
         working-directory: flutter_app
     steps:
       - name: Is the Google map key set?
+        working-directory: .
         env:
           GOOGLE_MAPS: ${{ secrets.MAPS_API_KEY != '' }}
         run: echo "map key set = ${GOOGLE_MAPS}"

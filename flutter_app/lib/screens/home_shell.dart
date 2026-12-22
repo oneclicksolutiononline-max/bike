@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import '../api_client.dart';
 import '../l10n/app_localizations.dart';
 import '../services/gps_tracker.dart';
+import '../services/gps_warmup.dart';
 import '../services/maps_service.dart';
 import '../services/sync_engine.dart';
 import '../services/updater_service.dart';
@@ -94,6 +95,8 @@ class _HomeShellState extends State<HomeShell>
     WidgetsBinding.instance.addObserver(this);
     unawaited(_store.init());
     _startUpdateTimer();
+    _warmUp();
+    widget.gps.addListener(_warmUp);
     widget.gps.endRequested.addListener(_endFromNotification);
     WidgetsBinding.instance
         .addPostFrameCallback((_) => widget.gps.checkEndRequest());
@@ -104,6 +107,17 @@ class _HomeShellState extends State<HomeShell>
     super.didUpdateWidget(old);
     _theme.value = widget.themeMode;
   }
+
+  /// GPS is found while the app is open, and handed over when a trip starts.
+  bool _warm = false;
+  void _warmUp() {
+    final want = !_actions.recordingHere && !_away;
+    if (want == _warm) return;
+    _warm = want;
+    want ? unawaited(GpsWarmup.start()) : GpsWarmup.stop();
+  }
+
+  bool _away = false;
 
   void _startUpdateTimer() {
     _updateTimer?.cancel();
@@ -116,6 +130,8 @@ class _HomeShellState extends State<HomeShell>
     WidgetsBinding.instance.removeObserver(this);
     _updateTimer?.cancel();
     widget.gps.endRequested.removeListener(_endFromNotification);
+    widget.gps.removeListener(_warmUp);
+    GpsWarmup.stop();
     _store.dispose();
     _theme.dispose();
     _arrive.dispose();
@@ -129,6 +145,8 @@ class _HomeShellState extends State<HomeShell>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _store.startLive();
+      _away = _warm = false;
+      _warmUp();
       _startUpdateTimer();
       unawaited(widget.sync.flush().then((_) => _store.pollNow()));
       unawaited(widget.updater.checkForUpdate());
@@ -136,6 +154,8 @@ class _HomeShellState extends State<HomeShell>
       unawaited(widget.gps.checkEndRequest());
     } else if (state == AppLifecycleState.paused) {
       _store.stopLive();
+      _away = true;
+      _warmUp();
       _updateTimer?.cancel();
     }
   }

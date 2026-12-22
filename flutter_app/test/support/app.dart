@@ -44,6 +44,9 @@ void mockPlugins() {
       _ => true,
     };
   });
+  m.setMockStreamHandler(
+      const EventChannel('flutter.baseflow.com/geolocator_updates'),
+      MockStreamHandler.inline(onListen: (_, __) {}));
   m.setMockMethodCallHandler(
       const MethodChannel('flutter.baseflow.com/geolocator'),
       (call) async => switch (call.method) {

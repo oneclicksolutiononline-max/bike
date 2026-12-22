@@ -5,6 +5,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:uuid/uuid.dart';
 import '../core/calc.dart';
 import '../data/local_db.dart';
+import 'gps_warmup.dart';
 
 enum RideTrackState {
   idle,
@@ -417,7 +418,22 @@ class GpsTracker extends ChangeNotifier {
         // Recording first, so that the very first fix is not dropped.
         state = RideTrackState.recording;
         await LocalDb.updateLocalRide(id, {'track_state': 'recording'});
+        // The place found while the app was open is the start of the trip.
+        final known = GpsWarmup.fresh;
+        if (known != null) {
+          _enqueueFix({
+            'ride_id': id,
+            'time_ms': known.timestamp.millisecondsSinceEpoch,
+            'mono_ms': 0,
+            'lat': known.latitude,
+            'lng': known.longitude,
+            'accuracy': known.accuracy,
+            'speed': known.speed,
+          });
+          await _queue;
+        }
         await _startNative();
+        GpsWarmup.stop();
       } else {
         state = RideTrackState.recording;
         gpsQuality = 'denied';

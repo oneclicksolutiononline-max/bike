@@ -1,5 +1,6 @@
 import 'package:geolocator/geolocator.dart';
 import '../api_client.dart';
+import 'gps_warmup.dart';
 import 'updater_service.dart';
 
 /// Somewhere to go: found on Google, saved, or learned from past trips.
@@ -146,6 +147,7 @@ class MapsService {
 
   /// Where the phone is, or null when location is off or not allowed.
   static Future<Position?> whereAmI({bool ask = false}) async {
+    if (GpsWarmup.fresh case final p?) return p;
     try {
       if (!await Geolocator.isLocationServiceEnabled()) return null;
       var ok = await Geolocator.checkPermission();

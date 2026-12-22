@@ -13,6 +13,7 @@ import android.content.pm.ServiceInfo
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.location.LocationRequest
 import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
@@ -91,6 +92,7 @@ class RideLocationService : Service(), LocationListener {
     private var lastUpdateMs: Long = 0
     private var wakeLockAtMs: Long = 0
     private var lastShown: Location? = null
+    private var lastGpsAtMs: Long = 0
 
     override fun onCreate() {
         super.onCreate()
@@ -217,6 +219,20 @@ class RideLocationService : Service(), LocationListener {
                     this,
                     Looper.getMainLooper(),
                 )
+                // The phone's combined position answers sooner than satellites alone. It is used
+                // only while they are silent: at the start, or between tall buildings.
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                    lm.hasProvider(LocationManager.FUSED_PROVIDER)
+                ) {
+                    lm.requestLocationUpdates(
+                        LocationManager.FUSED_PROVIDER,
+                        LocationRequest.Builder(1000L)
+                            .setQuality(LocationRequest.QUALITY_HIGH_ACCURACY)
+                            .build(),
+                        mainExecutor,
+                        this,
+                    )
+                }
             } else {
                 // The rider allowed only an approximate location.
                 lm.requestLocationUpdates(
@@ -249,6 +265,7 @@ class RideLocationService : Service(), LocationListener {
         val endedRideId = activeRideId
         activeRideId = null
         lastShown = null
+        lastGpsAtMs = 0
         getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().apply()
         emitEvent("state", mapOf("state" to "stopped", "ride_id" to endedRideId))
         stopForeground(STOP_FOREGROUND_REMOVE)
@@ -257,6 +274,12 @@ class RideLocationService : Service(), LocationListener {
 
     override fun onLocationChanged(location: Location) {
         if (!isRunning || isPaused) return
+        val heard = SystemClock.elapsedRealtime()
+        if (location.provider == LocationManager.GPS_PROVIDER) {
+            lastGpsAtMs = heard
+        } else if (lastGpsAtMs > 0 && heard - lastGpsAtMs < 6000L) {
+            return
+        }
         val monoMs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR1) {
             location.elapsedRealtimeNanos / 1_000_000L
         } else {

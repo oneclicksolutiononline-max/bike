@@ -6,6 +6,7 @@ import 'package:geolocator/geolocator.dart';
 import '../../core/calc.dart';
 import '../../l10n/app_localizations.dart';
 import '../../services/gps_tracker.dart';
+import '../../services/gps_warmup.dart';
 import '../../services/maps_service.dart';
 import '../../state/account.dart';
 import '../../state/bike_store.dart';
@@ -62,6 +63,7 @@ class _HomeTabState extends State<HomeTab> {
   void initState() {
     super.initState();
     store.addListener(_loadRoute);
+    GpsWarmup.position.addListener(_placed);
     _loadRoute();
     if (_routeOf == null) unawaited(_findPhone());
   }
@@ -69,6 +71,7 @@ class _HomeTabState extends State<HomeTab> {
   @override
   void dispose() {
     store.removeListener(_loadRoute);
+    GpsWarmup.position.removeListener(_placed);
     super.dispose();
   }
 
@@ -99,6 +102,19 @@ class _HomeTabState extends State<HomeTab> {
     }());
   }
 
+  /// The first good position replaces the phone's last known one.
+  void _placed() {
+    final p = GpsWarmup.fresh;
+    if (p == null) return;
+    final moved = _at == null ||
+        Geolocator.distanceBetween(
+                _at!.latitude, _at!.longitude, p.latitude, p.longitude) >
+            150;
+    if (!moved) return;
+    _at = p;
+    unawaited(_findPhone());
+  }
+
   /// Only when location is already allowed; Home itself never asks.
   Future<void> _findPhone() async {
     try {
@@ -106,7 +122,7 @@ class _HomeTabState extends State<HomeTab> {
       final at =
           ok != LocationPermission.whileInUse && ok != LocationPermission.always
               ? null
-              : await Geolocator.getLastKnownPosition();
+              : GpsWarmup.fresh ?? await Geolocator.getLastKnownPosition();
       if (at != null && mounted) {
         setState(() {
           _at = at;
@@ -319,9 +335,12 @@ class _HomeTabState extends State<HomeTab> {
         header: _header(context),
         onTapBike: () => openBikeSheet(context, store.api,
             existing: bike, onSaved: store.refresh),
-        action: SlideAction(
-            label: 'Slide to start trip',
-            onDone: () => widget.actions.startTrip(context)),
+        action: Column(children: [
+          SlideAction(
+              label: 'Slide to start trip',
+              onDone: () => widget.actions.startTrip(context)),
+          const _GpsLine(),
+        ]),
       ),
       const SizedBox(height: 10),
       for (final (i, c) in cards.indexed)
@@ -651,6 +670,75 @@ class _HomeTabState extends State<HomeTab> {
       ]),
     );
   }
+}
+
+/// Says whether a trip can be measured from its first metre.
+class _GpsLine extends StatelessWidget {
+  const _GpsLine();
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: Listenable.merge([GpsWarmup.state, GpsWarmup.position]),
+        builder: (context, _) {
+          final p = context.palette;
+          final near = GpsWarmup.position.value?.accuracy;
+          final (color, text, fix) = switch (GpsWarmup.state.value) {
+            GpsReady.ready => (
+                p.success,
+                'GPS ready${near == null ? '' : ', within ${near.round().clamp(1, 99)} m'}',
+                null
+              ),
+            GpsReady.searching => (
+                p.warning,
+                'Finding GPS. Outdoors it is quicker.',
+                null
+              ),
+            GpsReady.notAllowed => (
+                p.danger,
+                'Allow location to measure trips',
+                () async {
+                  await GpsWarmup.start(ask: true);
+                  if (GpsWarmup.state.value == GpsReady.notAllowed) {
+                    await Geolocator.openAppSettings();
+                  }
+                }
+              ),
+            GpsReady.switchedOff => (
+                p.danger,
+                'Location is off. Tap to turn it on',
+                () async {
+                  await Geolocator.openLocationSettings();
+                }
+              ),
+          };
+          return GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: fix,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(8, 11, 8, 3),
+              child:
+                  Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                AnimatedContainer(
+                    duration: const Duration(milliseconds: 300),
+                    width: 9,
+                    height: 9,
+                    decoration:
+                        BoxDecoration(color: color, shape: BoxShape.circle)),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(text,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: fix == null ? p.muted : p.danger)),
+                ),
+              ]),
+            ),
+          );
+        },
+      );
 }
 
 /// Dot and word: live, offline, syncing or needing attention. Tapping it says

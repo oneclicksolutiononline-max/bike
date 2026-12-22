@@ -10,6 +10,7 @@ class GpsWarmup {
   static final position = ValueNotifier<Position?>(null);
   static final state = ValueNotifier(GpsReady.searching);
   static StreamSubscription<Position>? _sub;
+  static StreamSubscription<ServiceStatus>? _switch;
   static bool _wanted = false;
 
   static const usableM = 35.0;
@@ -27,6 +28,14 @@ class GpsWarmup {
   /// With [ask] the phone may ask for permission.
   static Future<void> start({bool ask = false}) async {
     _wanted = true;
+    // Location may be switched on or off while the app is open.
+    _switch ??= Geolocator.getServiceStatusStream().listen((s) {
+      if (!_wanted) return;
+      _rest();
+      s == ServiceStatus.enabled
+          ? unawaited(start())
+          : state.value = GpsReady.switchedOff;
+    }, onError: (Object _) {});
     try {
       if (!await Geolocator.isLocationServiceEnabled()) {
         state.value = GpsReady.switchedOff;
@@ -59,6 +68,12 @@ class GpsWarmup {
 
   static void stop() {
     _wanted = false;
+    _rest();
+    unawaited(_switch?.cancel());
+    _switch = null;
+  }
+
+  static void _rest() {
     unawaited(_sub?.cancel());
     _sub = null;
   }

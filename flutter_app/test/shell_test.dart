@@ -2,6 +2,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:my_bike/services/gps_warmup.dart';
 import 'package:my_bike/services/updater_service.dart';
 import 'package:my_bike/state/bike_store.dart';
 import 'support/app.dart';
@@ -190,6 +191,21 @@ void main() {
     expect(app.gps.destination!.label, 'Sample Fuels');
     await t.pumpWidget(const SizedBox());
     app.gps.dispose();
+  });
+
+  testWidgets('Home speaks of location only when it is off or not allowed',
+      (t) async {
+    await _open(t);
+    expect(find.textContaining('Location'), findsNothing);
+    expect(find.textContaining('GPS'), findsNothing);
+    GpsWarmup.state.value = GpsReady.switchedOff;
+    await t.pumpAndSettle();
+    expect(find.text('Location is off'), findsOneWidget);
+    expect(find.text('Turn on'), findsOneWidget);
+    GpsWarmup.state.value = GpsReady.ready;
+    await t.pumpAndSettle();
+    expect(find.text('Turn on'), findsNothing);
+    await t.pumpWidget(const SizedBox());
   });
 
   testWidgets('a trip made offline is queued with its start and end',

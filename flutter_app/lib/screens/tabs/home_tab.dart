@@ -339,7 +339,7 @@ class _HomeTabState extends State<HomeTab> {
           SlideAction(
               label: 'Slide to start trip',
               onDone: () => widget.actions.startTrip(context)),
-          const _GpsLine(),
+          const _LocationOff(),
         ]),
       ),
       const SizedBox(height: 10),
@@ -672,69 +672,56 @@ class _HomeTabState extends State<HomeTab> {
   }
 }
 
-/// Says whether a trip can be measured from its first metre.
-class _GpsLine extends StatelessWidget {
-  const _GpsLine();
+/// Only when location is off or not allowed: a tap turns it on.
+class _LocationOff extends StatelessWidget {
+  const _LocationOff();
+
+  static Future<void> _allow() async {
+    await GpsWarmup.start(ask: true);
+    if (GpsWarmup.state.value == GpsReady.notAllowed) {
+      await Geolocator.openAppSettings();
+    }
+  }
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-        listenable: Listenable.merge([GpsWarmup.state, GpsWarmup.position]),
-        builder: (context, _) {
+  Widget build(BuildContext context) => ValueListenableBuilder(
+        valueListenable: GpsWarmup.state,
+        builder: (context, state, _) {
           final p = context.palette;
-          final near = GpsWarmup.position.value?.accuracy;
-          final (color, text, fix) = switch (GpsWarmup.state.value) {
-            GpsReady.ready => (
-                p.success,
-                'GPS ready${near == null ? '' : ', within ${near.round().clamp(1, 99)} m'}',
-                null
-              ),
-            GpsReady.searching => (
-                p.warning,
-                'Finding GPS. Outdoors it is quicker.',
-                null
-              ),
-            GpsReady.notAllowed => (
-                p.danger,
-                'Allow location to measure trips',
-                () async {
-                  await GpsWarmup.start(ask: true);
-                  if (GpsWarmup.state.value == GpsReady.notAllowed) {
-                    await Geolocator.openAppSettings();
-                  }
-                }
-              ),
-            GpsReady.switchedOff => (
-                p.danger,
-                'Location is off. Tap to turn it on',
-                () async {
-                  await Geolocator.openLocationSettings();
-                }
-              ),
-          };
-          return GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: fix,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(8, 11, 8, 3),
-              child:
-                  Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                AnimatedContainer(
-                    duration: const Duration(milliseconds: 300),
-                    width: 9,
-                    height: 9,
-                    decoration:
-                        BoxDecoration(color: color, shape: BoxShape.circle)),
-                const SizedBox(width: 8),
-                Flexible(
-                  child: Text(text,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+          final off = state == GpsReady.switchedOff;
+          if (!off && state != GpsReady.notAllowed) {
+            return const SizedBox.shrink();
+          }
+          return Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: Pressable(
+              onTap: off ? Geolocator.openLocationSettings : _allow,
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
+                decoration: BoxDecoration(
+                    color: p.surface, borderRadius: BorderRadius.circular(18)),
+                child: Row(children: [
+                  Icon(CupertinoIcons.location_slash_fill,
+                      size: 21, color: p.danger),
+                  const SizedBox(width: 11),
+                  Expanded(
+                    child: Text(
+                        off
+                            ? 'Location is off'
+                            : 'Location is not allowed for My Bike',
+                        style: TextStyle(
+                            fontSize: 15.5,
+                            fontWeight: FontWeight.w600,
+                            color: p.text)),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(off ? 'Turn on' : 'Allow',
                       style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                          color: fix == null ? p.muted : p.danger)),
-                ),
-              ]),
+                          fontSize: 15.5,
+                          fontWeight: FontWeight.w700,
+                          color: p.accent)),
+                ]),
+              ),
             ),
           );
         },

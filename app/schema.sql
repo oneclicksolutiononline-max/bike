@@ -103,6 +103,7 @@ CREATE TABLE IF NOT EXISTS rides (
   correction_note TEXT,
   version INTEGER NOT NULL DEFAULT 1,
   trace_deleted_at TEXT,
+  track_polyline TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   FOREIGN KEY (bike_id) REFERENCES bikes(id) ON DELETE CASCADE
@@ -441,3 +442,26 @@ CREATE TABLE IF NOT EXISTS ai_usage_logs (
 );
 
 CREATE INDEX IF NOT EXISTS idx_ai_usage_month ON ai_usage_logs(month, feature);
+
+-- Money earned with the bike that is not tied to a recorded paid job.
+CREATE TABLE IF NOT EXISTS income_entries (
+  id TEXT PRIMARY KEY,
+  bike_id TEXT NOT NULL,
+  owner_id TEXT NOT NULL DEFAULT 'owner',
+  client_id TEXT,
+  ride_id TEXT,
+  source TEXT NOT NULL,
+  amount_paise INTEGER NOT NULL,
+  business_date TEXT NOT NULL,
+  received_at TEXT NOT NULL,
+  payment_mode TEXT DEFAULT 'UPI',
+  photo_key TEXT,
+  note TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  FOREIGN KEY (bike_id) REFERENCES bikes(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_income_bike_date ON income_entries(bike_id, business_date);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_income_client_id ON income_entries(client_id) WHERE client_id IS NOT NULL;
+

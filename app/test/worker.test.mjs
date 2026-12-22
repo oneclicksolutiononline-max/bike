@@ -431,12 +431,12 @@ test("API integrations vault enforces step-up PIN, encrypts keys with AES-256-GC
   const origFetch = globalThis.fetch;
   try {
     // 1. Add valid Anthropic key -> encrypted in D1, masked in response
-    globalThis.fetch = async () => new Response(JSON.stringify({ content: [{ type: "text", text: "OK" }] }), { status: 200 });
+    globalThis.fetch = async () => new Response(JSON.stringify({ stop_reason: "end_turn", content: [{ type: "text", text: "OK" }] }), { status: 200 });
     const rawKey = "sk-ant-api03-TESTSECRETKEYVALUE9876";
     const addOk = await callApi(env, "PUT", "/api/integrations/anthropic", {
       cookie,
       headers: { "X-Step-Up-Token": stepToken },
-      body: { api_key: rawKey, model_id: "claude-sonnet-4-20250514" },
+      body: { api_key: rawKey, model_id: "claude-sonnet-5-6" },
     });
     assert.equal(addOk.status, 200);
     assert.equal(addOk.json.masked_key, "sk-ant••••9876");
@@ -461,22 +461,13 @@ test("API integrations vault enforces step-up PIN, encrypts keys with AES-256-GC
     assert.equal(ant.masked_key, "sk-ant••••9876");
     assert.ok(!list.text.includes(rawKey));
 
-    // 3. Google Maps Android SDK key marks status = pending_update
-    const gmRes = await callApi(env, "PUT", "/api/integrations/google_maps_android", {
-      cookie,
-      headers: { "X-Step-Up-Token": stepToken },
-      body: { api_key: "AIzaSyTestAndroidMapsKey1234567890" },
-    });
-    assert.equal(gmRes.status, 200);
-    assert.equal(gmRes.json.status, "pending_update");
-
     // 4. Backup export MUST exclude integrations secrets completely
     const bkp = await callApi(env, "GET", "/api/backup/export", { cookie });
     assert.equal(bkp.json.data.integrations, undefined);
     assert.ok(!bkp.text.includes(rawKey));
 
     // 5. Claude AI Marathi analysis works dynamically using decrypted vault key
-    globalThis.fetch = async () => new Response(JSON.stringify({ content: [{ type: "text", text: "• या महिन्यात इंधन खर्च नियंत्रणात आहे." }] }), { status: 200 });
+    globalThis.fetch = async () => new Response(JSON.stringify({ stop_reason: "end_turn", content: [{ type: "text", text: "• या महिन्यात इंधन खर्च नियंत्रणात आहे." }] }), { status: 200 });
     const an = await callApi(env, "POST", "/api/ai/analyze", { cookie, body: { topic: "expenses", lang: "mr" } });
     assert.equal(an.status, 200);
     assert.equal(an.json.lang, "mr");
@@ -516,7 +507,7 @@ test("API integrations test failures, Google Places/Geocoding keys, AI English a
       if (String(url).includes("geocode/json")) {
         return new Response(JSON.stringify({ status: "OK", results: [] }), { status: 200 });
       }
-      return new Response(JSON.stringify({ content: [{ type: "text", text: "• Spend is steady." }] }), { status: 200 });
+      return new Response(JSON.stringify({ stop_reason: "end_turn", content: [{ type: "text", text: "• Spend is steady." }] }), { status: 200 });
     };
 
     const pAdd = await callApi(env, "PUT", "/api/integrations/google_places", {
@@ -543,7 +534,7 @@ test("API integrations test failures, Google Places/Geocoding keys, AI English a
     assert.ok(!pTestFail.text.includes("AIzaSyPlacesTestKey1234567890"));
 
     // 3. Add Anthropic key with monthly_limit = 1, test English analysis succeeds once then hits 429
-    globalThis.fetch = async () => new Response(JSON.stringify({ content: [{ type: "text", text: "• Fuel spend is on track." }] }), { status: 200 });
+    globalThis.fetch = async () => new Response(JSON.stringify({ stop_reason: "end_turn", content: [{ type: "text", text: "• Fuel spend is on track." }] }), { status: 200 });
     const aAdd = await callApi(env, "PUT", "/api/integrations/anthropic", {
       cookie,
       headers: { "X-Step-Up-Token": stepToken },
@@ -558,7 +549,7 @@ test("API integrations test failures, Google Places/Geocoding keys, AI English a
     // Raise limit via /api/ai/settings and verify English analysis works
     const setRes = await callApi(env, "PUT", "/api/ai/settings", {
       cookie,
-      body: { monthly_limit: 20, model_id: "claude-sonnet-4-20250514", enabled: true },
+      body: { monthly_limit: 20, model_id: "claude-sonnet-5-6", enabled: true },
     });
     assert.equal(setRes.status, 200);
     const okEn = await callApi(env, "POST", "/api/ai/analyze", { cookie, body: { topic: "profitability", lang: "en" } });
@@ -575,3 +566,201 @@ test("API integrations test failures, Google Places/Geocoding keys, AI English a
   }
 });
 
+
+async function bikeWith(env, cookie, extra = {}) {
+  const r = await callApi(env, "POST", "/api/bikes", {
+    cookie,
+    body: { name: "Test Bike", distance_mode: "both", initial_odo_km: 0, tank_capacity_l: 13, expected_mileage_kmpl: 50, ...extra },
+  });
+  assert.equal(r.status, 201, r.text);
+  return r.json.id;
+}
+
+async function trip(env, cookie, bikeId, start, km, extra = {}) {
+  const s = await callApi(env, "POST", "/api/rides/start", {
+    cookie, body: { bike_id: bikeId, distance_mode: "both", at: start },
+  });
+  assert.equal(s.status, 201, s.text);
+  const c = await callApi(env, "POST", `/api/rides/${s.json.ride.id}/close`, {
+    cookie, body: { gps_distance_m: km * 1000, distance_source: "gps", at: start.replace("T0", "T1"), ...extra },
+  });
+  assert.equal(c.status, 200, c.text);
+  return c.json;
+}
+
+test("trips are numbered per day, use the petrol rate of that time, and move the running odometer", async () => {
+  const { env } = await setupEnv();
+  const cookie = await authCookie(env);
+  const bikeId = await bikeWith(env, cookie);
+  const fill = (filled_at, rate, extra = {}) => callApi(env, "POST", "/api/fuel", {
+    cookie, body: { bike_id: bikeId, qty_l: 5, rate, filled_at, ...extra },
+  });
+  assert.equal((await fill("2027-01-01T01:00:00.000Z", 100)).status, 201);
+
+  const t1 = await trip(env, cookie, bikeId, "2027-01-02T03:00:00.000Z", 50, { start_place: "Baner", place: "Wakad", ride_purpose: "rapido", track_polyline: "_p~iF~ps|U_ulLnnqC" });
+  assert.equal(t1.ride.trip_no, 1);
+  assert.equal(t1.ride.ride_purpose, "rapido");
+  assert.equal(t1.ride.start_place, "Baner");
+  assert.equal(t1.ride.track_polyline, "_p~iF~ps|U_ulLnnqC");
+  assert.equal(t1.ride.est_fuel_cost_paise, 10000); // 1 L at Rs 100
+  const t2 = await trip(env, cookie, bikeId, "2027-01-02T05:00:00.000Z", 25);
+  assert.equal(t2.ride.trip_no, 2);
+  const t3 = await trip(env, cookie, bikeId, "2027-01-05T03:00:00.000Z", 50);
+  assert.equal(t3.ride.trip_no, 1);
+
+  // A fill entered late changes only the trips after it.
+  assert.equal((await fill("2027-01-04T01:00:00.000Z", 110)).status, 201);
+  const cost = async (id) => (await callApi(env, "GET", `/api/rides/${id}`, { cookie })).json.ride.est_fuel_cost_paise;
+  assert.equal(await cost(t1.ride.id), 10000);
+  assert.equal(await cost(t3.ride.id), 11000);
+
+  const h = await callApi(env, "GET", `/api/history?bike_id=${bikeId}&month=2027-01`, { cookie });
+  const day = h.json.groups.find((g) => g.date === "2027-01-02");
+  assert.deepEqual(day.items.map((r) => r.trip_no), [2, 1]);
+  assert.equal(day.items[0].track_polyline, undefined);
+  const months = await callApi(env, "GET", `/api/trips/months?bike_id=${bikeId}`, { cookie });
+  assert.deepEqual({ ...months.json.months[0] }, { month: "2027-01", trips: 3, days: 2, distance_m: 125000, fuel_cost_paise: 26000 });
+
+  const d = await callApi(env, "GET", `/api/dashboard?bike_id=${bikeId}`, { cookie });
+  assert.equal(d.json.lifetime.distance_m, 125000);
+
+  const del = await callApi(env, "DELETE", `/api/rides/${t1.ride.id}`, { cookie });
+  assert.equal(del.status, 200);
+  assert.equal((await callApi(env, "GET", `/api/rides/${t1.ride.id}`, { cookie })).status, 404);
+});
+
+test("range falls as trips are tracked, without any meter reading", async () => {
+  const { env } = await setupEnv();
+  const cookie = await authCookie(env);
+  const bikeId = await bikeWith(env, cookie);
+  const later = (ms) => new Date(Date.now() + ms).toISOString();
+  await callApi(env, "POST", "/api/fuel", { cookie, body: { bike_id: bikeId, qty_l: 10, rate: 100, is_full_tank: true, filled_at: later(1000) } });
+  const fuel = async () => (await callApi(env, "GET", `/api/dashboard?bike_id=${bikeId}`, { cookie })).json;
+  assert.equal((await fuel()).fuel_analytics.estimated_fuel_ml, 13000);
+  const s = await callApi(env, "POST", "/api/rides/start", { cookie, body: { bike_id: bikeId, distance_mode: "gps_only", at: later(2000) } });
+  await callApi(env, "POST", `/api/rides/${s.json.ride.id}/close`, { cookie, body: { gps_distance_m: 100000, distance_source: "gps", at: later(3000) } });
+  const after = await fuel();
+  assert.equal(after.current_odo_m, 100000);
+  assert.equal(after.fuel_analytics.estimated_fuel_ml, 11000);
+});
+
+test("transactions list money in and out with photos, items and lifetime totals", async () => {
+  const { env } = await setupEnv();
+  const cookie = await authCookie(env);
+  const bikeId = await bikeWith(env, cookie);
+  const post = async (p, body) => {
+    const r = await callApi(env, "POST", p, { cookie, body: { bike_id: bikeId, ...body } });
+    assert.equal(r.status, 201, r.text);
+    return r.json.id;
+  };
+  const fuelId = await post("/api/fuel", { qty_l: 2, rate: 105.5, odo_km: 10, filled_at: "2027-02-01T04:00:00.000Z", receipt_photo_key: "receipt/a.jpg" });
+  const billId = await post("/api/maintenance", {
+    business_date: "2027-02-02", vendor_name: "Garage", labour: 100, bill_photo_key: "bill/b.jpg",
+    items: [{ item_name: "Engine oil", qty: 1, unit_rate: 420 }, { item_name: "Oil filter", qty: 2, unit_rate: 90 }],
+  });
+  await post("/api/expenses", { category: "Washing", amount: 80, business_date: "2027-02-03" });
+  const inc = { source: "Rapido", amount: "1,250.50", business_date: "2027-02-03", client_id: "inc-1" };
+  const incId = await post("/api/income", inc);
+  const again = await callApi(env, "POST", "/api/income", { cookie, body: { bike_id: bikeId, ...inc } });
+  assert.equal(again.json.id, incId);
+  assert.equal((await callApi(env, "POST", "/api/income", { cookie, body: { bike_id: bikeId, source: "", amount: 5 } })).status, 400);
+
+  const t = (await callApi(env, "GET", `/api/transactions?bike_id=${bikeId}&month=2027-02`, { cookie })).json;
+  assert.equal(t.entries.length, 4);
+  assert.deepEqual(t.totals, { fuel_paise: 21100, maint_paise: 70000, other_paise: 8000, income_paise: 125050, spent_paise: 99100 });
+  const bill = t.entries.find((e) => e.kind === "maintenance");
+  assert.deepEqual(bill.items.map((i) => [i.name, i.qty, i.total_paise]), [["Engine oil", 1, 42000], ["Oil filter", 2, 18000]]);
+  assert.deepEqual(bill.photos, ["bill/b.jpg"]);
+  assert.deepEqual((await callApi(env, "GET", `/api/transactions?bike_id=${bikeId}&month=2027-03`, { cookie })).json.entries, []);
+
+  const items = (await callApi(env, "GET", "/api/items", { cookie })).json.items.map((i) => i.name).sort();
+  assert.deepEqual(items, ["Engine oil", "Oil filter"]);
+
+  const life = (await callApi(env, "GET", `/api/dashboard?bike_id=${bikeId}`, { cookie })).json.lifetime;
+  assert.equal(life.spent_paise, 99100);
+  assert.equal(life.income_paise, 125050);
+  assert.equal(life.since, "2027-02-01");
+
+  // Deleting a fill also removes its odometer reading.
+  for (const p of [`/api/fuel/${fuelId}`, `/api/maintenance/${billId}`, `/api/income/${incId}`]) {
+    assert.equal((await callApi(env, "DELETE", p, { cookie })).status, 200);
+  }
+  const d = (await callApi(env, "GET", `/api/dashboard?bike_id=${bikeId}`, { cookie })).json;
+  assert.equal(d.lifetime.spent_paise, 8000);
+  assert.equal(d.latest_odo_m, 0);
+});
+
+test("one Google key is tested on every service and kept where it works", async () => {
+  const { db, env } = await setupEnv();
+  env.CREDENTIALS_MASTER_KEY = "0123456789abcdef0123456789abcdef";
+  const cookie = await authCookie(env);
+  const step = (await callApi(env, "POST", "/api/auth/verify-pin", { cookie, body: { pin: "1234" } })).json.step_up_token;
+  const headers = { "X-Step-Up-Token": step };
+  const body = { api_key: "AIzaSyOneKeyForEverything1234567" };
+  const orig = globalThis.fetch;
+  try {
+    globalThis.fetch = async (u) => String(u).includes("places.") ? new Response("{}", { status: 403 }) : new Response(JSON.stringify({ status: "OK" }), { status: 200 });
+    assert.equal((await callApi(env, "PUT", "/api/integrations/google", { cookie, body })).status, 403);
+    const r = await callApi(env, "PUT", "/api/integrations/google", { cookie, headers, body });
+    assert.equal(r.status, 200, r.text);
+    assert.deepEqual(r.json.services.map((s) => [s.id, s.ok]), [["google_routes", true], ["google_places", false], ["google_geocoding", true]]);
+    assert.ok(!JSON.stringify(db.prepare("SELECT * FROM integrations").all()).includes(body.api_key));
+    globalThis.fetch = async () => new Response("{}", { status: 403 });
+    const bad = await callApi(env, "PUT", "/api/integrations/google", { cookie, headers, body: { api_key: "AIzaSyAnotherKeyThatIsWrong12345" } });
+    assert.equal(bad.status, 422);
+    const list = (await callApi(env, "GET", "/api/integrations", { cookie })).json.integrations;
+    assert.equal(list.find((i) => i.id === "google_routes").status, "connected");
+  } finally {
+    globalThis.fetch = orig;
+  }
+});
+
+test("photo reading asks for schema output and explains a failure", async () => {
+  const { env } = await setupEnv();
+  env.ANTHROPIC_API_KEY = "sk-ant-test-key-0000";
+  const cookie = await authCookie(env);
+  const orig = globalThis.fetch;
+  let sent;
+  const ocr = () => callApi(env, "POST", "/api/ai/ocr", { cookie, body: { task: "any_bill", mime_type: "image/jpeg", data_base64: "AAAA" } });
+  const reply = (status, body) => { globalThis.fetch = async (_u, init) => { sent = JSON.parse(init.body); return new Response(JSON.stringify(body), { status }); }; };
+  try {
+    const bill = { kind: "maintenance", vendor_name: "Garage", date: null, bill_number: null, qty_l: null, rate: null, amount: 500, labour: 80, discount: null, items: [{ item_name: "Brake shoe", qty: 1, unit_rate: 420 }] };
+    reply(200, { stop_reason: "end_turn", content: [{ type: "thinking", thinking: "" }, { type: "text", text: JSON.stringify(bill) }] });
+    const ok = await ocr();
+    assert.equal(ok.status, 200, ok.text);
+    assert.deepEqual(ok.json.data, bill);
+    assert.equal(sent.output_config.format.type, "json_schema");
+    assert.equal(sent.output_config.format.schema.additionalProperties, false);
+    reply(200, { stop_reason: "max_tokens", content: [{ type: "text", text: "{}" }] });
+    assert.equal((await ocr()).status, 422);
+    reply(400, { error: { message: "Your credit balance is too low" } });
+    const low = await ocr();
+    assert.equal(low.status, 502);
+    assert.match(low.json.error, /credit balance/);
+  } finally {
+    globalThis.fetch = orig;
+  }
+});
+
+test("wrong PINs are limited per network", async () => {
+  const { env } = await setupEnv();
+  const cookie = await authCookie(env);
+  const login = (pin, ip) => callApi(env, "POST", "/api/auth/login", { body: { pin }, headers: { "CF-Connecting-IP": ip } });
+  for (let i = 0; i < 8; i++) assert.equal((await login("0000", "1.1.1.1")).status, 401);
+  assert.equal((await login("1234", "1.1.1.1")).status, 429);
+  assert.equal((await login("1234", "2.2.2.2")).status, 200);
+  assert.equal((await callApi(env, "GET", "/api/dashboard", { cookie })).status, 200);
+});
+
+test("all migrations run in order on a v1 database and match the full schema", async () => {
+  const cols = (db) => Object.fromEntries(
+    db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all()
+      .map(({ name }) => [name, db.prepare(`PRAGMA table_info(${name})`).all().map((c) => c.name).sort()]));
+  const { db: migrated } = await setupEnv({ migrateFromV1: true });
+  for (const f of ["0002_v2_gps_earnings_sync.sql", "0003_integrations_and_ai.sql", "0004_income_trips.sql"]) {
+    migrated.exec(fs.readFileSync(path.join(APP_DIR, "migrations", f), "utf8"));
+  }
+  const { db: fresh } = await setupEnv();
+  const a = cols(migrated), b = cols(fresh);
+  for (const t of Object.keys(b)) assert.deepEqual(a[t], b[t], t);
+});

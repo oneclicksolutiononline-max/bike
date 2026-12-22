@@ -219,6 +219,94 @@ async function getLatestReading(env, bikeId) {
   return row || null;
 }
 
+/**
+ * Where the odometer should stand now: the last real reading plus the distance
+ * of trips measured another way since then. Never used to reject a reading.
+ */
+async function getCurrentOdoM(env, bike, latest) {
+  const base = latest ? latest.odo_m : (bike.virtual_odo_base_m ?? bike.initial_odo_m ?? 0);
+  const row = await env.DB.prepare(
+    `SELECT COALESCE(SUM(distance_m), 0) AS m FROM rides
+     WHERE bike_id = ? AND status != 'open' AND distance_m IS NOT NULL AND distance_source != 'odo' AND start_at >= ?`
+  ).bind(bike.id, latest ? latest.reading_at : "").first();
+  return base + (row?.m || 0);
+}
+
+/** Trips are numbered from 1 each day, in the order they started. */
+async function getTripNo(env, ride) {
+  const row = await env.DB.prepare(
+    "SELECT COUNT(*) AS n FROM rides WHERE bike_id = ? AND business_date = ? AND (start_at < ? OR (start_at = ? AND id <= ?))"
+  ).bind(ride.bike_id, ride.business_date, ride.start_at, ride.start_at, ride.id).first();
+  return row?.n || 1;
+}
+
+/** Petrol price that applied at a moment: the last fill before it. */
+function rateAt(logs, bike, iso) {
+  let before = null;
+  let after = null;
+  for (const f of logs) {
+    const t = f.filled_at || "";
+    if (t <= iso) {
+      if (!before || t > before.filled_at) before = f;
+    } else if (!after || t < after.filled_at) after = f;
+  }
+  return before?.rate_paise ?? bike.default_fuel_price_paise ?? after?.rate_paise ?? null;
+}
+
+/** Recomputes the petrol cost of trips from a date on, after a fill changes. */
+async function repriceRides(env, bikeId, fromDate) {
+  const bike = await env.DB.prepare("SELECT * FROM bikes WHERE id = ?").bind(bikeId).first();
+  if (!bike) return;
+  const logs = (await env.DB.prepare("SELECT * FROM fuel_logs WHERE bike_id = ? ORDER BY filled_at DESC").bind(bikeId).all()).results || [];
+  const rides = (await env.DB.prepare(
+    "SELECT id, start_at, distance_m, mileage_used_kmpl, fuel_price_used_paise FROM rides WHERE bike_id = ? AND status != 'open' AND distance_m IS NOT NULL AND business_date >= ? ORDER BY start_at DESC LIMIT 400"
+  ).bind(bikeId, fromDate).all()).results || [];
+  const mileage = computeFuelAnalytics(bike, logs, null).active_mileage_kmpl;
+  const stmts = [];
+  for (const r of rides) {
+    const rate = rateAt(logs, bike, r.start_at);
+    const kmpl = r.mileage_used_kmpl || mileage;
+    if (rate === r.fuel_price_used_paise && r.mileage_used_kmpl) continue;
+    const f = computeFuelForDistance(r.distance_m, kmpl, rate);
+    stmts.push(env.DB.prepare(
+      "UPDATE rides SET mileage_used_kmpl = ?, fuel_price_used_paise = ?, est_fuel_ml = ?, est_fuel_cost_paise = ? WHERE id = ?"
+    ).bind(kmpl ?? null, rate, f.est_fuel_ml, f.est_fuel_cost_paise, r.id));
+  }
+  for (let i = 0; i < stmts.length; i += 50) await env.DB.batch(stmts.slice(i, i + 50));
+}
+
+/** Everything spent on and earned with a bike since it was added. */
+async function getLifetime(env, bikeId) {
+  const one = async (sql) => (await env.DB.prepare(sql).bind(bikeId).first()) || {};
+  const [fuel, maint, exp, docs, jobs, income, rides] = await Promise.all([
+    one("SELECT COALESCE(SUM(amount_paise),0) AS p, COALESCE(SUM(qty_ml),0) AS ml, MIN(business_date) AS d FROM fuel_logs WHERE bike_id = ?"),
+    one("SELECT COALESCE(SUM(total_paise),0) AS p, MIN(business_date) AS d FROM maintenance_bills WHERE bike_id = ?"),
+    one("SELECT COALESCE(SUM(amount_paise),0) AS p, MIN(business_date) AS d FROM ride_expenses WHERE bike_id = ?"),
+    one("SELECT COALESCE(SUM(cost_paise),0) AS p FROM documents WHERE bike_id = ?"),
+    one("SELECT COALESCE(SUM(net_receipts_paise),0) AS p, COALESCE(SUM(tolls_paise + parking_paise + other_cost_paise),0) AS c, MIN(business_date) AS d FROM ride_jobs WHERE bike_id = ?"),
+    one("SELECT COALESCE(SUM(amount_paise),0) AS p, MIN(business_date) AS d FROM income_entries WHERE bike_id = ?"),
+    one("SELECT COALESCE(SUM(distance_m),0) AS m, COUNT(*) AS n, MIN(business_date) AS d FROM rides WHERE bike_id = ? AND status != 'open'"),
+  ]);
+  const other = exp.p + docs.p + jobs.c;
+  const spent = fuel.p + maint.p + other;
+  const earned = jobs.p + income.p;
+  const since = [fuel.d, maint.d, exp.d, jobs.d, income.d, rides.d].filter(Boolean).sort()[0] || null;
+  return {
+    since,
+    fuel_paise: fuel.p, fuel_ml: fuel.ml, maint_paise: maint.p, other_paise: other,
+    spent_paise: spent, income_paise: earned, balance_paise: earned - spent,
+    distance_m: rides.m, trips: rides.n,
+  };
+}
+
+async function sumIncome(env, bikeId, datePrefix) {
+  const [jobs, inc] = await Promise.all([
+    env.DB.prepare("SELECT COALESCE(SUM(net_receipts_paise),0) AS p FROM ride_jobs WHERE bike_id = ? AND business_date LIKE ?").bind(bikeId, datePrefix + "%").first(),
+    env.DB.prepare("SELECT COALESCE(SUM(amount_paise),0) AS p FROM income_entries WHERE bike_id = ? AND business_date LIKE ?").bind(bikeId, datePrefix + "%").first(),
+  ]);
+  return (jobs?.p || 0) + (inc?.p || 0);
+}
+
 async function getOpenRide(env, bikeId) {
   return (await env.DB.prepare(
     "SELECT * FROM rides WHERE bike_id = ? AND status = 'open' LIMIT 1"
@@ -383,7 +471,7 @@ function computeFuelAnalytics(bike, fuelLogsDesc, latestOdoM) {
 
   // Last known fuel price (from latest fuel log or bike default)
   const latestByTime = [...fuelLogsDesc].sort((a, b) => (b.filled_at || "").localeCompare(a.filled_at || ""))[0] || null;
-  const activeFuelPricePaise = bike.default_fuel_price_paise || latestByTime?.rate_paise || null;
+  const activeFuelPricePaise = latestByTime?.rate_paise || bike.default_fuel_price_paise || null;
 
   // Estimate remaining petrol in tank (only when we have a credible baseline)
   let estFuelMl = null;
@@ -393,13 +481,18 @@ function computeFuelAnalytics(bike, fuelLogsDesc, latestOdoM) {
   let needsCheck = false;
 
   const tankCapMl = bike.tank_capacity_ml || null;
-  const lastFullLog = [...odoLogs].reverse().find((l) => l.is_full_tank === 1);
+  // Fills without a meter reading sit on the same scale through their estimated position.
+  const placed = fuelLogsDesc
+    .map((f) => ({ ...f, pos: f.odo_m ?? f.gps_total_m ?? null }))
+    .filter((f) => f.pos !== null)
+    .sort((a, b) => a.pos - b.pos || (a.filled_at || "").localeCompare(b.filled_at || ""));
+  const lastFullLog = [...placed].reverse().find((l) => l.is_full_tank === 1);
 
   if (latestOdoM !== null && latestOdoM !== undefined && lastFullLog && tankCapMl) {
-    const addedAfterMl = odoLogs
-      .filter((l) => l.odo_m > lastFullLog.odo_m || (l.odo_m === lastFullLog.odo_m && (l.filled_at || "") > (lastFullLog.filled_at || "")))
+    const addedAfterMl = placed
+      .filter((l) => l.pos > lastFullLog.pos || (l.pos === lastFullLog.pos && (l.filled_at || "") > (lastFullLog.filled_at || "")))
       .reduce((sum, l) => sum + l.qty_ml, 0);
-    const drivenM = Math.max(0, latestOdoM - lastFullLog.odo_m);
+    const drivenM = Math.max(0, latestOdoM - lastFullLog.pos);
     if (activeMileageKmpl && activeMileageKmpl > 0) {
       const usedMl = Math.round(((drivenM / 1000) / activeMileageKmpl) * 1000);
       estFuelMl = tankCapMl + addedAfterMl - usedMl;
@@ -409,7 +502,7 @@ function computeFuelAnalytics(bike, fuelLogsDesc, latestOdoM) {
       estBasis = "no_mileage_yet";
     }
   } else if (latestOdoM !== null && latestOdoM !== undefined && bike.initial_fuel_ml !== null && bike.initial_fuel_ml !== undefined) {
-    const addedAfterMl = odoLogs.reduce((sum, l) => sum + l.qty_ml, 0);
+    const addedAfterMl = placed.reduce((sum, l) => sum + l.qty_ml, 0);
     const drivenM = Math.max(0, latestOdoM - (bike.initial_odo_m || 0));
     if (activeMileageKmpl && activeMileageKmpl > 0) {
       const usedMl = Math.round(((drivenM / 1000) / activeMileageKmpl) * 1000);
@@ -419,6 +512,12 @@ function computeFuelAnalytics(bike, fuelLogsDesc, latestOdoM) {
       estFuelMl = bike.initial_fuel_ml + addedAfterMl;
       estBasis = "no_mileage_yet";
     }
+  } else if (latestOdoM !== null && latestOdoM !== undefined && placed.length > 0 && activeMileageKmpl > 0) {
+    // Only part fills so far: count from the first one, as if the tank was empty before it.
+    const addedMl = placed.reduce((sum, l) => sum + l.qty_ml, 0);
+    const drivenM = Math.max(0, latestOdoM - placed[0].pos);
+    estFuelMl = Math.max(0, addedMl - Math.round((drivenM / activeMileageKmpl)));
+    estBasis = "part_fills_only";
   }
 
   if (estFuelMl !== null) {
@@ -513,6 +612,25 @@ function haversineM(lat1, lng1, lat2, lng2) {
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
+/** Allows 8 wrong PINs per network in 15 minutes, and 40 in all. */
+const PIN_LIMITS = [["ip", 8], ["all", 40]];
+const PIN_WINDOW_SEC = 15 * 60;
+function pinBuckets(request) {
+  const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+  return PIN_LIMITS.map(([scope, max]) => ({ key: `pin:${scope === "ip" ? ip : "all"}`, max }));
+}
+async function pinBlocked(request, env) {
+  for (const b of pinBuckets(request)) {
+    const row = await env.DB.prepare("SELECT window_start, count FROM rate_limits WHERE bucket_key = ?").bind(b.key).first();
+    if (row && row.count >= b.max && Date.now() - new Date(row.window_start).getTime() < PIN_WINDOW_SEC * 1000) return true;
+  }
+  return false;
+}
+async function countWrongPin(request, env) {
+  for (const b of pinBuckets(request)) await checkRateLimit(env, b.key, b.max, PIN_WINDOW_SEC);
+}
+const PIN_BLOCKED_MSG = "Too many wrong PINs. Try again in 15 minutes.";
+
 async function checkRateLimit(env, bucketKey, maxRequests, windowSeconds = 60) {
   const now = Date.now();
   const row = await env.DB.prepare("SELECT window_start, count FROM rate_limits WHERE bucket_key = ?").bind(bucketKey).first();
@@ -592,7 +710,7 @@ async function buildAlerts(env, filterBikeId = null) {
 
   for (const bike of bikes) {
     const latest = await getLatestReading(env, bike.id);
-    const odoM = latest ? latest.odo_m : (bike.meter_working === 0 ? null : bike.initial_odo_m);
+    const odoM = await getCurrentOdoM(env, bike, latest);
 
     // Unclosed ride from previous date
     const openRide = await getOpenRide(env, bike.id);
@@ -667,19 +785,40 @@ async function buildAlerts(env, filterBikeId = null) {
 }
 
 // ---------- Encrypted API Integrations Vault (AES-256-GCM) ----------
+
+
+const DEFAULT_CLAUDE_MODEL = "claude-opus-5-6";
+const CLAUDE_MODELS = [
+  { id: "claude-opus-5-6", label: "Claude Opus 5.6 (Most accurate)" },
+  { id: "claude-sonnet-5-6", label: "Claude Sonnet 5.6 (Half the cost)" },
+  { id: "claude-haiku-5-5", label: "Claude Haiku 5.5 (Lowest cost)" },
+];
+
 const INTEGRATION_DEFS = {
-  anthropic: { label: "Anthropic Claude API", envFallback: "ANTHROPIC_API_KEY", defaultModel: "claude-sonnet-4-20250514", requiresApkRebuild: false },
-  google_maps_android: { label: "Google Maps SDK for Android", envFallback: "MAPS_API_KEY", defaultModel: null, requiresApkRebuild: true },
+  anthropic: { label: "Anthropic Claude API", envFallback: "ANTHROPIC_API_KEY", defaultModel: DEFAULT_CLAUDE_MODEL, requiresApkRebuild: false },
   google_routes: { label: "Google Routes API", envFallback: "GOOGLE_ROUTES_API_KEY", defaultModel: null, requiresApkRebuild: false },
   google_places: { label: "Google Places API", envFallback: "GOOGLE_PLACES_API_KEY", defaultModel: null, requiresApkRebuild: false },
   google_geocoding: { label: "Google Geocoding API", envFallback: "GOOGLE_GEOCODING_API_KEY", defaultModel: null, requiresApkRebuild: false },
 };
 
-const CLAUDE_MODELS = [
-  { id: "claude-sonnet-4-20250514", label: "Claude Sonnet 4 (Balanced)" },
-  { id: "claude-3-7-sonnet-latest", label: "Claude 3.7 Sonnet (Fast OCR)" },
-  { id: "claude-3-5-haiku-latest", label: "Claude 3.5 Haiku (Low cost)" },
-];
+/** A stored model that is no longer offered falls back to the default. */
+function claudeModel(id) {
+  return CLAUDE_MODELS.some((m) => m.id === id) ? id : DEFAULT_CLAUDE_MODEL;
+}
+
+async function postClaude(apiKey, body) {
+  const headers = {
+    "Content-Type": "application/json",
+    "x-api-key": apiKey,
+    "anthropic-version": "2026-10-21",
+  };
+  // If a safety check declines the request, let the API retry on its own fallback.
+  if (body.model !== "claude-haiku-5-5") {
+    headers["anthropic-beta"] = "server-side-fallback-2026-07-01";
+    body = { ...body, fallbacks: "default" };
+  }
+  return fetch("https://api.anthropic.com/v1/messages", { method: "POST", headers, body: JSON.stringify(body) });
+}
 
 function bytesToB64(bytes) {
   let bin = "";
@@ -781,22 +920,16 @@ async function probeIntegrationKey(id, apiKey, modelId) {
   if (!apiKey) return { ok: false, status: "not_configured", error: "No API key configured." };
   try {
     if (id === "anthropic") {
-      const resp = await fetch("https://api.anthropic.com/v1/messages", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-api-key": apiKey,
-          "anthropic-version": "2023-06-01",
-        },
-        body: JSON.stringify({
-          model: modelId || "claude-sonnet-4-20250514",
-          max_tokens: 8,
-          messages: [{ role: "user", content: "Reply OK" }],
-        }),
+      const resp = await postClaude(apiKey, {
+        model: claudeModel(modelId),
+        max_tokens: 256,
+        output_config: { effort: "low" },
+        messages: [{ role: "user", content: "Reply OK" }],
       });
       if (resp.ok) return { ok: true, status: "connected", error: null };
-      const msg = resp.status === 401 ? "Invalid Anthropic API key (HTTP 401)." : `Anthropic returned HTTP ${resp.status}.`;
-      return { ok: false, status: resp.status === 401 ? "invalid" : "error", error: msg };
+      const detail = (await resp.json().catch(() => null))?.error?.message;
+      if (resp.status === 401) return { ok: false, status: "invalid", error: "Claude did not accept this API key." };
+      return { ok: false, status: "error", error: `Claude: ${String(detail || `HTTP ${resp.status}`).slice(0, 160)}` };
     }
     if (id === "google_routes") {
       const resp = await fetch("https://routes.googleapis.com/directions/v2:computeRoutes", {
@@ -834,12 +967,6 @@ async function probeIntegrationKey(id, apiKey, modelId) {
       if (resp.ok) return { ok: true, status: "connected", error: null };
       return { ok: false, status: resp.status === 403 ? "invalid" : "error", error: `Places API returned HTTP ${resp.status}.` };
     }
-    if (id === "google_maps_android") {
-      // Android SDK key is bound to package/SHA-1 and injected at APK build time.
-      const fmtErr = validateKeyFormat(id, apiKey);
-      if (fmtErr) return { ok: false, status: "invalid", error: fmtErr };
-      return { ok: true, status: "pending_update", error: null };
-    }
     return { ok: false, status: "error", error: "Unknown integration." };
   } catch (e) {
     return { ok: false, status: "error", error: `Connection test failed: ${String(e?.message || e).slice(0, 100)}` };
@@ -867,7 +994,7 @@ async function getAiQuota(env) {
     monthly_limit: monthlyLimit,
     used_this_month: monthlyUsed,
     enabled: resolved.enabled,
-    model_id: row?.model_id || env.CLAUDE_MODEL || "claude-sonnet-4-20250514",
+    model_id: claudeModel(row?.model_id || env.CLAUDE_MODEL),
     available_models: CLAUDE_MODELS,
     claude_configured: !!(resolved.key && resolved.enabled),
     key_source: resolved.source,
@@ -897,34 +1024,101 @@ async function bumpAiQuota(env, today, prevUsed, feature = "ocr", modelId = null
   await env.DB.batch(stmts);
 }
 
-async function callClaude(env, messages, systemPrompt, maxTokens = 700, overrideModel = null) {
+async function callClaude(env, messages, systemPrompt, { schema = null, effort = "low", maxTokens = 6000 } = {}) {
   const resolved = await getIntegrationSecret(env, "anthropic");
   if (!resolved.key || !resolved.enabled) {
     throw new Error("Claude API is disabled or not configured.");
   }
-  const model = overrideModel || resolved.row?.model_id || env.CLAUDE_MODEL || "claude-sonnet-4-20250514";
-  const res = await fetch("https://api.anthropic.com/v1/messages", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "x-api-key": resolved.key,
-      "anthropic-version": "2023-06-01",
+  const model = claudeModel(resolved.row?.model_id || env.CLAUDE_MODEL);
+  const res = await postClaude(resolved.key, {
+    model,
+    max_tokens: maxTokens,
+    system: systemPrompt,
+    messages,
+    output_config: {
+      effort,
+      ...(schema ? { format: { type: "json_schema", schema } } : {}),
     },
-    body: JSON.stringify({
-      model,
-      max_tokens: maxTokens,
-      system: systemPrompt,
-      messages,
-    }),
   });
+  const data = await res.json().catch(() => null);
   if (!res.ok) {
-    const t = await res.text().catch(() => "");
-    throw new Error(`Claude API HTTP ${res.status}: ${t.slice(0, 180)}`);
+    throw new ClaudeError(res.status, String(data?.error?.message || "").slice(0, 180));
   }
-  const data = await res.json();
+  // Only a normal end carries a complete, schema-valid answer.
+  if (data?.stop_reason !== "end_turn") return { text: "", model };
   const text = (data.content || []).filter((c) => c.type === "text").map((c) => c.text).join("\n").trim();
   return { text, model };
 }
+
+class ClaudeError extends Error {
+  constructor(status, detail) {
+    super(`Claude API HTTP ${status}: ${detail}`);
+    this.status = status;
+    this.userMessage = status === 401
+      ? "Claude did not accept the saved API key. Add it again in More > API keys."
+      : status === 429 || status === 529
+        ? "Claude is busy right now. Try again in a minute."
+        : `Claude could not answer. ${detail}`.trim();
+  }
+}
+
+const orNull = (type) => ({ type: [type, "null"] });
+function objectSchema(properties) {
+  return { type: "object", properties, required: Object.keys(properties), additionalProperties: false };
+}
+const BILL_ITEMS = {
+  type: "array",
+  items: objectSchema({ item_name: { type: "string" }, qty: { type: "number" }, unit_rate: { type: "number" } }),
+};
+/** What each kind of photo is read for. */
+const OCR_TASKS = {
+  meter: {
+    prompt: "This is a motorcycle dashboard. Read only the TOTAL odometer (ODO) in kilometres, never TRIP A/B, speed or clock. Use null if it is not clearly readable.",
+    schema: objectSchema({ odo_km: orNull("number") }),
+  },
+  pump: {
+    prompt: "This is an Indian petrol pump display. Read the sale amount in rupees, the litres and the rate per litre. Use null for anything not clearly readable.",
+    schema: objectSchema({ amount: orNull("number"), qty_l: orNull("number"), rate: orNull("number") }),
+  },
+  receipt: {
+    prompt: "This is an Indian petrol receipt. Read the pump name, date (YYYY-MM-DD), bill number, litres, rate per litre and amount in rupees. Use null for anything not clearly readable.",
+    schema: objectSchema({
+      vendor_name: orNull("string"), date: orNull("string"), bill_number: orNull("string"),
+      qty_l: orNull("number"), rate: orNull("number"), amount: orNull("number"),
+    }),
+  },
+  maintenance_bill: {
+    prompt: "This is an Indian motorcycle garage or spare parts bill, possibly handwritten in English, Hindi or Marathi. Read the garage name, date (YYYY-MM-DD), bill number, labour, discount, total, and every part with its quantity and rate per unit in rupees. Write part names in English. Use null for anything not clearly readable.",
+    schema: objectSchema({
+      vendor_name: orNull("string"), date: orNull("string"), bill_number: orNull("string"),
+      labour: orNull("number"), discount: orNull("number"), total: orNull("number"), items: BILL_ITEMS,
+    }),
+  },
+  any_bill: {
+    prompt: "This is a photo of something a motorcycle owner paid for in India: a petrol pump display or receipt, a garage or spare parts bill (possibly handwritten in English, Hindi or Marathi), or another expense such as parking, toll or washing. Decide the kind and read it. For petrol fill qty_l and rate. For a garage bill list every part with quantity and rate per unit, and labour separately. Write part names in English. Dates are YYYY-MM-DD, money is rupees. Use null, or an empty list, for anything not clearly readable.",
+    schema: objectSchema({
+      kind: { type: "string", enum: ["fuel", "maintenance", "expense"] },
+      vendor_name: orNull("string"), date: orNull("string"), bill_number: orNull("string"),
+      qty_l: orNull("number"), rate: orNull("number"), amount: orNull("number"),
+      labour: orNull("number"), discount: orNull("number"), items: BILL_ITEMS,
+    }),
+  },
+  document: {
+    prompt: "This is an Indian vehicle document. Read its type, a short title, document number, vehicle number, issuer, dates (YYYY-MM-DD) and cost in rupees. Use null for anything not clearly readable.",
+    schema: objectSchema({
+      doc_type: { type: "string", enum: ["RC", "PUC", "INSURANCE", "LICENSE", "INVOICE", "WARRANTY", "OTHER"] },
+      title: orNull("string"), doc_number: orNull("string"), vehicle_number: orNull("string"),
+      issuer: orNull("string"), issue_date: orNull("string"), valid_from: orNull("string"),
+      expiry_date: orNull("string"), cost: orNull("number"),
+    }),
+  },
+};
+const VOICE_SCHEMA = objectSchema({
+  intent: { type: "string", enum: ["refuel", "ride_start", "ride_close", "stop", "maintenance", "income", "expense", "note"] },
+  place: orNull("string"), qty_l: orNull("number"), rate: orNull("number"), amount: orNull("number"),
+  odo_km: orNull("number"), is_full_tank: orNull("boolean"), item_name: orNull("string"),
+  vendor_name: orNull("string"), note: orNull("string"),
+});
 
 function extractJsonObject(text) {
   const match = text.match(/\{[\s\S]*\}/);
@@ -964,7 +1158,12 @@ function parseVoiceLocally(rawText) {
   const isClose = /बंद|close|stop|घरी\s*आलो|पोहोचलो|end/.test(norm);
   const isStart = /सुरू|start|निघालो|open/.test(norm);
 
-  if (isFuel) result.intent = "refuel";
+  const isIncome = /कमाई|कमावले|भाडे\s*मिळाले|मिळाले|income|earned|earning|received/.test(norm);
+  const isExpense = /पार्किंग|parking|टोल|toll|धुलाई|wash/.test(norm);
+
+  if (isIncome) result.intent = "income";
+  else if (isFuel) result.intent = "refuel";
+  else if (isExpense) result.intent = "expense";
   else if (isMaint) result.intent = "maintenance";
   else if (isClose) result.intent = "ride_close";
   else if (isStart) result.intent = "ride_start";
@@ -1052,13 +1251,17 @@ export default {
       }
 
       if (path === "/api/auth/login" && method === "POST") {
+        if (await pinBlocked(request, env)) return errRes(PIN_BLOCKED_MSG, 429);
         const body = await request.json();
         const pin = toAsciiDigits(String(body.pin || "")).trim();
         const saltRow = await env.DB.prepare("SELECT value FROM app_config WHERE key = 'pin_salt'").first();
         const hashRow = await env.DB.prepare("SELECT value FROM app_config WHERE key = 'pin_hash'").first();
         if (!saltRow?.value || !hashRow?.value) return errRes("Please set up a PIN first.", 400);
         const computed = await hashPin(pin, saltRow.value);
-        if (!timingSafeEq(computed, hashRow.value)) return errRes("Incorrect PIN. Please try again.", 401);
+        if (!timingSafeEq(computed, hashRow.value)) {
+          await countWrongPin(request, env);
+          return errRes("Incorrect PIN. Please try again.", 401);
+        }
         const secret = await getSessionSecret(env);
         const token = await signToken({ role: "owner", iat: Math.floor(Date.now() / 1000), exp: Math.floor(Date.now() / 1000) + SESSION_TTL_SEC }, secret);
         return jsonRes({ ok: true, authenticated: true }, 200, { "Set-Cookie": buildSessionCookie(token) });
@@ -1080,13 +1283,17 @@ export default {
 
       // ---------- Step-Up PIN Verification (required before API key changes) ----------
       if (path === "/api/auth/verify-pin" && method === "POST") {
+        if (await pinBlocked(request, env)) return errRes(PIN_BLOCKED_MSG, 429);
         const body = await request.json();
         const pin = toAsciiDigits(String(body.pin || "")).trim();
         const saltRow = await env.DB.prepare("SELECT value FROM app_config WHERE key = 'pin_salt'").first();
         const hashRow = await env.DB.prepare("SELECT value FROM app_config WHERE key = 'pin_hash'").first();
         if (!saltRow?.value || !hashRow?.value) return errRes("PIN is not configured.", 400);
         const computed = await hashPin(pin, saltRow.value);
-        if (!timingSafeEq(computed, hashRow.value)) return errRes("Incorrect PIN.", 401);
+        if (!timingSafeEq(computed, hashRow.value)) {
+          await countWrongPin(request, env);
+          return errRes("Incorrect PIN.", 401);
+        }
         const secret = await getSessionSecret(env);
         const exp = Math.floor(Date.now() / 1000) + 300; // 5 minutes
         const stepUpToken = await signToken({ role: "owner", scope: "credentials_write", exp }, secret);
@@ -1095,6 +1302,7 @@ export default {
 
       // ---------- Change PIN ----------
       if (path === "/api/auth/change-pin" && method === "POST") {
+        if (await pinBlocked(request, env)) return errRes(PIN_BLOCKED_MSG, 429);
         const body = await request.json();
         const oldPin = toAsciiDigits(String(body.old_pin || "")).trim();
         const newPin = toAsciiDigits(String(body.new_pin || "")).trim();
@@ -1102,7 +1310,10 @@ export default {
         const saltRow = await env.DB.prepare("SELECT value FROM app_config WHERE key = 'pin_salt'").first();
         const hashRow = await env.DB.prepare("SELECT value FROM app_config WHERE key = 'pin_hash'").first();
         const oldHash = await hashPin(oldPin, saltRow.value);
-        if (!timingSafeEq(oldHash, hashRow.value)) return errRes("Current PIN is incorrect.", 401);
+        if (!timingSafeEq(oldHash, hashRow.value)) {
+          await countWrongPin(request, env);
+          return errRes("Current PIN is incorrect.", 401);
+        }
         const newSalt = toHex(crypto.getRandomValues(new Uint8Array(16)));
         const newHash = await hashPin(newPin, newSalt);
         const ts = nowIso();
@@ -1184,7 +1395,7 @@ export default {
             enabled: row ? row.enabled === 1 : true,
             status,
             requires_apk_rebuild: def.requiresApkRebuild,
-            model_id: row?.model_id || def.defaultModel,
+            model_id: id === "anthropic" ? claudeModel(row?.model_id) : null,
             available_models: id === "anthropic" ? CLAUDE_MODELS : [],
             monthly_limit: row?.monthly_limit ?? 500,
             used_this_month: (row?.usage_month === month) ? (row?.used_this_month ?? 0) : 0,
@@ -1194,6 +1405,41 @@ export default {
           });
         }
         return jsonRes({ ok: true, master_key_configured: masterConfigured, integrations: out });
+      }
+
+      // One Google Maps Platform key usually serves all three services: test each and
+      // keep the key for the ones that accept it.
+      if (path === "/api/integrations/google" && method === "PUT") {
+        if (!(await verifyStepUpToken(request, env))) {
+          return errRes("Verify your PIN first to change API keys.", 403, { needs_step_up: true });
+        }
+        if (!(await importMasterKey(env))) return errRes("The server cannot store keys yet.", 503, { needs_master_key: true });
+        const body = await request.json();
+        const rawKey = String(body.api_key || "").trim();
+        const ids = Object.keys(INTEGRATION_DEFS).filter((k) => k.startsWith("google_"));
+        const fmtErr = validateKeyFormat(ids[0], rawKey);
+        if (fmtErr) return errRes(fmtErr, 400);
+        const services = await Promise.all(ids.map(async (id) => ({
+          id, label: INTEGRATION_DEFS[id].label, ...(await probeIntegrationKey(id, rawKey, null)),
+        })));
+        const ts = nowIso();
+        const stmts = [];
+        for (const r of services.filter((x) => x.ok)) {
+          const enc = await encryptSecret(env, rawKey);
+          stmts.push(env.DB.prepare(`INSERT INTO integrations
+            (id, encrypted_key_b64, iv_b64, masked_key, enabled, status, last_tested_at, last_error, updated_at)
+            VALUES (?, ?, ?, ?, 1, 'connected', ?, NULL, ?)
+            ON CONFLICT(id) DO UPDATE SET encrypted_key_b64 = excluded.encrypted_key_b64, iv_b64 = excluded.iv_b64,
+              masked_key = excluded.masked_key, enabled = 1, status = 'connected', last_tested_at = excluded.last_tested_at,
+              last_error = NULL, updated_at = excluded.updated_at`)
+            .bind(r.id, enc.encrypted_key_b64, enc.iv_b64, maskApiKey(rawKey), ts, ts));
+        }
+        if (stmts.length > 0) await env.DB.batch(stmts);
+        logEvent("google_key_updated", { accepted: services.filter((x) => x.ok).map((x) => x.id) });
+        if (stmts.length === 0) {
+          return errRes(services[0].error || "Google did not accept this key.", 422, { services });
+        }
+        return jsonRes({ ok: true, services });
       }
 
       if (path.match(/^\/api\/integrations\/[^/]+$/) && method === "PUT") {
@@ -1215,7 +1461,7 @@ export default {
         const fmtErr = validateKeyFormat(id, rawKey);
         if (fmtErr) return errRes(fmtErr, 400);
 
-        const modelId = body.model_id || def.defaultModel || null;
+        const modelId = id === "anthropic" ? claudeModel(body.model_id) : null;
         // Validate replacement key BEFORE activating it — preserve existing working key if validation fails!
         const skipProbe = body.skip_probe === true;
         let testStatus = def.requiresApkRebuild ? "pending_update" : "connected";
@@ -1310,7 +1556,7 @@ export default {
         const existing = await getIntegrationRow(env, "anthropic");
         const modelId = body.model_id && CLAUDE_MODELS.some((m) => m.id === body.model_id)
           ? body.model_id
-          : (existing?.model_id || "claude-sonnet-4-20250514");
+          : claudeModel(existing?.model_id);
         const monthlyLimit = Math.max(10, Math.min(10000, Math.round(parseNum(body.monthly_limit) ?? existing?.monthly_limit ?? 500)));
         const enabled = body.enabled === undefined ? (existing ? existing.enabled : 1) : (body.enabled ? 1 : 0);
         const ts = nowIso();
@@ -1343,7 +1589,7 @@ export default {
           return errRes(`Daily AI limit (${q.limit}) reached. Please enter values manually.`, 429);
         }
         const body = await request.json();
-        const task = body.task || "meter"; // meter | pump | receipt | document | maintenance_bill
+        const task = body.task || "meter"; // a key of OCR_TASKS
         let mediaType = body.mime_type || "image/jpeg";
         let b64 = body.data_base64 || "";
         if (b64.includes(",")) {
@@ -1362,23 +1608,16 @@ export default {
         }
         if (!b64) return errRes("No photo provided.");
 
-        const prompts = {
-          meter: `Read motorcycle dashboard/odometer photos. Extract ONLY TOTAL ODOMETER (ODO), not TRIP A/B or clock. Return strictly JSON: {"odo_km": number|null, "raw_text": string, "confidence": "high"|"medium"|"low", "warning_mr": string|null, "warning_en": string|null}`,
-          pump: `Read Indian petrol pump dispenser displays. Extract sale amount (₹), litres (L), rate (₹/L). Return strictly JSON: {"amount": number|null, "qty_l": number|null, "rate": number|null, "confidence": "high"|"medium"|"low", "warning_mr": string|null, "warning_en": string|null}`,
-          receipt: `Read Indian petrol pump or slip receipts. Return strictly JSON: {"vendor_name": string|null, "date": string|null, "bill_number": string|null, "qty_l": number|null, "rate": number|null, "amount": number|null, "confidence": "high"|"medium"|"low", "warning_mr": string|null, "warning_en": string|null}`,
-          maintenance_bill: `Read Indian motorcycle garage repair bills. Extract vendor, date (YYYY-MM-DD), bill number, labour charge, discount, total, and parts list. Return strictly JSON: {"vendor_name": string|null, "date": string|null, "bill_number": string|null, "labour": number|null, "discount": number|null, "total": number|null, "items": [{"item_name": string, "qty": number, "unit_rate": number}], "confidence": "high"|"medium"|"low", "warning_mr": string|null, "warning_en": string|null}`,
-          document: `Read Indian vehicle documents (RC, PUC, Insurance, License). Return strictly JSON: {"doc_type": "RC"|"PUC"|"INSURANCE"|"LICENSE"|"INVOICE"|"WARRANTY"|"OTHER", "title": string|null, "doc_number": string|null, "vehicle_number": string|null, "issuer": string|null, "issue_date": string|null, "valid_from": string|null, "expiry_date": string|null, "cost": number|null, "confidence": "high"|"medium"|"low", "warning_mr": string|null, "warning_en": string|null}`,
-        };
-
         const contentBlock = mediaType === "application/pdf"
           ? { type: "document", source: { type: "base64", media_type: "application/pdf", data: b64 } }
           : { type: "image", source: { type: "base64", media_type: mediaType, data: b64 } };
 
+        const spec = OCR_TASKS[task] || OCR_TASKS.meter;
         const aiResp = await callClaude(
           env,
-          [{ role: "user", content: [contentBlock, { type: "text", text: prompts[task] || prompts.meter }] }],
-          "You are a precise OCR extraction assistant for an Indian motorcycle log app. Always return ONLY a single valid JSON object.",
-          650
+          [{ role: "user", content: [contentBlock, { type: "text", text: spec.prompt }] }],
+          "You read photos for a motorcycle log app. Report only what is visible; never guess a value.",
+          { schema: spec.schema }
         );
         const parsed = extractJsonObject(aiResp.text);
         await bumpAiQuota(env, q.today, q.used, `ocr_${task}`, aiResp.model, !!parsed);
@@ -1398,13 +1637,10 @@ export default {
               env,
               [{
                 role: "user",
-                content: `Parse this Marathi/Hindi/English voice note from a motorcycle rider into structured JSON.
-Voice note: "${transcript}"
-Return strictly JSON:
-{"intent": "refuel"|"ride_start"|"ride_close"|"stop"|"maintenance"|"note", "place": string|null, "qty_l": number|null, "rate": number|null, "amount": number|null, "odo_km": number|null, "is_full_tank": boolean|null, "item_name": string|null, "vendor_name": string|null, "note": string}`
+                content: `Voice note from a motorcycle rider, in Marathi, Hindi or English:\n<note>${transcript}</note>\nFill the fields it mentions and use null for the rest. Money earned with the bike is "income"; parking, toll and similar are "expense".`,
               }],
-              "Return ONLY valid JSON. Understand Marathi spoken numbers (अडीच=2.5, दीड=1.5, साडे पाच=5.5).",
-              400
+              "Understand Marathi spoken numbers (अडीच=2.5, दीड=1.5, साडे पाच=5.5).",
+              { schema: VOICE_SCHEMA }
             );
             await bumpAiQuota(env, q.today, q.used, "voice_parse", aiResp.model, true);
             const parsed = extractJsonObject(aiResp.text);
@@ -1465,9 +1701,10 @@ Return strictly JSON:
           env,
           [{ role: "user", content: `Analyze topic "${topic}" using this real monthly summary JSON:\n${JSON.stringify(snapshot)}` }],
           sysPrompt,
-          450
+          { effort: "medium" }
         );
-        await bumpAiQuota(env, q.today, q.used, `analyze_${topic}`, aiResp.model, true);
+        await bumpAiQuota(env, q.today, q.used, `analyze_${topic}`, aiResp.model, !!aiResp.text);
+        if (!aiResp.text) return errRes("Claude could not answer this time. Try again.", 502);
         return jsonRes({ ok: true, topic, lang, model: aiResp.model, analysis: aiResp.text, snapshot });
       }
 
@@ -1666,7 +1903,14 @@ Return strictly JSON:
         const fuelLogsRes = await env.DB.prepare(
           "SELECT * FROM fuel_logs WHERE bike_id = ? ORDER BY COALESCE(odo_m, -1) DESC, filled_at DESC"
         ).bind(bike.id).all();
-        const fuelAnalytics = computeFuelAnalytics(bike, fuelLogsRes.results || [], latestOdoM);
+        const currentOdoM = await getCurrentOdoM(env, bike, latestReading);
+        const fuelAnalytics = computeFuelAnalytics(bike, fuelLogsRes.results || [], currentOdoM);
+        const [lifetime, todayIncomePaise, monthIncomePaise, monthOther] = await Promise.all([
+          getLifetime(env, bike.id),
+          sumIncome(env, bike.id, today),
+          sumIncome(env, bike.id, monthPrefix),
+          env.DB.prepare("SELECT COALESCE(SUM(amount_paise),0) AS p FROM ride_expenses WHERE bike_id = ? AND business_date LIKE ?").bind(bike.id, monthPrefix + "%").first(),
+        ]);
 
         const recRides = await env.DB.prepare(
           "SELECT id, 'ride' AS kind, business_date, start_at AS ts, start_odo_m, end_odo_m, distance_m, gps_distance_m, distance_source, ride_purpose, start_place, end_place, status, close_method FROM rides WHERE bike_id = ? ORDER BY start_at DESC LIMIT 5"
@@ -1689,9 +1933,12 @@ Return strictly JSON:
           selected_bike: bike,
           latest_reading: latestReading,
           latest_odo_m: latestOdoM,
+          current_odo_m: currentOdoM,
+          lifetime,
+          today_income_paise: todayIncomePaise,
           total_gps_m: totalGpsM,
           virtual_odo_m: virtualOdoM,
-          open_ride: openRide,
+          open_ride: openRide ? { ...openRide, trip_no: await getTripNo(env, openRide) } : null,
           today_completed_m: todayCompletedM,
           today_ride_count: todayRides.length,
           today_est_fuel_paise: todayEstFuelPaise,
@@ -1704,6 +1951,8 @@ Return strictly JSON:
             fuel_paise: monthFuelRes?.amt || 0,
             fuel_ml: monthFuelRes?.qty || 0,
             maint_paise: monthMaintRes?.amt || 0,
+            other_paise: monthOther?.p || 0,
+            income_paise: monthIncomePaise,
             net_earnings_paise: monthJobsRes?.net_earn || 0,
             net_receipts_paise: monthJobsRes?.net_rcpt || 0,
           },
@@ -1879,7 +2128,7 @@ Return strictly JSON:
         ]);
         return jsonRes({
           ok: true,
-          ride: { ...ride, stops: safeJsonParse(ride.stops_json, []) },
+          ride: { ...ride, trip_no: await getTripNo(env, ride), stops: safeJsonParse(ride.stops_json, []) },
           jobs: jobsR.results || [],
           expenses: expR.results || [],
           fuel_logs: fuelR.results || [],
@@ -1907,7 +2156,7 @@ Return strictly JSON:
         const ride = await env.DB.prepare("SELECT * FROM rides WHERE id = ?").bind(rideId).first();
         if (!ride) return errRes("Ride not found.", 404);
         if (ride.status !== "open") {
-          const resp = { ok: true, ride, already_closed: true, distance_m: ride.distance_m };
+          const resp = { ok: true, ride: { ...ride, trip_no: await getTripNo(env, ride) }, already_closed: true, distance_m: ride.distance_m };
           return jsonRes(resp, 200);
         }
         const body = await request.json();
@@ -1954,10 +2203,11 @@ Return strictly JSON:
 
         const fuelLogsRes = await env.DB.prepare("SELECT * FROM fuel_logs WHERE bike_id = ? ORDER BY filled_at DESC LIMIT 50").bind(ride.bike_id).all();
         const fa = computeFuelAnalytics(bike || {}, fuelLogsRes.results || [], odoM);
+        const rateThen = rateAt(fuelLogsRes.results || [], bike || {}, ride.start_at);
         const mileageUsed = parseNum(body.mileage_used_kmpl) ?? fa.active_mileage_kmpl;
         const fuelPriceUsed = body.fuel_price_used_paise !== undefined && body.fuel_price_used_paise !== null
           ? Math.round(parseNum(body.fuel_price_used_paise))
-          : (body.fuel_price_rs !== undefined && body.fuel_price_rs !== "" ? rsToPaise(body.fuel_price_rs) : fa.active_fuel_price_paise);
+          : (body.fuel_price_rs !== undefined && body.fuel_price_rs !== "" ? rsToPaise(body.fuel_price_rs) : rateThen);
         const mileageBasis = body.mileage_basis || fa.mileage_basis;
         const { est_fuel_ml: estFuelMl, est_fuel_cost_paise: estFuelCostPaise } = computeFuelForDistance(finalDistM, mileageUsed, fuelPriceUsed);
 
@@ -1987,6 +2237,7 @@ Return strictly JSON:
             mileage_used_kmpl = ?, fuel_price_used_paise = ?, mileage_basis = ?,
             est_fuel_ml = ?, est_fuel_cost_paise = ?,
             status = 'closed', close_method = ?, note = COALESCE(?, note),
+            ride_purpose = COALESCE(?, ride_purpose), start_place = COALESCE(start_place, ?), track_polyline = COALESCE(?, track_polyline),
             version = version + 1, updated_at = ?
             WHERE id = ?`).bind(
             readingId, odoM, ts, body.place || ride.end_place || null,
@@ -1997,14 +2248,38 @@ Return strictly JSON:
             parseNum(body.gap_count) ?? ride.gap_count ?? 0,
             mileageUsed, fuelPriceUsed, mileageBasis,
             estFuelMl, estFuelCostPaise,
-            closeMethod, body.note || null, ts, rideId
+            closeMethod, body.note || null,
+            ["personal", "rapido", "other_work"].includes(body.ride_purpose) ? body.ride_purpose : null,
+            body.start_place || null,
+            typeof body.track_polyline === "string" && body.track_polyline.length <= 200000 ? body.track_polyline : null,
+            ts, rideId
           )
         );
         await env.DB.batch(stmts);
         const updated = await env.DB.prepare("SELECT * FROM rides WHERE id = ?").bind(rideId).first();
+        updated.trip_no = await getTripNo(env, updated);
         const resp = { ok: true, ride: updated, distance_m: finalDistM, gps_distance_m: gpsDistM, odo_distance_m: odoDistM, distance_source: distanceSource };
         await saveIdempotency(env, idemKey, resp, 200);
         return jsonRes(resp);
+      }
+
+      if (path.match(/^\/api\/rides\/[^/]+$/) && method === "DELETE") {
+        const rideId = path.split("/")[3];
+        const ride = await env.DB.prepare("SELECT * FROM rides WHERE id = ?").bind(rideId).first();
+        if (!ride) return jsonRes({ ok: true });
+        const chunks = (await env.DB.prepare("SELECT object_key FROM route_traces WHERE ride_id = ?").bind(rideId).all()).results || [];
+        for (const c of chunks) await env.MEDIA.delete(c.object_key);
+        await env.DB.batch([
+          env.DB.prepare("DELETE FROM route_traces WHERE ride_id = ?").bind(rideId),
+          env.DB.prepare("DELETE FROM ride_jobs WHERE ride_id = ?").bind(rideId),
+          // Money already spent or received stays; it just no longer belongs to a trip.
+          env.DB.prepare("UPDATE ride_expenses SET ride_id = NULL WHERE ride_id = ?").bind(rideId),
+          env.DB.prepare("UPDATE income_entries SET ride_id = NULL WHERE ride_id = ?").bind(rideId),
+          env.DB.prepare("UPDATE fuel_logs SET ride_id = NULL WHERE ride_id = ?").bind(rideId),
+          env.DB.prepare("DELETE FROM rides WHERE id = ?").bind(rideId),
+        ]);
+        await logAudit(env, "ride", rideId, "delete", { ...ride, track_polyline: undefined, planned_polyline: undefined }, null, "Deleted in app");
+        return jsonRes({ ok: true });
       }
 
       if (path.match(/^\/api\/rides\/[^/]+\/sync-summary$/) && method === "POST") {
@@ -2131,7 +2406,7 @@ Return strictly JSON:
         }
         await env.DB.batch([
           env.DB.prepare("DELETE FROM route_traces WHERE ride_id = ?").bind(rideId),
-          env.DB.prepare("UPDATE rides SET trace_deleted_at = ?, planned_polyline = NULL, updated_at = ? WHERE id = ?").bind(nowIso(), nowIso(), rideId),
+          env.DB.prepare("UPDATE rides SET trace_deleted_at = ?, planned_polyline = NULL, track_polyline = NULL, updated_at = ? WHERE id = ?").bind(nowIso(), nowIso(), rideId),
         ]);
         return jsonRes({ ok: true, deleted_chunks: (chunks.results || []).length });
       }
@@ -2277,7 +2552,7 @@ Return strictly JSON:
         const args = [...(bikeId ? [bikeId] : []), ...(month ? [month + "%"] : [])];
 
         const [ridesR, fuelR, billsR, expR] = await Promise.all([
-          env.DB.prepare(`SELECT * FROM rides WHERE ${whereBike} ${whereMonth} ORDER BY business_date DESC, start_at DESC LIMIT 200`).bind(...args).all(),
+          env.DB.prepare(`SELECT * FROM rides WHERE ${whereBike} ${whereMonth} ORDER BY business_date DESC, start_at DESC, id DESC LIMIT 600`).bind(...args).all(),
           env.DB.prepare(`SELECT * FROM fuel_logs WHERE ${whereBike} ${whereMonth} ORDER BY business_date DESC, filled_at DESC LIMIT 200`).bind(...args).all(),
           env.DB.prepare(`SELECT * FROM maintenance_bills WHERE ${whereBike} ${whereMonth} ORDER BY business_date DESC, created_at DESC LIMIT 200`).bind(...args).all(),
           env.DB.prepare(`SELECT * FROM ride_expenses WHERE ${whereBike} ${whereMonth} ORDER BY business_date DESC, created_at DESC LIMIT 200`).bind(...args).all(),
@@ -2285,8 +2560,12 @@ Return strictly JSON:
 
         const byDate = {};
         const push = (d, item) => { (byDate[d] ||= []).push(item); };
+        const perDay = {};
+        for (const r of (ridesR.results || [])) (perDay[r.business_date] ||= []).push(r);
         for (const r of (ridesR.results || [])) {
-          push(r.business_date, { kind: "ride", ...r, stops: safeJsonParse(r.stops_json, []) });
+          const day = perDay[r.business_date];
+          const { track_polyline: _track, planned_polyline: _plan, ...rest } = r;
+          push(r.business_date, { kind: "ride", ...rest, trip_no: day.length - day.indexOf(r), stops: safeJsonParse(r.stops_json, []) });
         }
         for (const f of (fuelR.results || [])) push(f.business_date, { kind: "fuel", ...f });
         for (const b of (billsR.results || [])) push(b.business_date, { kind: "bill", ...b });
@@ -2299,6 +2578,136 @@ Return strictly JSON:
           total_spend_paise: byDate[date].reduce((s, x) => s + (x.kind === "fuel" ? x.amount_paise : x.kind === "bill" ? x.total_paise : x.kind === "expense" ? x.amount_paise : 0), 0),
         }));
         return jsonRes({ ok: true, groups });
+      }
+
+      // ---------- Trips by month ----------
+      if (path === "/api/trips/months" && method === "GET") {
+        const bikeId = url.searchParams.get("bike_id") || "";
+        const res = await env.DB.prepare(
+          `SELECT substr(business_date, 1, 7) AS month, COUNT(*) AS trips, COUNT(DISTINCT business_date) AS days,
+             COALESCE(SUM(distance_m), 0) AS distance_m, COALESCE(SUM(est_fuel_cost_paise), 0) AS fuel_cost_paise
+           FROM rides WHERE bike_id = ? AND status != 'open' GROUP BY month ORDER BY month DESC`
+        ).bind(bikeId).all();
+        return jsonRes({ ok: true, months: res.results || [] });
+      }
+
+      // ---------- Transactions: all money in and out, in one list ----------
+      if (path === "/api/transactions" && method === "GET") {
+        const bikeId = url.searchParams.get("bike_id") || "";
+        const month = url.searchParams.get("month") || "";
+        const like = month + "%";
+        const q = async (sql) => (await env.DB.prepare(sql).bind(bikeId, like).all()).results || [];
+        const [fuel, bills, items, exps, docs, jobs, income] = await Promise.all([
+          q("SELECT * FROM fuel_logs WHERE bike_id = ? AND business_date LIKE ?"),
+          q("SELECT * FROM maintenance_bills WHERE bike_id = ? AND business_date LIKE ?"),
+          q("SELECT * FROM maintenance_items WHERE bike_id = ? AND business_date LIKE ? ORDER BY created_at ASC, rowid ASC"),
+          q("SELECT * FROM ride_expenses WHERE bike_id = ? AND business_date LIKE ?"),
+          q("SELECT * FROM documents WHERE bike_id = ? AND substr(COALESCE(issue_date, created_at), 1, 10) LIKE ? AND cost_paise > 0"),
+          q("SELECT * FROM ride_jobs WHERE bike_id = ? AND business_date LIKE ?"),
+          q("SELECT * FROM income_entries WHERE bike_id = ? AND business_date LIKE ?"),
+        ]);
+        const photos = (...keys) => keys.filter(Boolean);
+        const entries = [
+          ...fuel.map((f) => ({
+            id: f.id, kind: "fuel", direction: "out", date: f.business_date, at: f.filled_at, amount_paise: f.amount_paise,
+            title: f.pump_name || "Petrol", qty_ml: f.qty_ml, rate_paise: f.rate_paise, is_full_tank: f.is_full_tank,
+            odo_m: f.odo_m, note: f.note, photos: photos(f.receipt_photo_key, f.pump_photo_key, f.meter_photo_key),
+          })),
+          ...bills.map((b) => ({
+            id: b.id, kind: "maintenance", direction: "out", date: b.business_date, at: b.created_at, amount_paise: b.total_paise,
+            title: b.vendor_name || "Maintenance", labour_paise: b.labour_paise, discount_paise: b.discount_paise,
+            other_charges_paise: b.other_charges_paise, odo_m: b.odo_m, note: b.note, photos: photos(b.bill_photo_key),
+            items: items.filter((i) => i.bill_id === b.id).map((i) => ({
+              name: i.item_name, qty: i.qty, unit_rate_paise: i.unit_rate_paise, total_paise: i.line_total_paise,
+              warranty_end_date: i.warranty_end_date,
+            })),
+          })),
+          ...exps.map((e) => ({
+            id: e.id, kind: "expense", direction: "out", date: e.business_date, at: e.created_at, amount_paise: e.amount_paise,
+            title: e.category, note: e.note, ride_id: e.ride_id, photos: photos(e.receipt_photo_key),
+          })),
+          ...docs.map((d) => ({
+            id: d.id, kind: "document", direction: "out", date: (d.issue_date || d.created_at).slice(0, 10), at: d.created_at,
+            amount_paise: d.cost_paise, title: d.title, note: d.note, photos: photos(d.file_key),
+          })),
+          ...jobs.map((j) => ({
+            id: j.id, kind: "job", direction: "in", date: j.business_date, at: j.created_at, amount_paise: j.net_receipts_paise,
+            title: j.platform, note: j.note, ride_id: j.ride_id, photos: photos(j.screenshot_key),
+          })),
+          ...income.map((i) => ({
+            id: i.id, kind: "income", direction: "in", date: i.business_date, at: i.received_at, amount_paise: i.amount_paise,
+            title: i.source, note: i.note, ride_id: i.ride_id, photos: photos(i.photo_key),
+          })),
+        ].sort((a, b) => b.date.localeCompare(a.date) || String(b.at).localeCompare(String(a.at)));
+        const sum = (rows, key) => rows.reduce((t, r) => t + (r[key] || 0), 0);
+        const other = sum(exps, "amount_paise") + sum(docs, "cost_paise") + jobs.reduce((t, j) => t + j.tolls_paise + j.parking_paise + j.other_cost_paise, 0);
+        const totals = {
+          fuel_paise: sum(fuel, "amount_paise"), maint_paise: sum(bills, "total_paise"), other_paise: other,
+          income_paise: sum(jobs, "net_receipts_paise") + sum(income, "amount_paise"),
+        };
+        totals.spent_paise = totals.fuel_paise + totals.maint_paise + totals.other_paise;
+        return jsonRes({ ok: true, month, entries, totals });
+      }
+
+      if (path === "/api/income" && method === "POST") {
+        const body = await request.json();
+        const source = String(body.source || "").trim().slice(0, 80);
+        const amount = rsToPaise(body.amount);
+        if (!source) return errRes("Enter where the money came from.");
+        if (!amount || amount <= 0) return errRes("Enter the amount.");
+        const bike = await env.DB.prepare("SELECT id FROM bikes WHERE id = ?").bind(body.bike_id || "").first();
+        if (!bike) return errRes("Bike not found.", 404);
+        const clientId = body.client_id ? String(body.client_id) : null;
+        const dup = clientId ? await env.DB.prepare("SELECT id FROM income_entries WHERE client_id = ?").bind(clientId).first() : null;
+        if (dup) return jsonRes({ ok: true, id: dup.id, idempotent_replay: true });
+        const ts = nowIso();
+        const at = body.received_at || ts;
+        const id = uid("inc");
+        await env.DB.prepare(`INSERT INTO income_entries
+          (id, bike_id, client_id, ride_id, source, amount_paise, business_date, received_at, payment_mode, photo_key, note, created_at, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(
+          id, bike.id, clientId, body.ride_id || null, source, amount, body.business_date || toIstDateStr(at), at,
+          body.payment_mode || "UPI", body.photo_key || null, body.note || null, ts, ts
+        ).run();
+        return jsonRes({ ok: true, id }, 201);
+      }
+
+      if (path.startsWith("/api/income/") && method === "DELETE") {
+        await env.DB.prepare("DELETE FROM income_entries WHERE id = ?").bind(path.split("/")[3]).run();
+        return jsonRes({ ok: true });
+      }
+
+      if (path === "/api/income/sources" && method === "GET") {
+        const res = await env.DB.prepare(
+          "SELECT source, COUNT(*) AS n FROM income_entries GROUP BY source ORDER BY n DESC, MAX(created_at) DESC LIMIT 12"
+        ).all();
+        return jsonRes({ ok: true, sources: (res.results || []).map((r) => r.source) });
+      }
+
+      // Bike expenses that need no trip: parking, washing, accessories, fines.
+      if (path === "/api/expenses" && method === "POST") {
+        const body = await request.json();
+        const amount = rsToPaise(body.amount);
+        if (!amount || amount <= 0) return errRes("Enter the amount.");
+        const bike = await env.DB.prepare("SELECT id FROM bikes WHERE id = ?").bind(body.bike_id || "").first();
+        if (!bike) return errRes("Bike not found.", 404);
+        const clientId = body.client_id ? String(body.client_id) : null;
+        const dup = clientId ? await env.DB.prepare("SELECT id FROM ride_expenses WHERE client_id = ?").bind(clientId).first() : null;
+        if (dup) return jsonRes({ ok: true, id: dup.id, idempotent_replay: true });
+        const ts = nowIso();
+        const id = uid("exp");
+        await env.DB.prepare(`INSERT INTO ride_expenses
+          (id, ride_id, bike_id, client_id, category, amount_paise, business_date, payment_mode, receipt_photo_key, note, created_at, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(
+          id, body.ride_id || null, bike.id, clientId, String(body.category || "other").trim().slice(0, 60) || "other", amount,
+          body.business_date || todayIst(), body.payment_mode || "UPI", body.receipt_photo_key || null, body.note || null, ts, ts
+        ).run();
+        return jsonRes({ ok: true, id }, 201);
+      }
+
+      if (path.startsWith("/api/expenses/") && method === "DELETE") {
+        await env.DB.prepare("DELETE FROM ride_expenses WHERE id = ?").bind(path.split("/")[3]).run();
+        return jsonRes({ ok: true });
       }
 
       // ---------- Fuel Logs (nullable odo_m for GPS-only bikes) ----------
@@ -2362,7 +2771,11 @@ Return strictly JSON:
         const openRide = await getOpenRide(env, bikeId);
         const rideId = body.ride_id || (openRide ? openRide.id : null);
         const fuelId = uid("fuel");
-        const distanceBasis = odoM !== null ? "odo" : (body.gps_total_m !== undefined && body.gps_total_m !== null ? "gps_estimate" : "none");
+        const sentTotalM = parseNum(body.gps_total_m);
+        const latestReading = await getLatestReading(env, bikeId);
+        // Without a meter reading the fill is placed by the distance tracked so far.
+        const positionM = odoM !== null ? null : (sentTotalM ?? await getCurrentOdoM(env, bike, latestReading));
+        const distanceBasis = odoM !== null ? "odo" : "gps_estimate";
 
         if (body.pump_name) {
           await upsertVendor(env, body.pump_name, "pump", null, body.place || null);
@@ -2388,7 +2801,7 @@ Return strictly JSON:
             is_full_tank, payment_mode, meter_photo_key, pump_photo_key, receipt_photo_key,
             note, client_id, created_at, updated_at
           ) VALUES (?, ?, 'owner', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(
-            fuelId, bikeId, rideId, readingId, odoM, parseNum(body.gps_total_m), distanceBasis,
+            fuelId, bikeId, rideId, readingId, odoM, positionM, distanceBasis,
             body.est_cycle_coverage || (odoM !== null ? "complete" : "unknown"),
             businessDate, ts, body.pump_name || null, body.place || null, qtyMl, ratePaise,
             computedAmountPaise, amountPaise, body.amount_diff_reason || null, body.is_full_tank ? 1 : 0,
@@ -2397,6 +2810,7 @@ Return strictly JSON:
           )
         );
         await env.DB.batch(stmts);
+        await repriceRides(env, bikeId, businessDate);
         const created = await env.DB.prepare("SELECT * FROM fuel_logs WHERE id = ?").bind(fuelId).first();
         const resp = { ok: true, id: fuelId, fuel_log: created, ride_kept_open: !!openRide };
         await saveIdempotency(env, idemKey, resp, 201);
@@ -2405,7 +2819,15 @@ Return strictly JSON:
 
       if (path.startsWith("/api/fuel/") && method === "DELETE") {
         const id = path.split("/")[3];
-        await env.DB.prepare("DELETE FROM fuel_logs WHERE id = ?").bind(id).run();
+        const log = await env.DB.prepare("SELECT * FROM fuel_logs WHERE id = ?").bind(id).first();
+        if (log) {
+          await env.DB.batch([
+            env.DB.prepare("DELETE FROM fuel_logs WHERE id = ?").bind(id),
+            // Its odometer reading goes with it, so a mistyped one can be corrected.
+            env.DB.prepare("DELETE FROM readings WHERE id = ? AND source = 'refuel'").bind(log.reading_id || ""),
+          ]);
+          await repriceRides(env, log.bike_id, log.business_date);
+        }
         return jsonRes({ ok: true });
       }
 
@@ -2562,7 +2984,14 @@ Return strictly JSON:
 
       if (path.startsWith("/api/maintenance/") && method === "DELETE") {
         const id = path.split("/")[3];
-        await env.DB.prepare("DELETE FROM maintenance_bills WHERE id = ?").bind(id).run();
+        const bill = await env.DB.prepare("SELECT * FROM maintenance_bills WHERE id = ?").bind(id).first();
+        if (bill) {
+          await env.DB.batch([
+            env.DB.prepare("DELETE FROM maintenance_items WHERE bill_id = ?").bind(id),
+            env.DB.prepare("DELETE FROM maintenance_bills WHERE id = ?").bind(id),
+            env.DB.prepare("DELETE FROM readings WHERE bike_id = ? AND source = 'service' AND created_at = ?").bind(bill.bike_id, bill.created_at),
+          ]);
+        }
         return jsonRes({ ok: true });
       }
 
@@ -2926,8 +3355,8 @@ Return strictly JSON:
         for (const s of (res.results || [])) {
           if (latestCache[s.bike_id] === undefined) {
             const lr = await getLatestReading(env, s.bike_id);
-            const b = await env.DB.prepare("SELECT initial_odo_m, meter_working FROM bikes WHERE id = ?").bind(s.bike_id).first();
-            latestCache[s.bike_id] = lr ? lr.odo_m : (b?.meter_working === 0 ? null : (b?.initial_odo_m ?? null));
+            const b = await env.DB.prepare("SELECT initial_odo_m, virtual_odo_base_m, meter_working FROM bikes WHERE id = ?").bind(s.bike_id).first();
+            latestCache[s.bike_id] = await getCurrentOdoM(env, { id: s.bike_id, ...b }, lr);
           }
           out.push({ ...s, computed: evaluateServiceStatus(s, latestCache[s.bike_id], today) });
         }
@@ -3085,6 +3514,8 @@ Return strictly JSON:
         const totalFuelPaise = fuelLogs.reduce((s, f) => s + f.amount_paise, 0);
         const totalMaintPaise = bills.reduce((s, b) => s + b.total_paise, 0);
         const totalRideExpPaise = rideExpenses.reduce((s, e) => s + (e.amount_paise || 0), 0);
+        const incomeRows = (await env.DB.prepare(`SELECT * FROM income_entries WHERE business_date >= ? AND business_date <= ? ${bikeFilter} ORDER BY business_date ASC`).bind(fromDate, toDate, ...bikeArgs).all()).results || [];
+        const otherIncomePaise = incomeRows.reduce((s, i) => s + i.amount_paise, 0);
         const docSpendPaise = (docsR.results || []).filter((d) => d.issue_date >= fromDate && d.issue_date <= toDate).reduce((s, d) => s + (d.cost_paise || 0), 0);
         const totalSpendPaise = totalFuelPaise + totalMaintPaise + docSpendPaise + totalRideExpPaise;
         const costPerKm = totalDistanceM > 0 ? Math.round((totalSpendPaise / (totalDistanceM / 1000))) / 100 : null;
@@ -3157,6 +3588,8 @@ Return strictly JSON:
             net_receipts_paise: netReceiptsPaise,
             direct_expenses_paise: jobDirectCostPaise + totalRideExpPaise,
             net_earnings_paise: netEarningsPaise,
+            other_income_paise: otherIncomePaise,
+            total_income_paise: netReceiptsPaise + otherIncomePaise,
             cash_received_paise: cashReceivedPaise,
             earn_per_work_km_paise: earnPerWorkKmPaise,
             earn_per_paid_km_paise: earnPerPaidKmPaise,
@@ -3173,6 +3606,7 @@ Return strictly JSON:
           rides,
           jobs,
           ride_expenses: rideExpenses,
+          income: incomeRows,
           fuel_logs: fuelLogs,
           bills,
           maintenance_items: mItems,
@@ -3184,7 +3618,7 @@ Return strictly JSON:
 
       // ---------- Full Backup JSON Export (v2) ----------
       if (path === "/api/backup/export" && method === "GET") {
-        const tables = ["bikes", "readings", "rides", "ride_jobs", "ride_expenses", "fuel_logs", "vendors", "items", "maintenance_bills", "maintenance_items", "documents", "service_schedules", "saved_places", "audit_logs", "media_files", "route_traces"];
+        const tables = ["bikes", "readings", "rides", "ride_jobs", "ride_expenses", "income_entries", "fuel_logs", "vendors", "items", "maintenance_bills", "maintenance_items", "documents", "service_schedules", "saved_places", "audit_logs", "media_files", "route_traces"];
         const dump = { exported_at: nowIso(), version: 2, media_bytes_included: false, data: {}, counts: {} };
         for (const t of tables) {
           const r = await env.DB.prepare(`SELECT * FROM ${t}`).all();
@@ -3205,7 +3639,7 @@ Return strictly JSON:
         const body = await request.json();
         const data = body.data;
         if (!data || typeof data !== "object") return errRes("Invalid backup format.");
-        const allowedTables = ["bikes", "readings", "rides", "ride_jobs", "ride_expenses", "fuel_logs", "vendors", "items", "maintenance_bills", "maintenance_items", "documents", "service_schedules", "saved_places", "audit_logs", "media_files", "route_traces"];
+        const allowedTables = ["bikes", "readings", "rides", "ride_jobs", "ride_expenses", "income_entries", "fuel_logs", "vendors", "items", "maintenance_bills", "maintenance_items", "documents", "service_schedules", "saved_places", "audit_logs", "media_files", "route_traces"];
         const summary = {};
         for (const t of allowedTables) {
           const rows = Array.isArray(data[t]) ? data[t] : [];
@@ -3233,6 +3667,10 @@ Return strictly JSON:
 
       return errRes(`Unknown endpoint: ${method} ${path}`, 404);
     } catch (err) {
+      if (err instanceof ClaudeError) {
+        logEvent("claude_error", { path, status: err.status });
+        return errRes(err.userMessage, 502);
+      }
       logEvent("worker_error", { path, method, error: String(err?.message || err).slice(0, 160) });
       return errRes("Internal server error. Please try again.", 500);
     }

@@ -8,18 +8,22 @@ import '../services/sync_engine.dart';
 import '../utils.dart';
 
 /// Connection state shown on Home. [at] has minute precision.
-typedef LiveStatus = ({bool online, DateTime? at});
+/// [updating] while saved figures are shown and the server is still asked.
+typedef LiveStatus = ({bool online, DateTime? at, bool updating});
 
 /// Groups of server data. Each tab shows one of them.
 enum DataSection { home, trips, money, reports, garage }
 
 /// Single source of truth for everything the tabs show.
 ///
-/// While the app is in the foreground it re-reads the visible data every
-/// [liveInterval], so an entry made on another device appears by itself.
+/// The server says when something changed, and only then is it read again.
+/// Without that live connection it is asked every [liveInterval].
 /// Listeners are only notified when something actually changed.
 class BikeStore extends ChangeNotifier {
-  static const liveInterval = Duration(seconds: 20);
+  static const liveInterval = Duration(seconds: 45);
+
+  /// Saved figures are shown only when the server takes longer than this.
+  static const patience = Duration(milliseconds: 1200);
 
   final BikeApi api;
   final SyncEngine sync;
@@ -49,12 +53,14 @@ class BikeStore extends ChangeNotifier {
   DateTimeRange? reportRange;
 
   DataSection active = DataSection.home;
-  final status = ValueNotifier<LiveStatus>((online: true, at: null));
+  final status =
+      ValueNotifier<LiveStatus>((online: true, at: null, updating: false));
   final Set<DataSection> _loaded = {};
   final Set<DataSection> _failed = {};
   final Map<String, String> _seen = {};
   Timer? _timer;
   bool _polling = false;
+  bool _pollAgain = false;
   bool _disposed = false;
   final _generation = {for (final s in DataSection.values) s: 0};
   String? _alertSignature;
@@ -112,21 +118,33 @@ class BikeStore extends ChangeNotifier {
   void startLive() {
     if (_disposed) return;
     _timer?.cancel();
-    _timer = Timer.periodic(liveInterval, (_) => pollNow());
+    api.connect(pollNow);
+    _timer = Timer.periodic(liveInterval, (_) {
+      if (!api.isLive || sync.pendingCount > 0) pollNow();
+    });
   }
 
   void stopLive() {
+    api.disconnect();
     _timer?.cancel();
     _timer = null;
   }
 
   /// One silent refresh of the dashboard and the visible tab.
   Future<void> pollNow() async {
-    if (_polling || _disposed) return;
+    if (_disposed) return;
+    // A change that arrives during a read is read right after it.
+    if (_polling) {
+      _pollAgain = true;
+      return;
+    }
     _polling = true;
     try {
-      if (sync.pendingCount > 0) await sync.flush();
-      await refresh();
+      do {
+        _pollAgain = false;
+        if (sync.pendingCount > 0) await sync.flush();
+        await refresh();
+      } while (_pollAgain && !_disposed);
     } finally {
       _polling = false;
     }
@@ -257,7 +275,27 @@ class BikeStore extends ChangeNotifier {
     // its way.
     Future<void> fetch(String path, String cacheKey,
         void Function(Map<String, dynamic>) apply) async {
-      final r = await api.get(path, cacheKey: cacheKey);
+      final late = _loaded.contains(section)
+          ? null
+          : Timer(patience, () async {
+              final old = await api.kept(cacheKey);
+              if (old == null ||
+                  _disposed ||
+                  _loaded.contains(section) ||
+                  gen != _generation[section]) {
+                return;
+              }
+              apply(old.data);
+              final st = status.value;
+              status.value = (online: st.online, at: st.at, updating: true);
+              _notify();
+            });
+      final ApiResult r;
+      try {
+        r = await api.get(path, cacheKey: cacheKey);
+      } finally {
+        late?.cancel();
+      }
       if (_disposed || gen != _generation[section]) return;
       if (r.needsAuth) {
         onSessionExpired?.call();
@@ -345,6 +383,7 @@ class BikeStore extends ChangeNotifier {
     final n = DateTime.now();
     status.value = (
       online: online,
+      updating: false,
       at: fresh
           ? DateTime(n.year, n.month, n.day, n.hour, n.minute)
           : status.value.at,
@@ -358,6 +397,7 @@ class BikeStore extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    api.disconnect();
     _timer?.cancel();
     status.dispose();
     super.dispose();

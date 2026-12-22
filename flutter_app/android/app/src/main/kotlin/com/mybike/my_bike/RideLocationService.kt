@@ -408,7 +408,7 @@ class RideLocationService : Service(), LocationListener {
         val endLabel = "End"
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_bike)
             .setContentTitle(title)
             .setContentText(kmStr)
             .setWhen(startedAt)

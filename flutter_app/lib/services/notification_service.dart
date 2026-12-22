@@ -7,7 +7,7 @@ class NotificationService {
 
   static Future<void> init() async {
     if (_ready) return;
-    const android = AndroidInitializationSettings('@mipmap/ic_launcher');
+    const android = AndroidInitializationSettings('@drawable/ic_stat_bike');
     await _plugin.initialize(const InitializationSettings(android: android));
     _ready = true;
   }

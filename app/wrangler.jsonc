@@ -23,6 +23,7 @@
   "vars": {
     "GOOGLE_CLIENT_ID": "875352201962-6331t7euqu410tc3fng3fsa5jb43ra5u.apps.googleusercontent.com"
   },
+  "version_metadata": { "binding": "VERSION" },
   "send_email": [
     { "name": "EMAIL", "allowed_sender_addresses": ["login@mail.oneclicksolution.online"] }
   ],

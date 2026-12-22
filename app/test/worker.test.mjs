@@ -1082,3 +1082,45 @@ test("ways are still found when Google gives no token for its guidance", async (
     globalThis.fetch = orig;
   }
 });
+
+test("an answer is made once, reused until something changes, and each change is numbered", async () => {
+  const ctx = await setupEnv();
+  const { env } = ctx;
+  const cookie = await authCookie(env);
+  const raw = (method, p, { body, headers = {} } = {}) => worker.fetch(new Request(`https://bike-api.test${p}`, {
+    method, headers: { Cookie: cookie, "Content-Type": "application/json", ...headers }, body: body && JSON.stringify(body),
+  }), env, {});
+  const add = await raw("POST", "/api/bikes", { body: { name: "First", distance_mode: "gps_only" } });
+  const id = (await add.json()).id;
+  assert.match(add.headers.get("X-Data-Tag"), /^\d+\.\d{4}-\d\d-\d\d\.dev$/);
+
+  const p = `/api/dashboard?bike_id=${id}`;
+  const first = await raw("GET", p);
+  const tag = first.headers.get("ETag");
+  assert.equal(tag, add.headers.get("X-Data-Tag"));
+  const again = await raw("GET", p, { headers: { "If-None-Match": tag } });
+  assert.deepEqual([again.status, await again.text()], [304, ""]);
+
+  // A second phone gets the same answer without the database being read again.
+  ctx.db.exec(`UPDATE bikes SET name = 'Behind the back' WHERE id = '${id}'`);
+  assert.equal((await (await raw("GET", p)).json()).selected_bike.name, "First");
+  // A change through the app is seen at once by everyone.
+  const put = await raw("PUT", `/api/bikes/${id}`, { body: { name: "Second" } });
+  assert.ok(parseInt(put.headers.get("X-Data-Tag")) > parseInt(tag));
+  const fresh = await raw("GET", p, { headers: { "If-None-Match": tag } });
+  assert.equal(fresh.status, 200);
+  assert.equal((await fresh.json()).selected_bike.name, "Second");
+
+  // A refused change is not one, and a new day makes a new answer.
+  const now = fresh.headers.get("ETag");
+  assert.ok((await raw("POST", "/api/rides/start", { body: {} })).status >= 400);
+  assert.equal((await raw("GET", p, { headers: { "If-None-Match": now } })).status, 304);
+  const real = Date.now, RealDate = Date;
+  globalThis.Date = class extends RealDate { constructor(...a) { super(...(a.length ? a : [real() + 864e5])); } static now() { return real() + 864e5; } };
+  try {
+    assert.equal((await raw("GET", p, { headers: { "If-None-Match": now } })).status, 200);
+  } finally {
+    globalThis.Date = RealDate;
+  }
+  assert.equal((await raw("GET", "/api/live")).status, 426);
+});

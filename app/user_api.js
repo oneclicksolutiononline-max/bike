@@ -9,7 +9,7 @@ export function nowIso() {
   return new Date().toISOString();
 }
 
-function toIstDateStr(isoStr) {
+export function toIstDateStr(isoStr) {
   const d = isoStr ? new Date(isoStr) : new Date();
   const ist = new Date(d.getTime() + IST_OFFSET_MS);
   return ist.toISOString().slice(0, 10);

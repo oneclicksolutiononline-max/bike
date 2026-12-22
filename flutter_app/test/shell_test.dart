@@ -262,6 +262,21 @@ void main() {
     await t.pumpWidget(const SizedBox());
   });
 
+  testWidgets('with a live connection only a change is read', (t) async {
+    final app = await _open(t, FakeApi()..live = true);
+    app.api.requests.clear();
+    await t.pump(BikeStore.liveInterval * 4);
+    await t.pumpAndSettle();
+    expect(app.api.requests, isEmpty);
+    app.api.latestOdoM = 25000000;
+    app.api.push!();
+    await t.pumpAndSettle();
+    expect(find.textContaining('25,000 km run', findRichText: true),
+        findsOneWidget);
+    expect(app.api.requests.length, 2);
+    await t.pumpWidget(const SizedBox());
+  });
+
   testWidgets('server changes appear by themselves', (t) async {
     final app = await _open(t);
     app.api.latestOdoM = 25000000;

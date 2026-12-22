@@ -750,15 +750,17 @@ class _LiveStatus extends StatelessWidget {
                   'Check',
                   '${sync.attentionCount} saved on this phone could not sync'
                 )
-              : !st.online
-                  ? (p.warning, 'Offline', at)
-                  : sync.pendingCount > 0
-                      ? (
-                          p.warning,
-                          'Syncing',
-                          '${sync.pendingCount} waiting to sync'
-                        )
-                      : (p.success, 'Live', at);
+              : st.updating
+                  ? (p.warning, 'Updating', 'Checking for newer figures')
+                  : !st.online
+                      ? (p.warning, 'Offline', at)
+                      : sync.pendingCount > 0
+                          ? (
+                              p.warning,
+                              'Syncing',
+                              '${sync.pendingCount} waiting to sync'
+                            )
+                          : (p.success, 'Live', at);
           return Semantics(
             button: true,
             label: '$text. $detail',

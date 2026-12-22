@@ -118,6 +118,18 @@ class FakeApi extends BikeApi {
   @override
   Future<void> init() async {}
 
+  /// Stands for the live connection: call it to say something changed.
+  void Function()? push;
+  bool live = false;
+  @override
+  bool get isLive => live;
+  @override
+  void connect(void Function() onChange) => push = onChange;
+  @override
+  void disconnect() => push = null;
+  @override
+  Future<ApiResult?> kept(String cacheKey) async => null;
+
   @override
   Future<ApiResult> get(String path, {String? cacheKey}) async {
     requests.add(path);

@@ -107,6 +107,26 @@ def extract_signer_sha256(apk_path: Path) -> str:
     return parse_signer_sha256(run([apksigner, "verify", "--verbose", "--print-certs", str(apk_path)]))
 
 
+APP = Path(__file__).resolve().parent.parent / "flutter_app"
+
+
+def release_notes(app: Path = APP) -> dict:
+    """What the update popup says: the lines the app itself shows after the update, in its languages."""
+    source = (app / "lib/guide/whats_new.dart").read_text(encoding="utf-8")
+    known = int(re.search(r"static const version = (\d+);", source)[1])
+    code = int(re.search(r"^version: \S+\+(\d+)", (app / "pubspec.yaml").read_text(encoding="utf-8"), re.M)[1])
+    # Last two digits: a repair of the same version has the same news.
+    if known // 100 != code // 100:
+        raise SystemExit(f"whats_new.dart is about {known}, but this is {code}. Write what is new first.")
+    english = [m[0] or m[1] for m in re.findall(r"""'((?:[^'\\]|\\.)+)'|"((?:[^"\\]|\\.)+)\"""", re.search(r"static const lines = \[(.*?)\];", source, re.S)[1])]
+    words = {c: (app / f"assets/lang/{c}.txt").read_text(encoding="utf-8").split("\n") for c in ("en", "hi", "mr", "ur")}
+    missing = [e for e in english if e not in words["en"]]
+    if missing or not english:
+        raise SystemExit(f"Not translated: {missing}")
+    at = [words["en"].index(e) for e in english]
+    return {c: "\n".join(words[c][i] for i in at) for c in words}
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Generate update.json and SHA256SUMS from signed APK")
     parser.add_argument("--apk", required=True, type=Path, help="Path to signed universal APK")
@@ -115,10 +135,6 @@ def main() -> int:
     parser.add_argument("--repo", default="oneclicksolutiononline-max/bike", help="GitHub owner/repo")
     parser.add_argument("--channel", default="stable", choices=["stable", "beta", "migration"])
     parser.add_argument("--expected-app-id", default="com.mybike.my_bike")
-    parser.add_argument("--notes-en", default="A clear map during a trip, with petrol, food, hospitals and help one tap away\nUpdates run by themselves in one popup, with live progress\nThe number on the bell goes away once you have read the alerts\nA step-by-step guide shows what is new, right where it is\nShare My Bike with a link that downloads by itself")
-    parser.add_argument("--notes-hi", default="ट्रिप में साफ़ मैप, और पेट्रोल, खाना, अस्पताल और मदद एक टैप पर\nअपडेट एक ही पॉपअप में अपने आप होता है, लाइव प्रगति के साथ\nअलर्ट पढ़ते ही घंटी का नंबर हट जाता है\nनया क्या है, वह एक-एक कदम करके उसी जगह दिखाया जाता है\nMy Bike ऐसे लिंक से शेयर करें जो अपने आप डाउनलोड होता है")
-    parser.add_argument("--notes-mr", default="ट्रिपमध्ये मोकळा नकाशा, आणि पेट्रोल, जेवण, हॉस्पिटल व मदत एका टॅपवर\nअपडेट एकाच पॉपअपमध्ये आपोआप होते, लाइव्ह प्रगती दिसते\nअलर्ट वाचल्यावर घंटीवरचा आकडा निघून जातो\nनवीन काय आहे ते एक-एक पायरीने तिथेच दाखवले जाते\nआपोआप डाउनलोड होणाऱ्या लिंकने My Bike शेअर करा")
-    parser.add_argument("--notes-ur", default="ٹرپ میں صاف نقشہ، اور پیٹرول، کھانا، ہسپتال اور مدد ایک ٹیپ پر\nاپ ڈیٹ ایک ہی پاپ اپ میں خود بخود ہوتا ہے، لائیو پیش رفت کے ساتھ\nالرٹ پڑھتے ہی گھنٹی کا نمبر ہٹ جاتا ہے\nنیا کیا ہے، قدم بہ قدم اسی جگہ دکھایا جاتا ہے\nMy Bike ایسے لنک سے شیئر کریں جو خود ڈاؤن لوڈ ہوتا ہے")
     parser.add_argument("--out-dir", required=True, type=Path, help="Output directory for update.json and SHA256SUMS")
     parser.add_argument("--apk-url", default="", help="Override fixed download URL (defaults to tag-specific GitHub release asset)")
     parser.add_argument("--min-android-version-code", type=int, default=0, help="Fail if APK versionCode <= this value")
@@ -188,12 +204,7 @@ def main() -> int:
         "signingCertificateSha256": signer_sha256,
         # Read by app versions from 3.8 on; earlier ones take the file above.
         "variants": variants,
-        "notes": {
-            "en": args.notes_en,
-            "hi": args.notes_hi,
-            "mr": args.notes_mr,
-            "ur": args.notes_ur,
-        },
+        "notes": release_notes(),
     }
 
     args.out_dir.mkdir(parents=True, exist_ok=True)

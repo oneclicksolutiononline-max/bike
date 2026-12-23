@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { execFileSync } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
 import worker, { UserData } from "../worker.js";
 import { handleUserRequest, hashPin } from "../user_api.js";
@@ -1431,4 +1432,13 @@ test("My Bike Studio: every address of it is one page, and its words are the pho
     const c = line.split("\t"), holes = (t) => (t.match(/\{#?\d?\}/g) || []).length;
     assert.ok(c.length === 4 && c.every((x) => x && holes(x) === holes(c[0])), line);
   }
+});
+
+test("the update popup says what is new in this very version, in every language", () => {
+  const say = `import sys, json; sys.path.insert(0, "scripts"); import generate_update_manifest as g; print(json.dumps(g.release_notes()))`;
+  const notes = JSON.parse(execFileSync("python3", ["-c", say], { cwd: path.join(APP_DIR, ".."), encoding: "utf8" }));
+  const lines = Object.values(notes).map((n) => n.split("\n"));
+  assert.deepEqual(Object.keys(notes), ["en", "hi", "mr", "ur"]);
+  assert.ok(lines[0].length >= 1 && lines.every((l) => l.length === lines[0].length && l.every(Boolean)));
+  assert.equal(new Set(lines.map((l) => l[0])).size, 4);
 });

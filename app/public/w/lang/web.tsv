@@ -180,3 +180,5 @@ Payment fees	पेमेंट शुल्क	पेमेंट फ़ीस	
 MB	MB	MB	MB
 No. {}	क्र. {}	नं. {}	نمبر {}
 If Google says that this address is not allowed, add {} to the authorised JavaScript origins of the web client in Google Cloud Console.	हा पत्ता चालत नाही असे Google ने सांगितले, तर Google Cloud Console मधील web client च्या Authorised JavaScript origins मध्ये {} जोडा.	अगर Google कहे कि यह पता अनुमत नहीं है, तो Google Cloud Console में web client के Authorised JavaScript origins में {} जोड़ें।	اگر Google کہے کہ یہ پتہ اجازت یافتہ نہیں، تو Google Cloud Console میں web client کے Authorised JavaScript origins میں {} شامل کریں۔
+Places suggested while typing	टाइप करताना सुचवलेली ठिकाणे	लिखते समय सुझाई गई जगहें	لکھتے وقت تجویز کردہ جگہیں
+Place picked from the suggestions	सुचवलेल्यांतून निवडलेले ठिकाण	सुझावों से चुनी गई जगह	تجاویز میں سے چنی گئی جگہ

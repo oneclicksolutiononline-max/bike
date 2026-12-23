@@ -82,7 +82,7 @@ class _PeopleScreenState extends State<PeopleScreen> {
                       if (u['admin'] == true) tr('Admin'),
                       if (u['suspended_at'] != null) tr('Paused'),
                       if ((u['plan'] as Map?)?['on'] == true)
-                        '${own('${(u['plan'] as Map)['plan_id']}')} ${tr(statusText((u['plan'] as Map)['status']))}',
+                        '${tr(planText((u['plan'] as Map)['plan_id']))}, ${tr(statusText((u['plan'] as Map)['status']))}',
                     ].join(', '),
                     value: Fmt.rs((u['month'] as Map)['cost_paise'] as num),
                     chevron: true,
@@ -191,7 +191,7 @@ class PersonScreen extends StatelessWidget {
                 const RowTile(title: 'No plan')
               else ...[
                 RowTile(
-                    title: own('${plan['plan_id']}'.toUpperCase()),
+                    title: planText(plan['plan_id']),
                     subtitle: [
                       tr(statusText(plan['status'])),
                       if (plan['gift'] == true) tr('Given by you'),
@@ -395,6 +395,9 @@ class PaymentRow extends StatelessWidget {
     );
   }
 }
+
+String planText(Object? id) =>
+    const {'basic': 'Basic', 'plus': 'Plus', 'premium': 'Premium'}[id] ?? '$id';
 
 String auditText(String a) =>
     const {

@@ -138,5 +138,7 @@ jobs:
         if: always()
         with:
           name: emulator
-          path: out/*.png
+          path: |
+            out/*.png
+            out/*.log
           if-no-files-found: ignore

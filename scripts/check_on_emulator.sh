@@ -3,10 +3,18 @@
 # anything, and every plugin still works after R8 has removed what looks unused.
 set -euo pipefail
 APP=com.mybike.my_bike
+why() {
+  adb logcat -d -b all > "out/$1.log" || true
+  echo "$1: $2"
+  adb logcat -d -b crash | tail -120 || true
+  adb shell dumpsys activity exit-info "$APP" | head -40 || true
+  grep -E "$APP|AndroidRuntime|flutter|DEBUG  |libc    " "out/$1.log" | tail -120 || true
+  exit 1
+}
 alive() {
   sleep 12
-  adb shell pidof "$APP" > /dev/null || { adb logcat -d -t 400 | grep -E "FATAL|AndroidRuntime|flutter" || true; echo "$1: the app is not running"; exit 1; }
-  if adb logcat -d | grep -E "FATAL EXCEPTION|ClassNotFoundException|NoSuchMethodError|MissingPluginException"; then echo "$1: errors"; exit 1; fi
+  adb shell pidof "$APP" > /dev/null || why "$1" "the app is not running"
+  if adb logcat -d | grep -E "FATAL EXCEPTION|ClassNotFoundException|NoSuchMethodError|MissingPluginException"; then why "$1" "errors"; fi
   adb exec-out screencap -p > "out/$1.png"
 }
 start() { adb logcat -c; adb shell am start -W -n "$APP/.MainActivity" | grep -E "TotalTime|Status"; }

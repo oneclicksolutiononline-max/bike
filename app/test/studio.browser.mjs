@@ -1,5 +1,5 @@
 // Goes through My Bike Studio in a real browser, against the real server with made-up people:
-//   node app/test/studio.browser.mjs [looks|acts]      (needs Playwright with Chromium)
+//   node app/test/studio.browser.mjs [looks|door|acts]      (needs Playwright with Chromium)
 // Every page, wide and narrow, in all languages: nothing may fail, stick out or be left in
 // English; and what an admin changes is really changed.
 import assert from "node:assert/strict";
@@ -139,6 +139,65 @@ const acts = async () => {
   say("ok  prices, table, people, limits, rate, bills, export, files, record");
 };
 
+/** The sign-in page: the film first, the form in its light, and never a form that stays away. */
+const door = async () => {
+  const at = async (o, more) => {
+    const c = await browser.newContext({ viewport: { width: 1280, height: 720 }, ...o }), p = await c.newPage(), wrong = [];
+    p.setDefaultTimeout(12000);
+    p.on("pageerror", (e) => wrong.push(e.message));
+    await c.route(/accounts\.google\.com/, (r) => r.abort());
+    if (more) await more(c);
+    await p.goto(`${url}/studio`);
+    await p.locator(".login").waitFor();
+    return { c, p, wrong };
+  };
+  const lit = (p) => p.locator(".login.lit").waitFor(), email = (p) => p.getByRole("textbox").first();
+  // It plays by itself without a sound, and the form comes before it has ended.
+  let { c, p, wrong } = await at();
+  assert.equal(await p.evaluate(() => document.querySelector(".box").inert), true);
+  await p.waitForFunction(() => document.querySelector("video")?.currentTime > 0.3);
+  assert.equal(await p.evaluate(() => document.querySelector("video").muted), true);
+  assert.ok(await p.evaluate(() => document.querySelector(".nofilm").offsetWidth < 160));
+  await lit(p);
+  assert.ok(await p.evaluate(() => { const v = document.querySelector("video"); return v.currentTime > 5 && !v.ended; }));
+  await email(p).fill("asha@example.com");
+  // Not again for another language.
+  await p.getByRole("button", { name: "मराठी" }).click();
+  await p.getByRole("button", { name: "ईमेलवर कोड पाठवा" }).waitFor();
+  assert.equal(await p.locator("video").count(), 0);
+  assert.deepEqual(wrong, []);
+  await c.close();
+  // Skipped with the button, a key or a tap.
+  for (const how of [(x) => x.getByRole("button", { name: "Skip" }).click(), (x) => x.keyboard.press("Tab"), (x) => x.mouse.click(300, 300)]) {
+    ({ c, p } = await at());
+    await how(p);
+    await p.locator(".login.lit").waitFor({ timeout: 1500 });
+    assert.equal(await p.getByRole("button", { name: "Skip" }).count(), 0);
+    await c.close();
+  }
+  // Without the film: no wish for motion, or it does not arrive.
+  ({ c, p } = await at({ reducedMotion: "reduce" }));
+  assert.equal(await p.locator("video").count(), 0);
+  await lit(p);
+  await c.close();
+  ({ c, p } = await at({}, (x) => x.route(/film-.*\.(mp4|webm)/, (r) => r.abort())));
+  await lit(p);
+  await c.close();
+  ({ c, p } = await at({}, (x) => x.route(/film-.*\.(mp4|webm)/, () => {})));
+  await lit(p);
+  await c.close();
+  // Small, tall and lying phones, and from right to left.
+  for (const [width, height, lang] of [[320, 568, "ur"], [390, 844, "mr"], [844, 390, "en"], [1024, 768, "hi"], [1366, 650, "en"], [1440, 900, "ur"], [768, 1024, "en"], [1920, 1080, "en"]]) {
+    ({ c, p } = await at({ viewport: { width, height }, reducedMotion: "reduce" }, (x) => x.addInitScript((l) => localStorage.setItem("mb_language", l), lang)));
+    await lit(p);
+    const of = await p.evaluate(() => { const b = [...document.querySelectorAll(".box form button")].at(-1); b.scrollIntoView({ block: "end" }); const r = b.getBoundingClientRect(); return [document.documentElement.scrollWidth - innerWidth, r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight + 1]; });
+    assert.deepEqual(of, [0, true], `${width} x ${height} ${lang}`);
+    if (process.env.PICTURES) { await p.evaluate(() => scrollTo(0, 0)); await p.waitForTimeout(200); await p.screenshot({ path: `${process.env.PICTURES}/door-${width}-${lang}.png` }); }
+    await c.close();
+  }
+  say("ok  the film, the form in its light, and every way without it");
+};
+
 const others = async () => {
   const { p, c } = await open({ who: "customer=1" });
   await p.getByText("Studio is only for the owner of My Bike").waitFor();
@@ -150,9 +209,10 @@ const others = async () => {
 
 const only = process.argv[2];
 try {
-  if (only !== "acts") await Promise.all([["en", 1280, "light"], ["mr", 390, "dark"], ["hi", 1024, "light"], ["ur", 390, "light"], ["en", 320, "light"]].map(([lang, width, theme]) => looks({ lang, width, theme })));
-  if (only !== "looks") await others();
-  if (only !== "looks") await acts();
+  if (only !== "acts" && only !== "door") await Promise.all([["en", 1280, "light"], ["mr", 390, "dark"], ["hi", 1024, "light"], ["ur", 390, "light"], ["en", 320, "light"]].map(([lang, width, theme]) => looks({ lang, width, theme })));
+  if (only !== "acts" && only !== "looks") await door();
+  if (only !== "looks" && only !== "door") await others();
+  if (only !== "looks" && only !== "door") await acts();
   say("all passed");
 } catch (e) {
   say(`FAILED ${e.stack || e}`);

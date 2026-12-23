@@ -204,3 +204,27 @@ test("the petrol left goes down with every trip, also after a fill on a tank tha
   await trip(10000);
   assert.deepEqual(await left(), [9800, 490], "it used to stay full for the next hundred kilometres");
 });
+
+test("the app takes a trip over from the page, and the closed page is no news then", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-23T10:00:00Z") });
+  const l = await lent(), signal = async () => (await l.dash()).share.signal, tick = (ms) => t.mock.timers.tick(ms);
+  await l.rider("POST", "/start", { fixes: way(Date.now(), 1, 0) });
+  tick(10000);
+  assert.equal((await l.rider("POST", "/fixes", { fixes: way(Date.now() - 6000, 3, 36) })).json.in_app, false);
+  await l.rider("POST", "/fixes", { fixes: [], signal: "closed" });
+  assert.equal(await signal(), "closed");
+  tick(4000);
+  // The same key: the page has given it to the app.
+  const a = await l.rider("POST", "/fixes", { app: true, fixes: way(Date.now() - 2000, 2, 36, LAT + 0.0009) });
+  assert.deepEqual([a.json.in_app, await signal()], [false, "ok"]);
+  assert.equal((await l.rider("POST", "/fixes", { fixes: [], signal: "closed" })).json.in_app, true);
+  assert.equal(await signal(), "ok");
+  await l.rider("POST", "/fixes", { app: true, fixes: [], signal: "off" });
+  await l.rider("POST", "/fixes", { fixes: [], signal: "ok" });
+  assert.equal(await signal(), "off", "what the app says counts");
+  assert.equal((await l.call("GET", `/api/shares/live?bike_id=${l.bike}`)).json.share.in_app, true);
+  // The app went quiet: the page counts again.
+  tick(61000);
+  assert.equal((await l.rider("POST", "/fixes", { fixes: [], signal: "ok" })).json.in_app, false);
+  assert.equal(await signal(), "ok");
+});

@@ -121,8 +121,9 @@ Apply `0009_places_more.sql` (two prices), then deploy the Worker with its modul
 
 1. Migration `0010_vehicle_links.sql` goes first, then the Worker, then the app (3.10.0 and later show the button).
 2. A browser gives positions only while the page is open and the screen is on. What is missing is counted in a straight line and said, in the app and on the trip.
+   With My Bike 3.11.0 or later on that phone the link opens the app instead, without signing in, and `LentService` sends by itself: with the phone locked, with the app closed, and later what waited without internet. Android opens the app for the link because of `/.well-known/assetlinks.json`; from the page the button "Open in the My Bike app" does it.
 3. Only the owner ends the trip; `/api/ride` has no address for it. App versions before 3.10.0 can end it too, from "End trip" on Home.
-4. To check it: `node --test app/test/shares.test.mjs` and `node app/test/ride-page.browser.mjs`.
+4. To check it: `node --test app/test/shares.test.mjs` and `node app/test/ride-page.browser.mjs`. With the screen off it is checked on the emulator in CI (`scripts/check_on_emulator.sh`).
 
 ### Switching plans on
 

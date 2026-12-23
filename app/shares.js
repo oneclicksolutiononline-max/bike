@@ -1,5 +1,5 @@
 // Lending a vehicle with a link. The owner makes the link; whoever has the vehicle opens it in
-// a browser, starts one trip and is followed until the owner ends it. The browser can start and
+// a browser or in the app, starts one trip and is followed until the owner ends it. They can start and
 // send positions, nothing else: ending is only possible from the owner's app, and the link is
 // then over. How far it went is worked out here, not by the browser.
 import { errRes, haversineM, jsonRes, logEvent, nowIso, parseNum, safeJsonParse, toIstDateStr, uid } from "./user_api.js";
@@ -231,7 +231,7 @@ export class Shares {
       share: {
         id: s.id, ride_id: s.ride_id, rider_name: s.rider_name, started_at: s.started_at, seen_at: s.seen_at, signal: s.signal, signal_at: s.signal_at,
         distance_m: Math.round((way.m || 0) + (way.hole_m || 0)), hole_m: Math.round(way.hole_m || 0), moving_sec: Math.round((way.moving || 0) / 1000),
-        here: way.now ?? null,
+        in_app: !!way.app, here: way.now ?? null,
       },
     });
   }
@@ -302,12 +302,15 @@ export class Shares {
     const way = safeJsonParse(s.way_json, {}), ts = nowIso(), newest = fixes.filter((f) => f[0] > (way.now?.[0] ?? 0)).at(-1);
     const kept = take(way, fixes);
     if (newest) way.now = newest;
-    const signal = ["ok", "off", "closed"].includes(q.signal) ? q.signal : "ok";
+    // The page can still be open, or be closed, while the app on the same phone goes on.
+    const inApp = way.app && Date.now() - way.app < 60000 && !q.app;
+    if (q.app) way.app = Date.now();
+    const signal = inApp ? s.signal : ["ok", "off", "closed"].includes(q.signal) ? q.signal : "ok";
     this.storage.transactionSync(() => {
       if (kept.length) this.sql.exec("INSERT INTO share_points (share_id, seq, points) VALUES (?, ?, ?)", s.id, s.chunks, JSON.stringify(kept)).toArray();
       this.sql.exec("UPDATE shares SET seen_at = ?, way_json = ?, chunks = ? WHERE id = ?", ts, JSON.stringify(way), s.chunks + (kept.length ? 1 : 0), s.id).toArray();
       if (signal !== s.signal) this.sql.exec("UPDATE shares SET signal = ?, signal_at = ? WHERE id = ?", signal, ts, s.id).toArray();
     });
-    return jsonRes({ ok: true, status: "riding", distance_m: Math.round((way.m || 0) + (way.hole_m || 0)) });
+    return jsonRes({ ok: true, status: "riding", in_app: !!inApp, distance_m: Math.round((way.m || 0) + (way.hole_m || 0)) });
   }
 }

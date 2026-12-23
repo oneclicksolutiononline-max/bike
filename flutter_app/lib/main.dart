@@ -6,11 +6,13 @@ import 'api_client.dart';
 import 'data/local_db.dart';
 import 'l10n/tongue.dart';
 import 'screens/home_shell.dart';
+import 'screens/lent_ride.dart';
 import 'screens/login_screen.dart';
 import 'screens/setup_guide.dart';
 import 'services/app_lock.dart';
 import 'services/backup_service.dart';
 import 'services/gps_tracker.dart';
+import 'services/lent_link.dart';
 import 'services/notification_service.dart';
 import 'services/sync_engine.dart';
 import 'services/updater_service.dart';
@@ -45,12 +47,39 @@ class _MyBikeNativeAppState extends State<MyBikeNativeApp> {
   ThemeMode _themeMode = ThemeMode.dark;
   _Stage _stage = _Stage.starting;
 
+  final _pages = GlobalKey<NavigatorState>();
+  int _lents = 0;
+
+  /// Opens the page of a lent vehicle on top of whatever is there, signed in
+  /// or not: for a link, and for a trip that is running on this phone.
+  Future<void> _lent({bool resume = false}) async {
+    final link = await LentTrip.take();
+    if (link == null && (_lents > 0 || !resume)) return;
+    if (link == null && await LentTrip.state() == null) return;
+    if (link?.lang != null && await Tongue.untouched()) {
+      await Tongue.choose(link!.lang!);
+    }
+    final pages = _pages.currentState;
+    if (!mounted || pages == null) return;
+    // A second link takes the place of the first.
+    if (_lents > 0) pages.popUntil((r) => r.settings.name != 'lent');
+    _lents++;
+    await pages.push(MaterialPageRoute<void>(
+        fullscreenDialog: true,
+        settings: const RouteSettings(name: 'lent'),
+        builder: (_) => LentRide(trip: LentTrip(_api.baseUrl), link: link)));
+    _lents--;
+  }
+
   static String _setupKey(String userId) => 'mb_setup_done_$userId';
 
   @override
   void initState() {
     super.initState();
-    _boot();
+    LentTrip.channel.setMethodCallHandler((c) async {
+      if (c.method == 'opened') await _lent();
+    });
+    unawaited(_boot().whenComplete(() => _lent(resume: true)));
   }
 
   @override
@@ -165,6 +194,7 @@ class _MyBikeNativeAppState extends State<MyBikeNativeApp> {
         valueListenable: Tongue.code,
         builder: (_, language, __) => MaterialApp(
               title: 'My Bike',
+              navigatorKey: _pages,
               debugShowCheckedModeBanner: false,
               locale: Locale(language),
               supportedLocales: Tongue.locales,

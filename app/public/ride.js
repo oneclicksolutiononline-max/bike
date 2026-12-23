@@ -9,6 +9,7 @@ const TEXT = {
     denied: "Location is blocked for this page. Tap the sign next to the address, then Permissions, and allow Location.", needs: "The trip cannot start without location. Turn it on and tap again.", old: "This browser cannot tell where you are. Open the link in Chrome.",
     busy: "Another trip is running on this vehicle. Ask {owner} to end it first.", other: "This trip is already running on another phone.", resume: "Go on with the trip here", net: "No internet. Try again.",
     overT: "The trip has ended", overD: "Thank you. Your location is no longer sent, and this link no longer works.", goneT: "This link no longer works", goneD: "It was used already, taken back or too old. Ask the owner for a new one.",
+    appT: "Want to lock the phone?", appD: "In the My Bike app the trip goes on with the phone locked. No sign-in needed.", appGo: "Open in the My Bike app", appGet: "Get the app first, then open this link again", movedT: "The trip goes on in the app", movedD: "You can close this page and lock the phone.",
   },
   hi: {
     who: "{owner} ने आपको {vehicle} दी है", someone: "मालिक", r1: "शुरू करें दबाते ही ट्रिप शुरू होगी। जहाँ जाना है जाइए।", r2: "{owner} ट्रिप खत्म करे तब तक उसे गाड़ी कहाँ है, रास्ता, दूरी और स्पीड दिखेगी।", r3: "यह पेज खुला और स्क्रीन चालू रखें। ट्रिप सिर्फ़ {owner} खत्म कर सकता है।",
@@ -18,6 +19,7 @@ const TEXT = {
     denied: "इस पेज के लिए लोकेशन बंद है। पते के पास का निशान दबाएँ, फिर Permissions, और Location को Allow करें।", needs: "लोकेशन के बिना ट्रिप शुरू नहीं होगी। चालू करके फिर दबाएँ।", old: "यह ब्राउज़र आपकी जगह नहीं बता सकता। लिंक Chrome में खोलें।",
     busy: "इस गाड़ी पर दूसरी ट्रिप चालू है। पहले {owner} से उसे खत्म करने को कहें।", other: "यह ट्रिप दूसरे फ़ोन पर चालू है।", resume: "ट्रिप यहाँ जारी रखें", net: "इंटरनेट नहीं है। फिर कोशिश करें।",
     overT: "ट्रिप खत्म हुई", overD: "धन्यवाद। अब आपकी लोकेशन नहीं भेजी जाती, और यह लिंक अब नहीं चलेगा।", goneT: "यह लिंक अब नहीं चलता", goneD: "यह इस्तेमाल हो चुका है, वापस लिया गया है या पुराना है। मालिक से नया लिंक माँगें।",
+    appT: "फ़ोन लॉक करना है?", appD: "My Bike ऐप में फ़ोन लॉक होने पर भी ट्रिप चलती रहती है। साइन इन की ज़रूरत नहीं।", appGo: "My Bike ऐप में खोलें", appGet: "पहले ऐप लें, फिर यह लिंक दोबारा खोलें", movedT: "ट्रिप ऐप में चल रही है", movedD: "यह पेज बंद करके फ़ोन लॉक कर सकते हैं।",
   },
   mr: {
     who: "{owner} यांनी तुम्हाला {vehicle} दिली आहे", someone: "मालक", r1: "सुरू करा दाबले की ट्रिप सुरू होते. जिकडे जायचे तिकडे जा.", r2: "{owner} ट्रिप संपवेपर्यंत त्यांना गाडी कुठे आहे, रस्ता, अंतर आणि स्पीड दिसेल.", r3: "हे पान उघडे आणि स्क्रीन चालू ठेवा. ट्रिप फक्त {owner} संपवू शकतात.",
@@ -27,6 +29,7 @@ const TEXT = {
     denied: "या पानासाठी लोकेशन बंद आहे. पत्त्याशेजारचे चिन्ह दाबा, मग Permissions, आणि Location ला Allow करा.", needs: "लोकेशनशिवाय ट्रिप सुरू होत नाही. ते चालू करा आणि पुन्हा दाबा.", old: "हा ब्राउझर तुम्ही कुठे आहात ते सांगू शकत नाही. लिंक Chrome मध्ये उघडा.",
     busy: "या गाडीवर दुसरी ट्रिप चालू आहे. आधी {owner} यांना ती संपवायला सांगा.", other: "ही ट्रिप दुसऱ्या फोनवर चालू आहे.", resume: "ट्रिप इथे पुढे चालू ठेवा", net: "इंटरनेट नाही. पुन्हा प्रयत्न करा.",
     overT: "ट्रिप संपली", overD: "धन्यवाद. आता तुमचे लोकेशन पाठवले जात नाही, आणि ही लिंक आता चालणार नाही.", goneT: "ही लिंक आता चालत नाही", goneD: "ती वापरली गेली आहे, मागे घेतली आहे किंवा जुनी आहे. मालकाकडून नवीन लिंक मागा.",
+    appT: "फोन लॉक करायचा आहे?", appD: "My Bike ॲपमध्ये फोन लॉक असला तरी ट्रिप चालू राहते. साइन इन लागत नाही.", appGo: "My Bike ॲपमध्ये उघडा", appGet: "आधी ॲप घ्या, मग ही लिंक पुन्हा उघडा", movedT: "ट्रिप ॲपमध्ये चालू आहे", movedD: "हे पान बंद करून फोन लॉक करू शकता.",
   },
   ur: {
     who: "{owner} نے آپ کو {vehicle} دی ہے", someone: "مالک", r1: "شروع کریں دباتے ہی ٹرپ شروع ہو گی۔ جہاں جانا ہے جائیں۔", r2: "جب تک {owner} ٹرپ ختم نہ کریں، انہیں گاڑی کی جگہ، راستہ، فاصلہ اور رفتار نظر آئے گی۔", r3: "یہ صفحہ کھلا اور اسکرین چالو رکھیں۔ ٹرپ صرف {owner} ختم کر سکتے ہیں۔",
@@ -36,9 +39,10 @@ const TEXT = {
     denied: "اس صفحے کے لیے لوکیشن بند ہے۔ پتے کے پاس کا نشان دبائیں، پھر Permissions، اور Location کو Allow کریں۔", needs: "لوکیشن کے بغیر ٹرپ شروع نہیں ہو گی۔ چالو کر کے دوبارہ دبائیں۔", old: "یہ براؤزر آپ کی جگہ نہیں بتا سکتا۔ لنک Chrome میں کھولیں۔",
     busy: "اس گاڑی پر دوسری ٹرپ چالو ہے۔ پہلے {owner} سے اسے ختم کرنے کو کہیں۔", other: "یہ ٹرپ دوسرے فون پر چالو ہے۔", resume: "ٹرپ یہاں جاری رکھیں", net: "انٹرنیٹ نہیں ہے۔ دوبارہ کوشش کریں۔",
     overT: "ٹرپ ختم ہو گئی", overD: "شکریہ۔ اب آپ کی لوکیشن نہیں بھیجی جاتی، اور یہ لنک اب نہیں چلے گا۔", goneT: "یہ لنک اب نہیں چلتا", goneD: "یہ استعمال ہو چکا ہے، واپس لیا گیا ہے یا پرانا ہے۔ مالک سے نیا لنک مانگیں۔",
+    appT: "فون لاک کرنا ہے؟", appD: "My Bike ایپ میں فون لاک ہونے پر بھی ٹرپ چلتی رہتی ہے۔ سائن اِن کی ضرورت نہیں۔", appGo: "My Bike ایپ میں کھولیں", appGet: "پہلے ایپ لیں، پھر یہ لنک دوبارہ کھولیں", movedT: "ٹرپ ایپ میں چل رہی ہے", movedD: "یہ صفحہ بند کر کے فون لاک کر سکتے ہیں۔",
   },
 };
-const id = (x) => document.getElementById(x), token = location.hash.slice(1);
+const android = /Android/i.test(navigator.userAgent), id = (x) => document.getElementById(x), token = location.hash.slice(1);
 const store = {
   get: (k) => { try { return JSON.parse(localStorage.getItem(`ride:${token}:${k}`)); } catch { return null; } },
   set: (k, v) => { try { localStorage.setItem(`ride:${token}:${k}`, JSON.stringify(v)); } catch { /* full or private: it stays in memory */ } },
@@ -57,6 +61,11 @@ function draw() {
   document.documentElement.dir = lang === "ur" ? "rtl" : "ltr";
   id("lang").value = lang;
   for (const p of ["ready", "riding", "over"]) id(p).hidden = page !== p;
+  for (const e of document.querySelectorAll("[data-t]")) e.textContent = say(e.dataset.t);
+  for (const e of document.querySelectorAll("[data-app]")) e.hidden = !android || !trip || busy;
+  for (const e of document.querySelectorAll("[data-get]")) e.href = `/get?l=${lang}`;
+  // Named by its package, so that no other app can take the link; without it the download opens.
+  for (const e of document.querySelectorAll("[data-open]")) e.href = `intent://ride/${token}?k=${key}&l=${lang}#Intent;scheme=mybike;package=com.mybike.my_bike;S.browser_fallback_url=${encodeURIComponent(`${location.origin}/get?l=${lang}`)};end`;
   id("off").hidden = !(page === "riding" && off);
   if (page === "ready") {
     for (const [e, k] of [["who", "who"], ["r1", "r1"], ["r2", "r2"], ["r3", "r3"], ["askName", "name"]]) id(e).textContent = say(k);
@@ -75,8 +84,8 @@ function draw() {
     for (const [e, k] of [["unit", "unit"], ["timeT", "time"], ["keep", "keep"], ["keepWhy", "keepWhy"], ["offT", "offT"], ["again", "again"]]) id(e).textContent = say(k);
     id("offD").textContent = say(off === "denied" ? "denied" : "offD");
   } else if (page === "over") {
-    id("overT").textContent = say(trip?.ended ? "overT" : "goneT");
-    id("overD").textContent = say(trip?.ended ? "overD" : "goneD");
+    id("overT").textContent = say(trip?.moved ? "movedT" : trip?.ended ? "overT" : "goneT");
+    id("overD").textContent = say(trip?.moved ? "movedD" : trip?.ended ? "overD" : "goneD");
   }
 }
 
@@ -90,13 +99,13 @@ async function ask(what, body, more = {}) {
   return { ok: r.ok, status: r.status, ...d };
 }
 
-function finish(ended) {
+function finish(ended, moved = false) {
   if (watch !== null) navigator.geolocation.clearWatch(watch);
   watch = null;
   lock?.release?.().catch(() => {});
   store.clear();
   waiting = [];
-  trip = { ...trip, ended };
+  trip = { ...trip, ended, moved };
   page = "over";
   draw();
 }
@@ -166,6 +175,8 @@ async function send(signal) {
       waiting = waiting.slice(part.length);
       store.set("wait", waiting);
       metres = r.distance_m;
+      // The app on this phone has taken over. The link stays good for it.
+      if (r.in_app) { finish(false, true); }
     } else if (r.other) {
       trip = { ...trip, mine: false, quiet: false, status: "riding" };
       navigator.geolocation.clearWatch(watch);

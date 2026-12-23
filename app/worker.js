@@ -454,7 +454,7 @@ async function handleRider(request, env, path, method) {
     return errRes("This link is over.", 410, { gone: true });
   }
   const said = method === "POST" ? await request.json().catch(() => ({})) : { key: request.headers.get("X-Ride-Phone") };
-  const body = JSON.stringify({ key: said?.key, name: said?.name, now: said?.now, fixes: said?.fixes, signal: said?.signal, token, owner: lender.first_name });
+  const body = JSON.stringify({ key: said?.key, name: said?.name, now: said?.now, fixes: said?.fixes, signal: said?.signal, app: said?.app === true, token, owner: lender.first_name });
   return env.USERS.get(env.USERS.idFromName(lender.user_id)).fetch(new Request(`https://bike-api/internal/rider/${what}`, { method: "POST", headers: { "X-Internal-User": lender.user_id }, body }));
 }
 

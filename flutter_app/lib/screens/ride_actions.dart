@@ -25,6 +25,46 @@ import '../l10n/tongue.dart';
 import '../layout.dart';
 import 'plan_screens.dart' show allow;
 
+/// Whether trips can be measured here. Asks for what is missing.
+Future<bool> locationReady(BuildContext context, GpsTracker gps) async {
+  final p = await gps.requestForegroundLocation();
+  if (p.granted) return true;
+  if (!context.mounted) return false;
+  final open = await confirmDialog(context,
+      title:
+          p.serviceEnabled ? 'Location is off for My Bike' : 'Turn on location',
+      message: p.serviceEnabled
+          ? 'Trips are measured by location. Allow it in Settings to start.'
+          : 'Your phone\'s location is switched off. Turn it on to start the trip.',
+      action: 'Open settings');
+  if (open) {
+    p.serviceEnabled
+        ? await Geolocator.openAppSettings()
+        : await Geolocator.openLocationSettings();
+  }
+  return false;
+}
+
+/// Asked once: some phones stop tracking when the screen locks.
+Future<void> offerBackground(BuildContext context) async {
+  const key = 'mb_battery_asked';
+  final prefs = await SharedPreferences.getInstance();
+  if (prefs.getBool(key) == true ||
+      await GpsTracker.batteryUnrestricted() ||
+      !context.mounted) {
+    return;
+  }
+  await prefs.setBool(key, true);
+  if (!context.mounted) return;
+  if (await confirmDialog(context,
+      title: 'Keep tracking with the screen off?',
+      message:
+          'Let My Bike run in the background, so no part of a trip is missed when the phone is locked.',
+      action: 'Allow')) {
+    await GpsTracker.askBatteryUnrestricted();
+  }
+}
+
 /// Trip, money and planning flows shared by the tabs.
 class RideActions {
   final BikeStore store;
@@ -60,7 +100,7 @@ class RideActions {
           error: true);
     }
     if (!await allow(context, store.plans, 'gps')) return;
-    if (!context.mounted || !await _locationReady(context)) return;
+    if (!context.mounted || !await locationReady(context, gps)) return;
     final id = 'lride_${const Uuid().v4()}';
     final at = DateTime.now().toUtc().toIso8601String();
     final body = {
@@ -99,47 +139,7 @@ class RideActions {
     final serverId = (out.data['ride'] as Map?)?['id']?.toString();
     if (serverId != null) await gps.setServerId(serverId);
     await store.refresh();
-    if (context.mounted) await _offerBackground(context);
-  }
-
-  Future<bool> _locationReady(BuildContext context) async {
-    final p = await gps.requestForegroundLocation();
-    if (p.granted) return true;
-    if (!context.mounted) return false;
-    final open = await confirmDialog(context,
-        title: p.serviceEnabled
-            ? 'Location is off for My Bike'
-            : 'Turn on location',
-        message: p.serviceEnabled
-            ? 'Trips are measured by location. Allow it in Settings to start.'
-            : 'Your phone\'s location is switched off. Turn it on to start the trip.',
-        action: 'Open settings');
-    if (open) {
-      p.serviceEnabled
-          ? await Geolocator.openAppSettings()
-          : await Geolocator.openLocationSettings();
-    }
-    return false;
-  }
-
-  /// Asked once: some phones stop tracking when the screen locks.
-  Future<void> _offerBackground(BuildContext context) async {
-    const key = 'mb_battery_asked';
-    final prefs = await SharedPreferences.getInstance();
-    if (prefs.getBool(key) == true ||
-        await GpsTracker.batteryUnrestricted() ||
-        !context.mounted) {
-      return;
-    }
-    await prefs.setBool(key, true);
-    if (!context.mounted) return;
-    if (await confirmDialog(context,
-        title: 'Keep tracking with the screen off?',
-        message:
-            'Let My Bike run in the background, so no part of a trip is missed when the phone is locked.',
-        action: 'Allow')) {
-      await GpsTracker.askBatteryUnrestricted();
-    }
+    if (context.mounted) await offerBackground(context);
   }
 
   /// Ends the trip and shows it, numbered for the day.

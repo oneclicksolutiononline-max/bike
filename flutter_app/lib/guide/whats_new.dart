@@ -9,10 +9,11 @@ import 'guide.dart';
 /// What the guide after an update shows. With a new version that brings
 /// something to show: raise [version] and replace the steps.
 class WhatsNew {
-  static const version = 31000;
+  static const version = 31100;
   static const seenKey = 'mb_guide_seen';
 
   static const lines = [
+    'A shared vehicle is followed with the phone locked too, when that phone has My Bike',
     'Share your vehicle with a link: see on the map where it is, and only you end the trip',
     'The petrol that is left goes down during the trip and after every trip',
     'Petrol filled into a nearly full tank is now counted correctly',
@@ -24,7 +25,7 @@ class WhatsNew {
             'How far the petrol in the tank should last. It goes down while you ride, and below it you see what the last trip took.',
             tab: 0),
         const GuideStep('home_lend', 'Share vehicle',
-            'Someone takes your bike? Send them a link. They start the trip in their browser, you see it live here, and only you can end it.'),
+            'Someone takes your bike? Send them a link. They start the trip in My Bike or in their browser, you see it live here, and only you can end it.'),
         const GuideStep('tab_profile', 'Your page',
             'Your details, your bike and all settings are here. Tap it.',
             tap: true),

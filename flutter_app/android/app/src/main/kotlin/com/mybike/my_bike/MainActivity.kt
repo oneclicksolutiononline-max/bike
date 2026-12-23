@@ -20,9 +20,11 @@ class MainActivity : FlutterFragmentActivity() {
 
     companion object {
         const val ACTION_END_RIDE = "com.mybike.my_bike.action.END_RIDE"
+        const val ACTION_LENT = "com.mybike.my_bike.action.LENT"
     }
 
     private var endRideRequested = false
+    private var lentChannel: MethodChannel? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -36,6 +38,7 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     private fun noteIntent(intent: Intent?) {
+        if (intent?.action == ACTION_LENT) lentChannel?.invokeMethod("opened", null)
         if (intent?.action != ACTION_END_RIDE) return
         endRideRequested = true
         RideLocationService.eventListener?.invoke(mapOf("type" to "end_requested"))
@@ -204,6 +207,42 @@ class MainActivity : FlutterFragmentActivity() {
                     }
                 }
                 else -> result.notImplemented()
+            }
+        }
+
+        // A vehicle that someone lent to the person with this phone.
+        lentChannel = MethodChannel(messenger, "com.mybike.my_bike/lent").apply {
+            setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "take" -> {
+                        result.success(LinkActivity.pending)
+                        LinkActivity.pending = null
+                    }
+                    "state" -> result.success(LentService.state(this@MainActivity))
+                    "start" -> {
+                        val given = call.arguments as? Map<*, *> ?: emptyMap<Any, Any>()
+                        if (!LentQueue.isToken(given["token"] as? String) || !LentQueue.isKey(given["key"] as? String)) return@setMethodCallHandler result.success(false)
+                        val edit = LentService.prefs(this@MainActivity).edit()
+                        // What is left of an earlier trip must not go to this one.
+                        if (LentService.prefs(this@MainActivity).getString("token", null) != given["token"]) LentService.forget(this@MainActivity)
+                        for (k in listOf("token", "key", "base", "owner", "vehicle")) edit.putString(k, given[k] as? String)
+                        for ((k, v) in given["words"] as? Map<*, *> ?: emptyMap<Any, Any>()) edit.putString("w_$k", v as? String)
+                        edit.putLong("started_at", (given["started_at"] as? Number ?: System.currentTimeMillis()).toLong())
+                        edit.remove("over").apply()
+                        val go = Intent(this@MainActivity, LentService::class.java)
+                        result.success(try {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(go) else startService(go)
+                            true
+                        } catch (_: Exception) {
+                            false
+                        })
+                    }
+                    "forget" -> {
+                        if (!LentService.running) LentService.forget(this@MainActivity)
+                        result.success(true)
+                    }
+                    else -> result.notImplemented()
+                }
             }
         }
 

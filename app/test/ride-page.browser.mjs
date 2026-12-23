@@ -34,6 +34,7 @@ try {
   assert.ok(await p.getByText("Splendor").isVisible());
   assert.ok((await p.evaluate(() => document.documentElement.scrollWidth - innerWidth)) <= 0);
   await look(p, "ride-1");
+  assert.equal(await p.locator("[data-app]:visible").count(), 0, "the app is for Android only");
   // Without permission it does not start, and says how to give it.
   await c.clearPermissions();
   await p.getByLabel("तुमचे नाव").fill("Ravi");
@@ -99,6 +100,26 @@ try {
   await p.getByText("ही लिंक आता चालत नाही").waitFor();
   assert.deepEqual(await p.evaluate(() => Object.keys(localStorage)), [], "nothing is left on their phone");
   say("ok  over once the owner ends it");
+
+  // On an Android phone the app is offered, which goes on with the phone locked.
+  {
+    const n = (await o.api("POST", "/api/shares", { bike_id: o.bike })).share.url, q = await phone({ userAgent: "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36" });
+    await q.p.goto(n);
+    await q.p.getByRole("button", { name: "ट्रिप सुरू करा" }).click();
+    await q.p.locator("#riding").waitFor();
+    const key = await q.p.evaluate(() => JSON.parse(localStorage.getItem(Object.keys(localStorage).find((k) => k.endsWith(":key"))))), token = n.split("#")[1];
+    assert.equal(await q.p.locator("#riding [data-open]").getAttribute("href"), `intent://ride/${token}?k=${key}&l=mr#Intent;scheme=mybike;package=com.mybike.my_bike;S.browser_fallback_url=${encodeURIComponent(`${url}/get?l=mr`)};end`);
+    await look(q.p, "ride-app");
+    // The app has taken over: this page stops by itself, and the link stays good.
+    await second.p.evaluate(async ([t, k]) => { await fetch("/api/ride/fixes", { method: "POST", headers: { "X-Ride": t, "Content-Type": "application/json" }, body: JSON.stringify({ key: k, app: true, now: Date.now(), fixes: [] }) }); }, [token, key]);
+    await q.p.evaluate(() => dispatchEvent(new Event("online")));
+    await q.p.getByText("ट्रिप ॲपमध्ये चालू आहे").waitFor();
+    const still = (await o.api("GET", `/api/shares/live?bike_id=${o.bike}`)).share;
+    assert.deepEqual([still.in_app, still.signal], [true, "ok"]);
+    await o.api("POST", `/api/rides/${still.ride_id}/close`, {});
+    assert.deepEqual(q.wrong, []);
+    say("ok  hands the trip over to the app");
+  }
 
   for (const [l, w] of [["en", 320], ["hi", 390], ["ur", 320]]) {
     const n = (await o.api("POST", "/api/shares", { bike_id: o.bike, rider_name: "Ravi" })).share.url, q = await phone({ locale: `${l}-IN`, viewport: { width: w, height: 640 } });

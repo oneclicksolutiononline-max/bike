@@ -1547,12 +1547,9 @@ Nothing is called or sent until you press it yourself.
 I need help. I am here:
 Finish
 Share vehicle
-Open this link in Chrome, tap Start and ride. Keep the page open until you bring {} back.
-They open the link in their browser and start the trip. They do not need My Bike.
 You see on the map where the vehicle is and how far it went. It does not start without location.
 Only you can end the trip. The link is over then.
 Who takes it (you can leave this empty)
-Their browser gives the location only while the page is open and the screen is on. The link works for one trip and must be started within a day.
 Take the link back?
 It cannot be used any more.
 Take back
@@ -1589,5 +1586,35 @@ Petrol filled into a nearly full tank is now counted correctly
 Admin: also on the computer, as My Bike Studio
 Petrol left
 How far the petrol in the tank should last. It goes down while you ride, and below it you see what the last trip took.
-Someone takes your bike? Send them a link. They start the trip in their browser, you see it live here, and only you can end it.
 All of this is on the computer too. Open studio.oneclicksolution.online there and sign in with the same Google account.
+Open this link, tap Start and ride. {} is followed until you bring it back.
+They open the link and start the trip, in their browser or in My Bike. They do not have to sign in.
+With My Bike on their phone it goes on when the phone is locked. A browser stops then. The link works for one trip and must be started within a day.
+A shared vehicle is followed with the phone locked too, when that phone has My Bike
+Someone takes your bike? Send them a link. They start the trip in My Bike or in their browser, you see it live here, and only you can end it.
+The owner
+{} can see this trip
+Trip on a shared vehicle
+This trip needs the location of your phone all the time.
+This trip needs the location of your phone all the time. {} sees that it is off.
+The trip has ended
+Your location is no longer sent.
+Thank you. Your location is no longer sent.
+This link no longer works
+It was used already, taken back or too old. Ask the owner for a new one.
+This trip is already running on another phone.
+{} has to end another trip on this vehicle first.
+Your location was not found. Go into the open and try again.
+That did not work. Try again.
+{} lends you {}
+The trip starts when you tap Start. Ride wherever you need to go.
+Until {} ends the trip, {} sees where the vehicle is, its route, distance and speed.
+You can lock the phone and use other apps. The trip goes on.
+Your name
+Go on with the trip here
+Start the trip
+No internet. It is sent when it is back.
+Looking for GPS
+since the start
+You can lock the phone
+The trip goes on in the background. {} ends it when you bring the vehicle back.

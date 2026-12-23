@@ -20,7 +20,7 @@ import 'ride_actions.dart';
 // it is followed here and can be ended only here.
 
 Future<void> _send(String url, String vehicle) => Share.share(
-    '${tr('Open this link in Chrome, tap Start and ride. Keep the page open until you bring $vehicle back.').replaceAll('\u2060', '')}\n'
+    '${tr('Open this link, tap Start and ride. $vehicle is followed until you bring it back.').replaceAll('\u2060', '')}\n'
     '${url.replaceFirst('#', '?l=${Tongue.code.value}#')}');
 
 /// Makes the link and hands it on.
@@ -77,7 +77,7 @@ class _LendState extends State<_Lend> {
         );
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       line(CupertinoIcons.link,
-          'They open the link in their browser and start the trip. They do not need My Bike.'),
+          'They open the link and start the trip, in their browser or in My Bike. They do not have to sign in.'),
       line(CupertinoIcons.location_fill,
           'You see on the map where the vehicle is and how far it went. It does not start without location.'),
       line(CupertinoIcons.lock_fill,
@@ -99,7 +99,7 @@ class _LendState extends State<_Lend> {
           label: const Text('Send the link')),
       const SizedBox(height: 10),
       Text(
-          'Their browser gives the location only while the page is open and the screen is on. The link works for one trip and must be started within a day.',
+          'With My Bike on their phone it goes on when the phone is locked. A browser stops then. The link works for one trip and must be started within a day.',
           textAlign: TextAlign.center,
           style: TextStyle(fontSize: Type.small, height: 1.4, color: p.muted)),
     ]);

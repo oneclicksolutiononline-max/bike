@@ -34,6 +34,7 @@
         android:label="My Bike"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
+        android:networkSecurityConfig="@xml/network_security"
         android:allowBackup="false">
 
 
@@ -61,6 +62,39 @@
             android:enabled="true"
             android:exported="false"
             android:foregroundServiceType="location" />
+
+        <!-- A lent vehicle: started by a tap, tells its owner where it is until they end the trip -->
+        <service
+            android:name=".LentService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="location" />
+
+        <activity
+            android:name=".LinkActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="https"
+                    android:host="bike-api.oneclicksolution-online.workers.dev"
+                    android:path="/ride" />
+            </intent-filter>
+            <!-- From the button on that page, which names this app -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="mybike"
+                    android:host="ride" />
+            </intent-filter>
+        </activity>
 
         <!-- Narrowly scoped FileProvider for app-private update APK files -->
         <provider

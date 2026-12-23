@@ -1,8 +1,10 @@
 // Run on an emulator with the release build: R8 must not have removed anything
 // that a plugin finds by its name.
+import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:camera/camera.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -12,6 +14,7 @@ import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart
 import 'package:integration_test/integration_test.dart';
 import 'package:local_auth/local_auth.dart';
 import 'package:my_bike/data/local_db.dart';
+import 'package:my_bike/services/lent_link.dart';
 import 'package:my_bike/services/sync_engine.dart';
 import 'package:my_bike/services/vault.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -96,6 +99,71 @@ void main() {
           await const MethodChannel('com.mybike.my_bike/gps')
               .invokeMethod<String>('deviceName'),
           isNotEmpty);
+    });
+  });
+
+  // check_on_emulator.sh moves the phone, and turns its screen off and on when
+  // this says so.
+  testWidgets('a lent vehicle is followed with the screen off', (t) async {
+    await t.runAsync(() async {
+      final heard = <({DateTime at, Map said})>[];
+      var over = false;
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      server.listen((r) async {
+        heard.add((
+          at: DateTime.now(),
+          said: jsonDecode(await utf8.decoder.bind(r).join()) as Map
+        ));
+        r.response
+          ..statusCode = over ? 410 : 200
+          ..write(jsonEncode(over
+              ? {'ok': false, 'gone': true}
+              : {'ok': true, 'distance_m': 7}));
+        await r.response.close();
+      });
+      Future<void> until(String what, bool Function() ok) async {
+        for (var i = 0; i < 240 && !ok(); i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 500));
+        }
+        expect(ok(), isTrue, reason: what);
+      }
+
+      final trip = LentTrip('http://127.0.0.1:${server.port}');
+      final key = LentTrip.newKey();
+      expect(
+          await trip.keepGoing('Ab3_-Ab3_-Ab3_-Ab3_-Ab', key,
+              {'owner': 'Meera', 'vehicle': 'Splendor'}),
+          isTrue);
+      await until('it says something', () => heard.isNotEmpty);
+      expect(heard.first.said['key'], key);
+      debugPrint('LENT started');
+      final screen = WidgetsBinding.instance;
+      await until('the screen is off',
+          () => screen.lifecycleState != AppLifecycleState.resumed);
+      final off = DateTime.now().add(const Duration(seconds: 5));
+      bool dark(({DateTime at, Map said}) h) =>
+          h.at.isAfter(off) && (h.said['fixes'] as List).isNotEmpty;
+      await until(
+          'positions with the screen off', () => heard.where(dark).length >= 3);
+      expect(screen.lifecycleState, isNot(AppLifecycleState.resumed));
+      expect((await LentTrip.state())!['distance_m'], 7);
+      // The owner ends it.
+      over = true;
+      Map<String, dynamic>? now;
+      for (var i = 0; i < 60 && now?['over'] == null; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+        now = await LentTrip.state();
+      }
+      expect([now!['over'], now['running']], ['ended', false]);
+      final n = heard.length;
+      await Future<void>.delayed(const Duration(seconds: 12));
+      expect(heard.length, n, reason: 'nothing is sent after the end');
+      await LentTrip.forget();
+      expect(await LentTrip.state(), isNull);
+      debugPrint('LENT seen');
+      await until('the screen is on',
+          () => screen.lifecycleState == AppLifecycleState.resumed);
+      await server.close(force: true);
     });
   });
 }

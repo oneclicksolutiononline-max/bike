@@ -1,34 +1,47 @@
-// The opening of the sign-in page: the machine rides through the morning and stops, and the form follows.
+// The opening of the sign-in page: a wheel becomes the pin of My Bike, the pin opens on a town, a bike
+// rides to it, and the form follows. The town goes on living behind the form.
 import { html, tr, useEffect, useRef, useState } from "./core.js";
+import { END, LIT, make, paint } from "./city.js";
 
-/** Seconds into the film at which the light has reached the place of the form. */
-const LIT = 5.9;
-/** Whoever waits longer than this for the film has a slow line, and gets the last picture. */
-const PATIENCE = 3000;
-const wide = matchMedia("(min-width: 901px), (min-width: 640px) and (min-aspect-ratio: 3/2)");
-/** Once for each time the page is opened: not again after signing out or choosing a language. */
-let seen = false;
-const calm = () => seen || matchMedia("(prefers-reduced-motion: reduce)").matches || navigator.connection?.saveData || /2g/.test(navigator.connection?.effectiveType || "");
+const wide = matchMedia("(min-width: 901px), (min-width: 640px) and (min-aspect-ratio: 3/2)"), calm = matchMedia("(prefers-reduced-motion: reduce)");
+/** Seconds since the page was opened. Kept here, so that nothing starts again for another language. */
+let now = 0;
 
-/** Draws the film and says when the form may be seen: [film, lit, skipping]. */
+/** Draws the town and says when the form may be seen: [town, lit, skipping]. */
 export function useFilm() {
-  const at = useRef(), [lit, setLit] = useState(calm), [still, setStill] = useState(calm), [tall, setTall] = useState(!wide.matches);
-  const show = () => { seen = true; setLit(true); }, skip = () => { show(); setStill(true); };
-  useEffect(() => { const turn = () => setTall(!wide.matches); wide.addEventListener("change", turn); return () => wide.removeEventListener("change", turn); }, []);
+  const at = useRef(), [lit, setLit] = useState(() => calm.matches || now >= LIT);
+  const skip = () => { if (now < LIT) now = END; setLit(true); };
   useEffect(() => {
-    if (still) return;
-    const v = at.current, late = setTimeout(() => { if (!(v.currentTime > 0)) skip(); }, PATIENCE);
-    // Set here as well: only a silent film may start by itself.
-    v.muted = true;
-    v.play().catch(skip);
-    const key = (e) => { if (!lit && !e.metaKey && !e.ctrlKey && !e.altKey) skip(); };
+    if (lit) return;
+    const key = (e) => { if (!e.metaKey && !e.ctrlKey && !e.altKey) skip(); };
     addEventListener("keydown", key);
-    return () => { clearTimeout(late); removeEventListener("keydown", key); };
-  }, [still, tall]);
-  const name = tall ? "tall" : "wide";
-  const film = html`<div class="film" aria-hidden="true" onClick=${lit ? null : skip}>
-    <img src=${`/w/film-${name}.webp`} alt="" class=${still ? "" : "under"} />
-    ${!still && html`<video key=${name} ref=${at} muted playsinline autoplay preload="auto" disablepictureinpicture tabindex="-1"
-      onTimeUpdate=${(e) => e.target.currentTime >= LIT && show()} onEnded=${show}><source src=${`/w/film-${name}.webm`} type="video/webm" /><source src=${`/w/film-${name}.mp4`} type="video/mp4" onError=${skip} /></video>`}<i /></div>`;
-  return [film, lit, html`${!lit && html`<button class="nofilm" type="button" onClick=${skip}>${tr("Skip")}</button>`}`];
+    return () => removeEventListener("keydown", key);
+  }, [lit]);
+  useEffect(() => {
+    const c = at.current, g = c.getContext("2d");
+    let next = 0, last = 0, w = 0, h = 0, dpr = 1;
+    const size = () => {
+      w = innerWidth; h = innerHeight; dpr = Math.min(2, devicePixelRatio || 1);
+      c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); last = 0;
+      if (calm.matches) show();
+    };
+    const show = () => { g.setTransform(dpr, 0, 0, dpr, 0, 0); paint(g, now, w, h, !wide.matches); };
+    const turn = (ms) => {
+      next = requestAnimationFrame(turn);
+      // Behind the form half as many pictures are enough.
+      if (last && now > END && ms - last < 30) return;
+      // A page that stood still for a while goes on where it was.
+      now += last ? Math.min(0.1, (ms - last) / 1000) : 0;
+      last = ms;
+      show();
+      if (now >= LIT) setLit(true);
+    };
+    make();
+    if (calm.matches) now = Math.max(now, END);
+    size();
+    addEventListener("resize", size);
+    if (calm.matches) document.fonts?.ready.then(show); else next = requestAnimationFrame(turn);
+    return () => { cancelAnimationFrame(next); removeEventListener("resize", size); };
+  }, []);
+  return [html`<canvas class="town" ref=${at} aria-hidden="true" onClick=${lit ? null : skip} />`, lit, html`${!lit && html`<button class="nofilm" type="button" onClick=${skip}>${tr("Skip")}</button>`}`];
 }

@@ -6,8 +6,6 @@
   X-Robots-Tag: noindex, nofollow
 /w/*
   X-Content-Type-Options: nosniff
-/w/film-*
-  Cache-Control: public, max-age=604800
 /ride*
   X-Frame-Options: DENY
   X-Content-Type-Options: nosniff

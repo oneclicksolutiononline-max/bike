@@ -71,7 +71,7 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test app/test/worker.test.mjs
+      - run: node --test app/test/*.test.mjs
 
       - name: Set up Java 17
         uses: actions/setup-java@v4

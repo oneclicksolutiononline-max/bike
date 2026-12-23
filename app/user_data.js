@@ -43,7 +43,7 @@ function mediaOf(bucket, userId) {
 }
 
 // Columns added after the first accounts were made.
-const ADDED_COLUMNS = [["rides", "stats_json", "TEXT"]];
+const ADDED_COLUMNS = [["rides", "stats_json", "TEXT"], ["maintenance_bills", "client_id", "TEXT"], ["idempotency_keys", "path", "TEXT"]];
 
 const SCHEMA_MARK = String([...JSON.stringify([USER_SCHEMA, ADDED_COLUMNS, SYNC_SCHEMA, SUFI_SCHEMA])].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) | 0, 7));
 
@@ -94,11 +94,14 @@ export class UserData {
       if (this.ready) return;
       const sql = this.state.storage.sql;
       if (!this.upToDate()) this.state.storage.transactionSync(() => {
-        for (const s of USER_SCHEMA) sql.exec(s);
+        const isTable = (s) => s.startsWith("CREATE TABLE");
+        for (const s of USER_SCHEMA.filter(isTable)) sql.exec(s);
         for (const [table, column, type] of ADDED_COLUMNS) {
           const has = sql.exec(`PRAGMA table_info(${table})`).toArray().some((c) => c.name === column);
           if (!has) sql.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`).toArray();
         }
+        // An index can be on a column that has only just been added.
+        for (const s of USER_SCHEMA.filter((x) => !isTable(x))) sql.exec(s);
         for (const t of sql.exec("SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'sync_%'").toArray()) sql.exec(`DROP TRIGGER ${t.name}`);
         for (const s of [...SYNC_SCHEMA, ...SUFI_SCHEMA]) sql.exec(s);
         sql.exec("INSERT OR REPLACE INTO app_config (key, value, updated_at) VALUES ('schema', ?, ?)", SCHEMA_MARK, new Date().toISOString()).toArray();
@@ -236,6 +239,13 @@ export class UserData {
     return rows;
   }
 
+  /** All of a change or nothing, one change after the other. */
+  atomic(work) {
+    const mine = (this.turn ?? Promise.resolve()).then(() => this.state.storage.transaction(work));
+    this.turn = mine.catch(() => {});
+    return mine;
+  }
+
   // ---------- Reading ----------
   /** One sum or list inside an answer, made again only after a change in [deps]. */
   async part(name, deps, make) {
@@ -321,6 +331,7 @@ export class UserData {
       MEDIA: media,
       CREDENTIALS_MASTER_KEY: this.env.CREDENTIALS_MASTER_KEY,
       part: (name, deps, run) => this.part(name, deps, run),
+      atomic: (work) => this.atomic(work),
       admin: legacy === true,
       ...(legacy ? {} : { ownerKeys: () => this.ownerKeys() }),
     });

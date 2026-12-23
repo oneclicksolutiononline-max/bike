@@ -310,12 +310,14 @@ CREATE TABLE IF NOT EXISTS maintenance_bills (
   service_schedule_id TEXT,
   payment_mode TEXT DEFAULT 'UPI',
   note TEXT,
+  client_id TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   FOREIGN KEY (bike_id) REFERENCES bikes(id) ON DELETE CASCADE
 );
 
 CREATE INDEX IF NOT EXISTS idx_bills_bike_date ON maintenance_bills(bike_id, business_date);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_bills_client_id ON maintenance_bills(client_id) WHERE client_id IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS maintenance_items (
   id TEXT PRIMARY KEY,
@@ -403,7 +405,8 @@ CREATE TABLE IF NOT EXISTS idempotency_keys (
   key TEXT PRIMARY KEY,
   response_json TEXT NOT NULL,
   status_code INTEGER NOT NULL,
-  created_at TEXT NOT NULL
+  created_at TEXT NOT NULL,
+  path TEXT
 );
 
 CREATE TABLE IF NOT EXISTS media_files (

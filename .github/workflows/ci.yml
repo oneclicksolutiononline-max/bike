@@ -19,7 +19,7 @@ jobs:
         with:
           node-version: '22'
       - name: Run Worker & migration tests
-        run: node --test app/test/worker.test.mjs
+        run: node --test app/test/*.test.mjs
 
   flutter-checks:
     name: Flutter Format, Analyze, Tests & Debug Build

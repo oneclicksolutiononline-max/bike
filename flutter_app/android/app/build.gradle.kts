@@ -57,6 +57,16 @@ android {
         manifestPlaceholders["MAPS_API_KEY"] = System.getenv("MAPS_API_KEY") ?: ""
     }
 
+    // Libraries bring their own code for every processor. A file made for ARM64 phones
+    // alone leaves out the rest.
+    if (project.findProperty("target-platform") == "android-arm64") {
+        packaging {
+            jniLibs {
+                excludes += listOf("lib/x86/**", "lib/x86_64/**", "lib/armeabi-v7a/**")
+            }
+        }
+    }
+
     signingConfigs {
         if (hasReleaseSigning) {
             create("release") {

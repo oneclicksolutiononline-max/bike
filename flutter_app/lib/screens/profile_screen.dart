@@ -31,7 +31,11 @@ class Avatar extends StatelessWidget {
       child: Container(
         width: size,
         height: size,
-        color: BikeColors.gray,
+        decoration: const BoxDecoration(
+            gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [Color(0xFF5B7488), Color(0xFF1A2732)])),
         child: key == null
             ? letters
             : Image.network(account.api.mediaUrl(key),
@@ -41,6 +45,25 @@ class Avatar extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Takes or picks a photo, lets the person cut it, and saves it.
+Future<void> changePhoto(
+    BuildContext context, Account account, ValueChanged<bool> onBusy) async {
+  final f = await takePhoto(context, hint: 'Take a photo or pick one');
+  if (f == null || !context.mounted) return;
+  final cut = await cropPhoto(context, f, circle: true);
+  if (cut == null || !context.mounted) return;
+  onBusy(true);
+  String? error;
+  try {
+    final key = await account.api.uploadFile(cut, 'profile');
+    error = await account.save({'photo_key': key});
+  } catch (_) {
+    error = 'The photo could not be uploaded.';
+  }
+  onBusy(false);
+  if (error != null && context.mounted) showSnack(context, error, error: true);
 }
 
 class ProfileScreen extends StatefulWidget {
@@ -56,23 +79,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
   bool _uploading = false;
   Account get a => widget.account;
 
-  Future<void> _photo() async {
-    final f = await takePhoto(context, hint: 'Take a photo or pick one');
-    if (f == null || !mounted) return;
-    final cut = await cropPhoto(context, f, circle: true);
-    if (cut == null || !mounted) return;
-    setState(() => _uploading = true);
-    String? error;
-    try {
-      final key = await a.api.uploadFile(cut, 'profile');
-      error = await a.save({'photo_key': key});
-    } catch (_) {
-      error = 'The photo could not be uploaded.';
-    }
-    if (!mounted) return;
-    setState(() => _uploading = false);
-    if (error != null) showSnack(context, error, error: true);
-  }
+  Future<void> _photo() => changePhoto(
+      context, a, (busy) => mounted ? setState(() => _uploading = busy) : null);
 
   Future<void> _basics() async {
     final form = ProfileForm()
@@ -168,7 +176,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             chevron: true,
             onTap: edit);
         return AppPage(
-          title: 'Profile',
+          title: 'My details',
           children: [
             Center(
               child: Semantics(

@@ -31,6 +31,15 @@ Future<void> _back(WidgetTester t) async {
   await t.pumpAndSettle();
 }
 
+Future<void> _openDocuments(WidgetTester t) async {
+  await t.scrollUntilVisible(find.text('Documents'), 200,
+      scrollable: find.byType(Scrollable).hitTestable().first);
+  await t.drag(
+      find.byType(Scrollable).hitTestable().first, const Offset(0, -150));
+  await t.pumpAndSettle();
+  await t.tap(find.text('Documents'));
+}
+
 void main() {
   setUp(mockPlugins);
 
@@ -51,8 +60,31 @@ void main() {
     expect(find.text('Spent this month'), findsOneWidget);
     await _tapTab(t, 'Reports');
     expect(find.text('Balance'), findsOneWidget);
-    await _tapTab(t, 'More');
+    await _tapTab(t, 'Profile');
     expect(find.text('Asha Patil'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('the last tab is the person: details, photo, totals, bike',
+      (t) async {
+    final app = await _open(t);
+    expect(find.text('More'), findsNothing);
+    await _tapTab(t, 'Profile');
+    expect(find.text('Asha Patil').hitTestable(), findsOneWidget);
+    expect(find.text('212'), findsOneWidget);
+    expect(find.text('4,712'), findsOneWidget);
+    expect(find.bySemanticsLabel('Add photo'), findsOneWidget);
+    await t.tap(find.bySemanticsLabel('Finish your profile'));
+    await t.pumpAndSettle();
+    expect(find.text('For an emergency', skipOffstage: false), findsWidgets);
+    await _back(t);
+    // With everything filled in it no longer asks.
+    await app.account.set({...sampleUser, 'completion': 100, 'missing': []});
+    await t.pumpAndSettle();
+    expect(find.text('My details'), findsOneWidget);
+    await t.scrollUntilVisible(find.text('137 km left'), 200,
+        scrollable: find.byType(Scrollable).hitTestable().first);
+    expect(find.text('21 days left'), findsOneWidget);
     await t.pumpWidget(const SizedBox());
   });
 
@@ -64,14 +96,14 @@ void main() {
       return null;
     });
     await _open(t);
-    await _tapTab(t, 'More');
-    await t.tap(find.text('Documents'));
+    await _tapTab(t, 'Profile');
+    await _openDocuments(t);
     await t.pumpAndSettle();
     expect(find.text('Insurance policy').hitTestable(), findsOneWidget);
 
     await _back(t);
     expect(find.text('Insurance policy').hitTestable(), findsNothing);
-    expect(find.text('Vehicles').hitTestable(), findsOneWidget);
+    expect(find.text('Documents').hitTestable(), findsOneWidget);
     await _back(t);
     expect(find.text('Slide to start trip').hitTestable(), findsOneWidget);
     expect(exits, 0);
@@ -83,13 +115,13 @@ void main() {
   testWidgets('a tab keeps its page; tapping it again returns to its root',
       (t) async {
     await _open(t);
-    await _tapTab(t, 'More');
-    await t.tap(find.text('Documents'));
+    await _tapTab(t, 'Profile');
+    await _openDocuments(t);
     await t.pumpAndSettle();
     await _tapTab(t, 'Trips');
-    await _tapTab(t, 'More');
+    await _tapTab(t, 'Profile');
     expect(find.text('Insurance policy').hitTestable(), findsOneWidget);
-    await _tapTab(t, 'More');
+    await _tapTab(t, 'Profile');
     expect(find.text('Insurance policy').hitTestable(), findsNothing);
     await t.pumpWidget(const SizedBox());
   });
@@ -303,7 +335,7 @@ void main() {
 
   testWidgets('theme choice reaches the first page of a tab', (t) async {
     await _open(t);
-    await _tapTab(t, 'More');
+    await _tapTab(t, 'Profile');
     await t.scrollUntilVisible(find.text('Appearance'), 200,
         scrollable: find.byType(Scrollable).hitTestable().first);
     await t.drag(

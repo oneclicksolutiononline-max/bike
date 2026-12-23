@@ -24,7 +24,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get tabReports => 'Reports';
 
   @override
-  String get tabMore => 'More';
+  String get tabProfile => 'Profile';
 
   @override
   String get startRide => 'Start ride';

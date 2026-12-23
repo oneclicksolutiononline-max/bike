@@ -46,7 +46,7 @@ class BillReader {
     return BillRead(
       kind: 'fuel',
       message: r.data['needs_claude_key'] == true
-          ? 'Photo attached. Add a Claude key in More, API keys, to fill in any bill automatically.'
+          ? 'Photo attached. Add a Claude key in Profile, API keys, to fill in any bill automatically.'
           : r.isOffline
               ? 'Photo kept. You are offline, so fill in the values yourself.'
               : 'Photo attached. ${r.error}',

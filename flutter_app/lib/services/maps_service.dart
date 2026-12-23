@@ -120,9 +120,9 @@ class MapsService {
   static String _why(ApiResult r) => r.isOffline
       ? 'No internet connection.'
       : r.data['needs_places_key'] == true
-          ? 'Searching needs your Google key. Add it in More, API keys.'
+          ? 'Searching needs your Google key. Add it in Profile, API keys.'
           : r.data['needs_routes_key'] == true
-              ? 'Routes need your Google key. Add it in More, API keys.'
+              ? 'Routes need your Google key. Add it in Profile, API keys.'
               : r.error;
 
   static Future<List<Place>> saved(BikeApi api) async =>

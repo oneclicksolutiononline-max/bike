@@ -17,7 +17,8 @@ import '../widgets/update_banner.dart';
 import 'ride_actions.dart';
 import 'tabs/transactions_tab.dart';
 import 'tabs/home_tab.dart';
-import 'tabs/more_tab.dart';
+import 'profile_screen.dart' show Avatar;
+import 'tabs/profile_tab.dart';
 import 'tabs/reports_tab.dart';
 import 'tabs/trips_tab.dart';
 
@@ -226,7 +227,7 @@ class _HomeShellState extends State<HomeShell>
         2 => TransactionsTab(
             store: _store, actions: _actions, scroll: _scrolls[2]),
         3 => ReportsTab(store: _store, scroll: _scrolls[3]),
-        _ => MoreTab(
+        _ => ProfileTab(
             store: _store,
             account: widget.account,
             actions: _actions,
@@ -247,7 +248,7 @@ class _HomeShellState extends State<HomeShell>
       l.tabTrips,
       'Transactions',
       l.tabReports,
-      l.tabMore
+      l.tabProfile
     ];
     return PopScope(
       canPop: false,
@@ -294,8 +295,9 @@ class _HomeShellState extends State<HomeShell>
                   isRideActive: _actions.recordingHere),
             ),
             ListenableBuilder(
-              listenable: widget.updater,
+              listenable: Listenable.merge([widget.updater, widget.account]),
               builder: (_, __) => _TabBar(
+                account: widget.account,
                 index: _tab,
                 labels: titles,
                 badgeOnLast: widget.updater.availableUpdate != null,
@@ -317,16 +319,18 @@ class _TabBar extends StatelessWidget {
     CupertinoIcons.map_fill,
     CupertinoIcons.arrow_right_arrow_left,
     CupertinoIcons.chart_bar_fill,
-    CupertinoIcons.ellipsis,
+    CupertinoIcons.person_fill,
   ];
 
+  final Account account;
   final int index;
   final List<String> labels;
   final bool badgeOnLast;
   final ValueChanged<int> onTap;
   final VoidCallback onAdd;
   const _TabBar(
-      {required this.index,
+      {required this.account,
+      required this.index,
       required this.labels,
       required this.badgeOnLast,
       required this.onTap,
@@ -439,7 +443,14 @@ class _TabBar extends StatelessWidget {
               isLabelVisible: badgeOnLast && i == labels.length - 1,
               smallSize: 8,
               backgroundColor: BikeColors.primary,
-              child: Icon(_icons[i], size: 21, color: c),
+              // The last tab is the person: their own photo, once there is one.
+              child: i == labels.length - 1 && account['photo_key'] != null
+                  ? Container(
+                      padding: const EdgeInsets.all(1.5),
+                      decoration:
+                          BoxDecoration(color: c, shape: BoxShape.circle),
+                      child: Avatar(account: account, size: 20))
+                  : Icon(_icons[i], size: 21, color: c),
             ),
             const SizedBox(height: 3),
             Padding(

@@ -73,7 +73,7 @@ class _SetupGuideState extends State<SetupGuide> with WidgetsBindingObserver {
       icon: CupertinoIcons.lock_fill,
       title: 'Lock the app',
       text:
-          'Open My Bike with your fingerprint, face or phone PIN. You can change this any time in More.',
+          'Open My Bike with your fingerprint, face or phone PIN. You can change this any time in Profile.',
       action: 'Turn on app lock',
       isDone: () async => AppLock.enabled.value,
       run: () => AppLock.set(true),

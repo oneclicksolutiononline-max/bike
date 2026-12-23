@@ -1149,7 +1149,7 @@ class ClaudeError extends Error {
     super(`Claude API HTTP ${status}: ${detail}`);
     this.status = status;
     this.userMessage = status === 401
-      ? "Claude did not accept the saved API key. Add it again in More > API keys."
+      ? "Claude did not accept the saved API key. Add it again in Profile > API keys."
       : status === 429 || status === 529
         ? "Claude is busy right now. Try again in a minute."
         : `Claude could not answer. ${detail}`.trim();

@@ -124,11 +124,11 @@ abstract class AppLocalizations {
   /// **'Reports'**
   String get tabReports;
 
-  /// No description provided for @tabMore.
+  /// No description provided for @tabProfile.
   ///
   /// In en, this message translates to:
-  /// **'More'**
-  String get tabMore;
+  /// **'Profile'**
+  String get tabProfile;
 
   /// No description provided for @startRide.
   ///

@@ -167,10 +167,10 @@ class _SearchScreenState extends State<SearchScreen> {
     ),
     (
       icon: CupertinoIcons.person_crop_circle_fill,
-      title: 'Profile',
-      words: 'name photo account email phone sign out logout',
+      title: 'My details',
+      words: 'profile name photo account email phone sign out logout',
       open: (c) => pushPage(
-          c, 'Profile', ProfileScreen(account: widget.account, store: store))
+          c, 'My details', ProfileScreen(account: widget.account, store: store))
     ),
     (
       icon: CupertinoIcons.sparkles,

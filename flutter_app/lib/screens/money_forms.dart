@@ -16,6 +16,7 @@ import 'profile_fields.dart' show PickField;
 import '../widgets/words.dart';
 import '../l10n/tongue.dart';
 import '../services/sync_engine.dart';
+import '../services/ai_consent.dart';
 
 Future<void> openFuelForm(BuildContext context, BikeStore store,
         {BillRead? read, File? photo, Map<String, dynamic>? voice}) =>
@@ -49,6 +50,8 @@ Future<void> openIncomeForm(BuildContext context, BikeStore store,
 
 /// Photo first: reads it, decides what kind of bill it is and opens that form.
 Future<void> scanAnyBill(BuildContext context, BikeStore store) async {
+  await AiConsent.ask(context);
+  if (!context.mounted) return;
   final photo = await takePhoto(context,
       hint: 'Petrol slip, pump display or garage bill');
   if (photo == null || !context.mounted) return;
@@ -158,6 +161,8 @@ abstract class _MoneyFormState<T extends _MoneyForm> extends State<T> {
   }
 
   Future<void> _photo({required bool read}) async {
+    if (read) await AiConsent.ask(context);
+    if (!mounted) return;
     final f = await takePhoto(context,
         hint: read ? 'Keep the whole bill in the picture' : '');
     if (f == null || !mounted) return;

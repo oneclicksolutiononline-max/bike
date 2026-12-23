@@ -1,17 +1,12 @@
-import 'dart:convert';
-import 'dart:io';
 import 'package:flutter/cupertino.dart' hide Text;
 import 'package:flutter/material.dart' hide Text;
 import 'package:flutter/services.dart';
-import 'package:path_provider/path_provider.dart';
-import 'package:share_plus/share_plus.dart';
 import '../../services/app_lock.dart';
 import '../../services/gps_tracker.dart';
 import '../../services/updater_service.dart';
 import '../../state/account.dart';
 import '../../state/bike_store.dart';
 import '../../theme.dart';
-import '../../utils.dart';
 import '../../widgets/ios_ui.dart';
 import '../../widgets/motion.dart';
 import '../../widgets/profile_header.dart';
@@ -27,6 +22,8 @@ import '../updates_screen.dart';
 import '../../widgets/words.dart';
 import '../../l10n/tongue.dart';
 import '../records_check_screens.dart';
+import '../account_screens.dart';
+import '../../services/ai_consent.dart';
 
 /// The person first, then their bike and papers, then the app's settings.
 class ProfileTab extends StatefulWidget {
@@ -93,21 +90,6 @@ class _ProfileTabState extends State<ProfileTab> {
     ThemeMode.dark: 'Dark',
     ThemeMode.system: 'Same as phone',
   };
-
-  Future<void> _backup(BuildContext context) async {
-    final res = await store.api.get('/api/backup/export');
-    if (!context.mounted) return;
-    if (!res.ok) {
-      showSnack(context, res.error, error: true);
-      return;
-    }
-    final dir = await getTemporaryDirectory();
-    final f = File('${dir.path}/my-bike-backup-${Fmt.todayYmd()}.json');
-    await f.writeAsString(const JsonEncoder.withIndent('  ').convert(res.data),
-        flush: true);
-    AppLock.excuseOnce();
-    await Share.shareXFiles([XFile(f.path)], text: tr('My Bike backup'));
-  }
 
   Future<void> _syncNow(BuildContext context) async {
     await store.sync.flush(force: true);
@@ -310,6 +292,25 @@ class _ProfileTabState extends State<ProfileTab> {
             value: AppLockScreen.summary,
             chevron: true,
             onTap: () => pushPage(context, 'App lock', const AppLockScreen())),
+        RowTile(
+            icon: CupertinoIcons.device_phone_portrait,
+            title: 'Signed-in phones',
+            chevron: true,
+            onTap: () => pushPage(context, 'Signed-in phones',
+                DevicesScreen(api: store.api, onSignedOut: widget.onLogout))),
+        RowTile(
+            icon: CupertinoIcons.sparkles,
+            title: 'Use Claude AI',
+            subtitle: 'Reads bills and papers, answers as Sufi',
+            trailing: FutureBuilder(
+                future: AiConsent.get(),
+                builder: (context, ok) => CupertinoSwitch(
+                    value: ok.data == true,
+                    activeTrackColor: BikeColors.activeGreen,
+                    onChanged: (v) async {
+                      await AiConsent.set(v);
+                      if (mounted) setState(() {});
+                    }))),
       ]),
       Section(children: [
         RowTile(
@@ -346,9 +347,10 @@ class _ProfileTabState extends State<ProfileTab> {
                 DoubleEntriesScreen(store: store))),
         RowTile(
             icon: CupertinoIcons.square_arrow_up,
-            title: 'Export backup',
+            title: 'Backup and restore',
             chevron: true,
-            onTap: () => _backup(context)),
+            onTap: () => pushPage(
+                context, 'Backup and restore', BackupScreen(store: store))),
       ]),
       if (account.isOwner)
         Section(

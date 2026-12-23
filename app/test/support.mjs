@@ -66,6 +66,9 @@ export function createMediaShim() {
     async delete(key) {
       map.delete(key);
     },
+    async head(key) {
+      return map.has(key) ? {} : null;
+    },
     _keys: () => Array.from(map.keys()),
   };
 }
@@ -146,6 +149,8 @@ export async function setupEnv({ seedV1 = "" } = {}) {
     MEDIA: createMediaShim(),
     SESSION_SECRET: "test-secret-key-at-least-32-chars-long-012345",
     CREDENTIALS_MASTER_KEY: "0123456789abcdef0123456789abcdef",
+    // The tests ask more in a minute than any phone does.
+    MOST_IN_A_MINUTE: "1000000",
     EMAIL: { send: async (m) => { mails.push(m); return { messageId: "m" }; } },
   };
   const open = (id) => {

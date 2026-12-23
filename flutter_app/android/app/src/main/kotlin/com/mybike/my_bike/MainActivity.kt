@@ -170,6 +170,10 @@ class MainActivity : FlutterFragmentActivity() {
                     result.success(endRideRequested)
                     endRideRequested = false
                 }
+                "deviceName" -> {
+                    val maker = Build.MANUFACTURER.replaceFirstChar { it.uppercase() }
+                    result.success(if (Build.MODEL.startsWith(maker, ignoreCase = true)) Build.MODEL else "$maker ${Build.MODEL}")
+                }
                 "placeName" -> {
                     val lat = (call.argument<Number>("lat") ?: 0).toDouble()
                     val lng = (call.argument<Number>("lng") ?: 0).toDouble()

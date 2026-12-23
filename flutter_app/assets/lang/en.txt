@@ -851,3 +851,49 @@ Perhaps two real entries.
 Nothing is removed by itself. Open an entry to look at it or delete it.
 Invalid request.
 This entry was already saved as something else.
+Sign out this phone?
+Signed out
+Sign out everywhere?
+Sign out everywhere
+Every phone is signed out at once, this one too. Entries that have not synced stay locked on their phones.
+Signed-in phones
+Do you not know one of them? Sign it out. It then shows nothing of your account any more.
+This phone
+Last used {}
+Paid jobs
+Backup
+It did not work. Check the space on the phone and the internet, then try again.
+Making the backup
+{#} of {#} photos
+Reading the backup
+Restore
+Restoring
+{#} photos could not be restored
+{#} records added
+Backup and restore
+The file is locked with a password you choose. Without it nobody can open the backup, and My Bike cannot help either.
+With photos and papers
+Make a backup
+You see what will be added first. Records that are already here are never changed or doubled.
+Choose a backup file
+{#} new of {#}
+Everything is already here
+Choose a password
+Password of the backup
+Password, at least 8 letters
+Password
+Password again
+Sufi works with Claude AI. Switch it on in Profile to talk to her.
+Reads bills and papers, answers as Sufi
+Let Claude AI help?
+To read bills and papers and to answer as Sufi, the photo or question and the records needed for it are sent to Claude, an AI service by Anthropic. Without it petrol slips are still read on this phone. You can change this in Profile.
+This is not a My Bike backup.
+This backup is from a newer My Bike. Update the app first.
+This backup is damaged or incomplete.
+The password is not right.
+Photo attached. Enter the expiry date yourself.
+Not all phones could be reached. Try again in a minute.
+Only photos and PDF files can be saved.
+That is too large.
+Too many requests. Please wait a minute.
+Too many wrong tries. Try again in 15 minutes.

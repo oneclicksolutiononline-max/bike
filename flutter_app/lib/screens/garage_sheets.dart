@@ -12,6 +12,7 @@ import '../widgets/words.dart';
 import '../l10n/tongue.dart';
 import '../services/sync_engine.dart';
 import 'package:uuid/uuid.dart';
+import '../services/ai_consent.dart';
 
 const _docTypes = {
   'RC': 'Registration (RC)',
@@ -60,6 +61,8 @@ Future<void> openDocumentSheet(BuildContext context, BikeStore store,
     renew == null ? 'Add document' : 'Renew ${renew['title']}',
     StatefulBuilder(builder: (ctx, setS) {
       Future<void> scan() async {
+        await AiConsent.ask(ctx);
+        if (!ctx.mounted) return;
         final f = await takePhoto(ctx, hint: 'Keep the whole paper in view');
         if (f == null || !ctx.mounted) return;
         setS(() => scanMsg = l.checkingDots);

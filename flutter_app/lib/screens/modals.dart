@@ -16,6 +16,7 @@ import '../widgets/media_image.dart';
 import '../widgets/words.dart';
 import '../l10n/tongue.dart';
 import '../services/sync_engine.dart';
+import '../services/ai_consent.dart';
 
 export '../widgets/ios_ui.dart' show showSnack;
 
@@ -678,8 +679,11 @@ Future<void> openVoiceSheet(BuildContext context, BikeApi api,
                     final txt = textCtrl.text.trim();
                     if (txt.isEmpty) return;
                     setS(() => parsing = true);
-                    final res = await api.send('POST', '/api/ai/parse-voice',
-                        body: {'transcript': txt});
+                    final res =
+                        await api.send('POST', '/api/ai/parse-voice', body: {
+                      'transcript': txt,
+                      'without_ai': await AiConsent.get() != true,
+                    });
                     if (!ctx.mounted) return;
                     Navigator.pop(ctx);
                     if (res.ok && res.data['data'] is Map) {

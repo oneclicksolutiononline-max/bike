@@ -707,7 +707,7 @@ test("two people never see each other's data, files, keys or codes", async () =>
   const b = await newPerson(ctx, "b@example.com", "Bala");
   const bikeA = await bikeWith(env, a.cookie, { name: "Asha's bike" });
   const t = await trip(env, a.cookie, bikeA, "2027-01-02T03:00:00.000Z", 5, { start_place: "Baner" });
-  const up = await callApi(env, "POST", "/api/media/upload", { cookie: a.cookie, body: { data_base64: "aGVsbG8=", mime_type: "image/png", category: "bill" } });
+  const up = await callApi(env, "POST", "/api/media/upload", { cookie: a.cookie, body: { data_base64: "iVBORw0KGgo=", mime_type: "image/png", category: "bill" } });
   assert.equal((await callApi(env, "GET", `/api/media/${encodeURIComponent(up.json.key)}`, { cookie: a.cookie })).status, 200);
 
   const asB = (method, p, body, headers) => callApi(env, method, p, { cookie: b.cookie, body, headers });

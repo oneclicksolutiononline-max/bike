@@ -9,6 +9,7 @@ import '../widgets/motion.dart';
 import '../widgets/shell_actions.dart';
 import '../widgets/words.dart';
 import '../l10n/tongue.dart';
+import '../services/ai_consent.dart';
 
 /// Sufi's own page. A blank talk offers a few questions; they go away as soon
 /// as the talk begins.
@@ -74,8 +75,17 @@ class _SufiScreenState extends State<SufiScreen> {
                 curve: Curves.easeOutCubic);
       });
 
-  void _ask(String q) {
+  Future<void> _ask(String q) async {
     if (q.trim().isEmpty || chat.thinking) return;
+    if (!await AiConsent.ask(context)) {
+      if (mounted) {
+        showSnack(context,
+            'Sufi works with Claude AI. Switch it on in Profile to talk to her.',
+            error: true);
+      }
+      return;
+    }
+    if (!mounted) return;
     if (_listening) unawaited(_mic());
     _text.clear();
     unawaited(chat.ask(q));

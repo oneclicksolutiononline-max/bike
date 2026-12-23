@@ -2,6 +2,7 @@
 import { handleUserRequest, errRes, jsonRes, logEvent, toIstDateStr } from "./user_api.js";
 import { USER_SCHEMA } from "./user_schema.js";
 import { SUFI_SCHEMA } from "./sufi.js";
+import { SESSION_SCHEMA, Sessions } from "./sessions.js";
 import { DAY, Lru, Revisions, SYNC_SCHEMA, depsOf, difference } from "./sync.js";
 
 /** The part of the D1 interface that user_api.js uses, on this object's own SQLite. */
@@ -39,13 +40,14 @@ function mediaOf(bucket, userId) {
     put: (key, ...rest) => bucket.put(full(key), ...rest),
     get: (key) => bucket.get(full(key)),
     delete: (key) => bucket.delete(full(key)),
+    has: async (key) => (await bucket.head(full(key))) !== null,
   };
 }
 
 // Columns added after the first accounts were made.
 const ADDED_COLUMNS = [["rides", "stats_json", "TEXT"], ["maintenance_bills", "client_id", "TEXT"], ["idempotency_keys", "path", "TEXT"]];
 
-const SCHEMA_MARK = String([...JSON.stringify([USER_SCHEMA, ADDED_COLUMNS, SYNC_SCHEMA, SUFI_SCHEMA])].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) | 0, 7));
+const SCHEMA_MARK = String([...JSON.stringify([USER_SCHEMA, ADDED_COLUMNS, SYNC_SCHEMA, SUFI_SCHEMA, SESSION_SCHEMA])].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) | 0, 7));
 
 // Copied once for the account that owns the data from before accounts existed.
 const LEGACY_TABLES = [
@@ -59,6 +61,10 @@ const LEGACY_TABLES = [
 const TRUST_MS = 10 * 60 * 1000;
 // A key the owner changes reaches everyone else within this time.
 const KEYS_MS = 5 * 60 * 1000;
+// Until then phones that have not been given a session of their own yet stay signed in.
+const OLD_TOKENS_UNTIL = Date.parse("2027-04-01");
+// Requests of one person in a minute. A phone needs a handful.
+const MOST_IN_A_MINUTE = 600;
 // Longer lists of changes are not worth a header: the phone checks everything instead.
 const HEADER_MAX = 3000;
 
@@ -76,6 +82,8 @@ export class UserData {
     this.writing = 0;
     this.session = null;
     this.sessionChecks = 0;
+    this.sessions = new Sessions(state.storage.sql);
+    this.minute = { at: 0, n: 0 };
     this.answers = new Lru(60, 6e6);
     this.parts = new Lru(160, 6e6);
     this.version = String(env.VERSION?.id || "dev").slice(0, 8);
@@ -103,7 +111,7 @@ export class UserData {
         // An index can be on a column that has only just been added.
         for (const s of USER_SCHEMA.filter((x) => !isTable(x))) sql.exec(s);
         for (const t of sql.exec("SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'sync_%'").toArray()) sql.exec(`DROP TRIGGER ${t.name}`);
-        for (const s of [...SYNC_SCHEMA, ...SUFI_SCHEMA]) sql.exec(s);
+        for (const s of [...SYNC_SCHEMA, ...SUFI_SCHEMA, ...SESSION_SCHEMA]) sql.exec(s);
         sql.exec("INSERT OR REPLACE INTO app_config (key, value, updated_at) VALUES ('schema', ?, ?)", SCHEMA_MARK, new Date().toISOString()).toArray();
       });
       const done = sql.exec("SELECT value FROM app_config WHERE key = 'legacy_import'").toArray()[0];
@@ -175,7 +183,7 @@ export class UserData {
     const v = url.searchParams.get("v") === "2" ? 2 : 1;
     // The object may sleep while phones stay connected.
     this.state.acceptWebSocket(server);
-    server.serializeAttachment({ v, until: Number(request.headers.get("X-Internal-Until")) * 1000 || null });
+    server.serializeAttachment({ v, sid: request.headers.get("X-Internal-Sid"), until: Number(request.headers.get("X-Internal-Until")) * 1000 || null });
     server.send(v === 2 ? JSON.stringify(this.newsSince(url)) : this.globalTag());
     return new Response(null, { status: 101, webSocket: client });
   }
@@ -205,17 +213,45 @@ export class UserData {
     }
   }
 
-  signOutEverywhere() {
-    this.session = null;
-    this.sessionChecks++;
+  hangUp(which) {
     for (const ws of this.state.getWebSockets?.() ?? []) {
       try {
-        ws.close(4001, "signed out");
+        if (which(ws.deserializeAttachment?.() || {})) ws.close(4001, "signed out");
       } catch {
         // Already closed.
       }
     }
+  }
+
+  signOutEverywhere() {
+    this.session = null;
+    this.sessionChecks++;
+    if (this.ready) this.sessions.closeAll();
+    this.hangUp(() => true);
     return jsonRes({ ok: true });
+  }
+
+  /** Asked by worker.js only; no request from outside reaches these addresses. */
+  async sessionWork(what, request) {
+    await this.prepare(request.headers.get("X-Internal-Legacy") === "1");
+    const q = await request.json();
+    switch (what) {
+      case "open": return jsonRes(this.sessions.open(q.device, q.sv));
+      case "check": return jsonRes({ ok: this.sessions.allows(q.sid, q.gen, q.sv) });
+      case "renew": return jsonRes(this.sessions.renew(q.sid, q.gen, q.sv));
+      case "list": return jsonRes(this.sessions.list(q.sid));
+      case "close":
+        this.sessions.close(q.sid);
+        this.hangUp((about) => about.sid === q.sid);
+        return jsonRes({ ok: true });
+      default: return errRes("Not found", 404);
+    }
+  }
+
+  tooBusy() {
+    const at = Math.floor(Date.now() / 60000);
+    if (this.minute.at !== at) this.minute = { at, n: 0 };
+    return ++this.minute.n > (Number(this.env.MOST_IN_A_MINUTE) || MOST_IN_A_MINUTE);
   }
 
   // ---------- The owner's API keys ----------
@@ -314,15 +350,20 @@ export class UserData {
     const path = url.pathname;
     if (path === "/internal/sign-out-everywhere") return this.signOutEverywhere();
     if (path === "/internal/keys") return this.handOutKeys();
-    if (!(await this.allows(userId, Number(request.headers.get("X-Internal-Session"))))) {
-      return errRes("Please sign in.", 401, { needs_auth: true });
-    }
+    if (path.startsWith("/internal/session/")) return this.sessionWork(path.split("/")[3], request);
+    const signedOut = () => errRes("Please sign in.", 401, { needs_auth: true });
+    const sv = Number(request.headers.get("X-Internal-Session"));
+    if (!(await this.allows(userId, sv))) return signedOut();
     const { legacy } = this.session ?? {};
     await this.prepare(legacy);
+    const sid = request.headers.get("X-Internal-Sid");
+    if (sid ? !this.sessions.allows(sid, Number(request.headers.get("X-Internal-Gen")), sv) : Date.now() > OLD_TOKENS_UNTIL) return signedOut();
+    if (this.tooBusy()) return errRes("Too many requests. Please wait a minute.", 429);
     const own = mediaOf(this.env.MEDIA, userId);
     // Photos from before accounts keep their old place.
     const media = legacy
-      ? { ...own, get: async (key) => (await own.get(key)) ?? this.env.MEDIA.get(key) }
+      ? { ...own, get: async (key) => (await own.get(key)) ?? (key.startsWith("u/") ? null : this.env.MEDIA.get(key)),
+        has: async (key) => (await own.has(key)) || (!key.startsWith("u/") && (await this.env.MEDIA.head(key)) !== null) }
       : own;
     if (path === "/api/live") return this.connect(request, url);
     if (path === "/api/sync" && request.method === "GET") return jsonRes({ ok: true, ...this.newsSince(url) });

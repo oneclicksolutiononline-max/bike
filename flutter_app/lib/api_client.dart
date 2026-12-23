@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'data/answer_cache.dart';
 import 'data/local_db.dart';
@@ -151,8 +152,36 @@ class BikeApi {
         Duration(milliseconds: wait + Random().nextInt(wait ~/ 2)), _open);
   }
 
+  /// Shown in the list of signed-in phones.
+  String _device = '';
+
   Future<void> init() async {
     _cookie = await SecureSession.loadCookie();
+    try {
+      _device = (await const MethodChannel('com.mybike.my_bike/gps')
+                  .invokeMethod<String>('deviceName') ??
+              '')
+          .replaceAll(RegExp('[^ -~]'), '');
+    } catch (_) {}
+  }
+
+  /// Gives a phone in use a new token now and then. The account stays the
+  /// same, so everything that is on its way stays valid.
+  Future<void> renewSession() async {
+    final old = _cookie, session = _session;
+    if (old == null || SecureSession.isFresh(old)) return;
+    try {
+      final res = await http
+          .post(Uri.parse('$baseUrl/api/auth/refresh'),
+              headers: _headers(jsonBody: true), body: '{}')
+          .timeout(const Duration(seconds: 20));
+      final pair = res.headers['set-cookie']?.split(';').first.trim();
+      if (res.statusCode != 200 || pair == null || session != _session) return;
+      _cookie = pair;
+      await SecureSession.saveCookie(pair);
+    } catch (_) {
+      // The old one still works; tried again the next time.
+    }
   }
 
   Future<void> _saveCookie(http.Response res) async {
@@ -180,6 +209,7 @@ class BikeApi {
 
   Map<String, String> _headers({bool jsonBody = false, String? idemKey}) {
     final h = <String, String>{'X-Sync': '2'};
+    if (_device.isNotEmpty) h['X-Device'] = _device;
     if (jsonBody) h['Content-Type'] = 'application/json';
     if (_cookie != null && _cookie!.isNotEmpty) h['Cookie'] = _cookie!;
     if (idemKey != null && idemKey.isNotEmpty) h['X-Idempotency-Key'] = idemKey;

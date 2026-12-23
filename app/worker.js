@@ -4,10 +4,11 @@ import {
   nowIso, toAsciiDigits, safeJsonParse, jsonRes, errRes, uid, logEvent, toHex, timingSafeEq, hashPin,
   signToken, verifyToken, getCookie, checkRateLimit, getConfig, setConfig,
 } from "./user_api.js";
+import { SESSION_DAYS } from "./sessions.js";
 export { UserData } from "./user_data.js";
 
 const SESSION_COOKIE = "majhi_bike_session";
-const SESSION_TTL_SEC = 180 * 24 * 60 * 60;
+const SESSION_TTL_SEC = SESSION_DAYS * 24 * 60 * 60;
 const SIGNUP_TTL_SEC = 30 * 60;
 const STEP_UP_TTL_SEC = 5 * 60;
 const CODE_TTL_MS = 10 * 60 * 1000;
@@ -52,11 +53,28 @@ function sessionCookie(token, maxAge = SESSION_TTL_SEC) {
   return `${SESSION_COOKIE}=${encodeURIComponent(token)}; Path=/; Max-Age=${maxAge}; HttpOnly; Secure; SameSite=Lax`;
 }
 
-async function startSession(env, user) {
-  const token = await signToken(
-    { role: "user", uid: user.id, sv: user.session_version, iat: seconds(), exp: seconds() + SESSION_TTL_SEC },
+/** Asks the keeper of this person's records about their signed-in phones. */
+async function keeper(env, user, what, about) {
+  const res = await env.USERS.get(env.USERS.idFromName(user.id)).fetch(new Request(`https://bike-api/internal/session/${what}`, {
+    method: "POST", body: JSON.stringify({ sv: user.session_version, ...about }),
+    headers: { "Content-Type": "application/json", "X-Internal-User": user.id, "X-Internal-Legacy": user.legacy === 1 ? "1" : "0" },
+  }));
+  if (!res.ok) throw new Error(`Session ${what}: ${res.status}`);
+  return res.json();
+}
+
+const deviceOf = (request) => String(request.headers.get("X-Device") || "").replace(/[^\p{L}\p{N} ()._+-]/gu, "").trim().slice(0, 60) || "Phone";
+
+/** [phone] is what the keeper gave: the session and how many tokens it has had. */
+async function sessionToken(env, user, phone) {
+  return signToken(
+    { role: "user", uid: user.id, sv: user.session_version, sid: phone.id, gen: phone.gen, iat: seconds(), exp: seconds() + SESSION_TTL_SEC },
     await getSessionSecret(env)
   );
+}
+
+async function startSession(request, env, user) {
+  const token = await sessionToken(env, user, await keeper(env, user, "open", { device: deviceOf(request) }));
   await env.DB.prepare("UPDATE users SET last_login_at = ? WHERE id = ?").bind(nowIso(), user.id).run();
   return jsonRes({ ok: true, authenticated: true, user: publicUser(user) }, 200, { "Set-Cookie": sessionCookie(token) });
 }
@@ -75,7 +93,8 @@ async function currentUser(request, env, payload = undefined) {
   }
   if (payload.role !== "user") return null;
   const user = await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(payload.uid).first();
-  return user && user.session_version === payload.sv ? user : null;
+  if (!user || user.session_version !== payload.sv) return null;
+  return !payload.sid || (await keeper(env, user, "check", { sid: payload.sid, gen: payload.gen })).ok ? user : null;
 }
 
 // ---------- Profile ----------
@@ -158,6 +177,10 @@ async function sendCode(request, env, email, purpose) {
   for (const [key, max, win] of limits) {
     if (!(await checkRateLimit(env, key, max, win)).allowed) return errRes("Too many codes requested. Try again in a while.", 429);
   }
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM login_codes WHERE expires_at < ?").bind(Date.now()),
+    env.DB.prepare("DELETE FROM rate_limits WHERE window_start < ?").bind(new Date(Date.now() - 2 * 864e5).toISOString()),
+  ]);
   const code = sixDigits();
   await env.DB.prepare("INSERT OR REPLACE INTO login_codes (email, purpose, code_hash, tries, expires_at) VALUES (?, ?, ?, 0, ?)")
     .bind(email, purpose, await hashCode(env, email, purpose, code), Date.now() + CODE_TTL_MS).run();
@@ -174,12 +197,10 @@ async function sendCode(request, env, email, purpose) {
 
 /** True once for the right code. Wrong tries count against that code. */
 async function useCode(env, email, purpose, code) {
-  const row = await env.DB.prepare("SELECT * FROM login_codes WHERE email = ? AND purpose = ?").bind(email, purpose).first();
-  if (!row || row.expires_at < Date.now() || row.tries >= CODE_MAX_TRIES) return false;
-  if (!/^\d{6}$/.test(code) || !timingSafeEq(await hashCode(env, email, purpose, code), row.code_hash)) {
-    await env.DB.prepare("UPDATE login_codes SET tries = tries + 1 WHERE email = ? AND purpose = ?").bind(email, purpose).run();
-    return false;
-  }
+  // Counted before it is compared, so that many guesses at once are still only five.
+  const row = await env.DB.prepare("UPDATE login_codes SET tries = tries + 1 WHERE email = ? AND purpose = ? AND tries < ? AND expires_at > ? RETURNING code_hash")
+    .bind(email, purpose, CODE_MAX_TRIES, Date.now()).first();
+  if (!row || !/^\d{6}$/.test(code) || !timingSafeEq(await hashCode(env, email, purpose, code), row.code_hash)) return false;
   const used = await env.DB.prepare("DELETE FROM login_codes WHERE email = ? AND purpose = ? AND code_hash = ?").bind(email, purpose, row.code_hash).run();
   return used.meta.changes === 1;
 }
@@ -208,12 +229,12 @@ async function checkGoogleToken(env, token) {
 }
 
 /** Signs in an existing account, or hands back what sign-up needs. */
-async function signInOrUp(env, email, { googleSub = null, firstName = null, surname = null } = {}) {
+async function signInOrUp(request, env, email, { googleSub = null, firstName = null, surname = null } = {}) {
   let user = googleSub ? await env.DB.prepare("SELECT * FROM users WHERE google_sub = ?").bind(googleSub).first() : null;
   user ||= await env.DB.prepare("SELECT * FROM users WHERE email = ?").bind(email).first();
   if (user) {
     await env.DB.prepare("UPDATE users SET email_proven = 1, google_sub = COALESCE(google_sub, ?) WHERE id = ?").bind(googleSub, user.id).run();
-    return startSession(env, user);
+    return startSession(request, env, user);
   }
   const signupToken = await signToken({ scope: "signup", email, google_sub: googleSub, exp: seconds() + SIGNUP_TTL_SEC }, await getSessionSecret(env));
   return jsonRes({ ok: true, new_user: true, signup_token: signupToken, email, first_name: firstName, surname });
@@ -243,7 +264,17 @@ async function handleAuth(request, env, path, method) {
   }
 
   if (path === "/api/auth/logout" && method === "POST") {
+    const session = await sessionOf(request, env);
+    const user = session?.sid ? await currentUser(request, env, session) : null;
+    if (user) await keeper(env, user, "close", { sid: session.sid });
     return jsonRes({ ok: true }, 200, { "Set-Cookie": sessionCookie("", 0) });
+  }
+
+  if (path === "/api/auth/devices" && method === "GET") {
+    const session = await sessionOf(request, env);
+    const user = await currentUser(request, env, session);
+    if (!user) return errRes("Please sign in.", 401, { needs_auth: true });
+    return jsonRes({ ok: true, devices: await keeper(env, user, "list", { sid: session.sid }) });
   }
 
   if (method !== "POST") return errRes("Not found", 404);
@@ -262,14 +293,18 @@ async function handleAuth(request, env, path, method) {
       await countWrong(request, env);
       return errRes("That code is wrong or has expired.", 401);
     }
-    return signInOrUp(env, email);
+    return signInOrUp(request, env, email);
+  }
+
+  if (["/api/auth/google", "/api/auth/signup"].includes(path) && !(await checkRateLimit(env, `try:${clientIp(request)}`, 40, WINDOW_SEC)).allowed) {
+    return errRes(TOO_MANY, 429);
   }
 
   if (path === "/api/auth/google") {
     if (!env.GOOGLE_CLIENT_ID) return errRes("Google sign-in is not set up yet.", 503);
     const c = await checkGoogleToken(env, body.id_token);
     if (!c) return errRes("Google sign-in could not be confirmed. Try again.", 401);
-    return signInOrUp(env, cleanEmail(c.email), { googleSub: c.sub, firstName: c.given_name || null, surname: c.family_name || null });
+    return signInOrUp(request, env, cleanEmail(c.email), { googleSub: c.sub, firstName: c.given_name || null, surname: c.family_name || null });
   }
 
   if (path === "/api/auth/signup") {
@@ -286,7 +321,7 @@ async function handleAuth(request, env, path, method) {
       .bind(id, t.email, t.google_sub, p.first_name, p.surname, p.birth_date, p.country, p.phone, ts, ts).run();
     const user = await env.DB.prepare("SELECT * FROM users WHERE email = ?").bind(t.email).first();
     if (user?.id === id) logEvent("account_created");
-    return startSession(env, user);
+    return startSession(request, env, user);
   }
 
   if (path === "/api/auth/login") {
@@ -297,12 +332,27 @@ async function handleAuth(request, env, path, method) {
       await countWrong(request, env);
       return errRes("Incorrect PIN. Please try again.", 401);
     }
-    return startSession(env, owner);
+    return startSession(request, env, owner);
   }
 
   // ---------- Below here a session is needed ----------
-  const user = await currentUser(request, env);
+  const session = await sessionOf(request, env);
+  const user = await currentUser(request, env, session);
   if (!user) return errRes("Please sign in.", 401, { needs_auth: true });
+
+  // A phone in use gets a new token now and then; the one before it stops working.
+  if (path === "/api/auth/refresh") {
+    const phone = session.sid
+      ? await keeper(env, user, "renew", { sid: session.sid, gen: session.gen })
+      : await keeper(env, user, "open", { device: deviceOf(request) });
+    if (!phone) return errRes("Please sign in.", 401, { needs_auth: true });
+    return jsonRes({ ok: true, user: publicUser(user) }, 200, { "Set-Cookie": sessionCookie(await sessionToken(env, user, phone)) });
+  }
+  if (path === "/api/auth/devices/sign-out") {
+    await keeper(env, user, "close", { sid: String(body.id || "") });
+    return jsonRes({ ok: true });
+  }
+
   const stepUp = async () => jsonRes({
     ok: true, expires_in_sec: STEP_UP_TTL_SEC,
     step_up_token: await signToken({ scope: "credentials_write", uid: user.id, exp: seconds() + STEP_UP_TTL_SEC }, await getSessionSecret(env)),
@@ -332,7 +382,9 @@ async function handleAuth(request, env, path, method) {
     // Their records' keeper stops believing the old sessions and closes the live connections.
     const tell = () => env.USERS.get(env.USERS.idFromName(user.id)).fetch(
       new Request("https://bike-api/internal/sign-out-everywhere", { method: "POST", headers: { "X-Internal-User": user.id } }));
-    await tell().catch(tell).catch((e) => logEvent("sign_out_not_told", { error: String(e?.message || e).slice(0, 160) }));
+    const told = await tell().catch(tell).catch((e) => logEvent("sign_out_not_told", { error: String(e?.message || e).slice(0, 160) }));
+    // The other phones would stay signed in for a few more minutes, so it is not called done.
+    if (!told?.ok) return errRes("Not all phones could be reached. Try again in a minute.", 503);
     return jsonRes({ ok: true }, 200, { "Set-Cookie": sessionCookie("", 0) });
   }
   return errRes("Not found", 404);
@@ -354,12 +406,37 @@ async function handleProfile(request, env, user, method) {
   return jsonRes({ ok: true, profile: publicUser(user) });
 }
 
+/** The most a request may bring: photos and backups are large, everything else is small. */
+const MB = 1024 * 1024;
+const roomFor = (path) => (/^\/api\/(media\/upload|ai\/ocr)$/.test(path) ? 15 * MB : path === "/api/backup/restore" ? 40 * MB
+  : /^\/api\/rides\/[^/]+\/(trace-chunk|close|sync-summary)$/.test(path) ? 4 * MB : MB / 4);
+
+/** Too much is refused before it is read, also when the sender does not say how much it is. */
+function bounded(request, path) {
+  const most = roomFor(path);
+  if (Number(request.headers.get("Content-Length")) > most) return null;
+  if (!request.body || request.headers.has("Content-Length")) return request;
+  let n = 0;
+  const count = new TransformStream({
+    transform(chunk, to) {
+      n += chunk.byteLength;
+      if (n > most) to.error(new RangeError("too large"));
+      else to.enqueue(chunk);
+    },
+  });
+  return new Request(request, { body: request.body.pipeThrough(count), duplex: "half" });
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     const path = url.pathname;
     const method = request.method.toUpperCase();
     try {
+      if (path.startsWith("/api/")) {
+        request = bounded(request, path);
+        if (!request) return errRes("That is too large.", 413);
+      }
       if (path === "/.well-known/assetlinks.json") return jsonRes(ASSET_LINKS);
       if (path === APP_LINK_PATH) {
         return new Response(OPEN_PAGE, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" } });
@@ -387,6 +464,10 @@ export default {
       headers.set("X-Internal-User", user.id);
       headers.set("X-Internal-Session", String(user.session_version));
       headers.set("X-Internal-Until", String(session.exp));
+      if (session.sid) {
+        headers.set("X-Internal-Sid", session.sid);
+        headers.set("X-Internal-Gen", String(session.gen));
+      }
       const step = headers.get("X-Step-Up-Token");
       if (step) {
         const t = await verifyToken(step, await getSessionSecret(env));
@@ -395,6 +476,7 @@ export default {
       }
       return await env.USERS.get(env.USERS.idFromName(user.id)).fetch(new Request(request, { headers }));
     } catch (err) {
+      if (err instanceof RangeError && err.message === "too large") return errRes("That is too large.", 413);
       logEvent("worker_error", { path, method, error: String(err?.message || err).slice(0, 160) });
       return errRes("Internal server error. Please try again.", 500);
     }

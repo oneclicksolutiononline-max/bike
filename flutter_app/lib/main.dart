@@ -9,6 +9,7 @@ import 'screens/home_shell.dart';
 import 'screens/login_screen.dart';
 import 'screens/setup_guide.dart';
 import 'services/app_lock.dart';
+import 'services/backup_service.dart';
 import 'services/gps_tracker.dart';
 import 'services/notification_service.dart';
 import 'services/sync_engine.dart';
@@ -100,6 +101,7 @@ class _MyBikeNativeAppState extends State<MyBikeNativeApp> {
     googleClientId = res.data['google_client_id']?.toString() ?? googleClientId;
     if (res.data['authenticated'] == true) {
       await _account.set(Map<String, dynamic>.from(res.data['user'] as Map));
+      await _api.renewSession();
     } else {
       _sessionExpired();
     }
@@ -124,6 +126,7 @@ class _MyBikeNativeAppState extends State<MyBikeNativeApp> {
     if (!mounted) return;
     _sync = SyncEngine(_api);
     unawaited(LocalDb.tidyTrips());
+    unawaited(BackupService.tidy());
     setState(() => _stage = prefs.getBool(_setupKey(_account.id)) == true
         ? _Stage.ready
         : _Stage.setup);

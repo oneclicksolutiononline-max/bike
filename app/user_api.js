@@ -77,6 +77,7 @@ export function jsonRes(data, status = 200, extraHeaders = {}) {
     headers: {
       "Content-Type": "application/json; charset=utf-8",
       "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff",
       ...extraHeaders,
     },
   });
@@ -175,10 +176,14 @@ export function getCookie(request, name) {
 }
 
 
+/** In an order in which every record finds what it belongs to. */
+const BACKUP_TABLES = ["bikes", "readings", "rides", "ride_jobs", "ride_expenses", "income_entries", "fuel_logs", "vendors", "items",
+  "maintenance_bills", "maintenance_items", "documents", "service_schedules", "saved_places", "audit_logs", "media_files", "route_traces"];
+
 // ---------- One entry is saved once ----------
 // Requests that only change this person's records. They run as one transaction together with
 // the note that they were done, so a phone that lost the answer can safely ask again.
-const LEDGER = /^\/api\/(bikes|fuel|income|expenses|maintenance|documents|services|vendors|items|places|rides\/start|rides\/[^/]+\/(close|stop|jobs|expenses|correct|sync-summary))(\/|$)/;
+const LEDGER = /^\/api\/(bikes|fuel|income|expenses|maintenance|documents|services|vendors|items|places|backup\/restore|rides\/start|rides\/[^/]+\/(close|stop|jobs|expenses|correct|sync-summary))(\/|$)/;
 
 class Refused extends Error {
   constructor(response) {
@@ -215,13 +220,13 @@ async function once(request, env, path, run) {
   const own = entry?.client_id ?? (path === "/api/rides/start" ? entry?.client_ride_id : null);
   const keys = [...new Set([request.headers.get("X-Idempotency-Key"), own].filter((k) => k).map((k) => String(k).trim().slice(0, 200)))].filter(Boolean);
   // Reading this one never waits, so nothing else can come between the steps of a change.
-  const again = { url: request.url, method: request.method, headers: request.headers, json: async () => structuredClone(entry ?? {}) };
+  const again = { url: request.url, method: request.method, headers: request.headers, json: async () => entry ?? {} };
   const work = async () => {
     const before = await savedBefore(env, keys, path);
     if (before) return before;
     const res = await run(again);
     // A conflict is written down for the person to settle.
-    if (!res.ok && res.status !== 409) throw new Refused(res);
+    if ((!res.ok && res.status !== 409) || res.headers.has("X-Undo")) throw new Refused(res);
     if (res.ok && keys.length) {
       const body = await res.clone().text();
       await env.DB.batch(keys.map((k) => env.DB.prepare(
@@ -858,19 +863,26 @@ function cleanStats(v) {
   return JSON.stringify({ max_kmh: speed(v.max_kmh), slow_kmh: speed(v.slow_kmh), stops: Math.min(999, Math.max(0, Math.round(parseNum(v.stops) || 0))), profile });
 }
 
+/** Counted in one step, so requests at the same moment cannot slip past each other. */
 export async function checkRateLimit(env, bucketKey, maxRequests, windowSeconds = 60) {
-  const now = Date.now();
-  const row = await env.DB.prepare("SELECT window_start, count FROM rate_limits WHERE bucket_key = ?").bind(bucketKey).first();
-  if (!row || (now - new Date(row.window_start).getTime()) > windowSeconds * 1000) {
-    await env.DB.prepare("INSERT OR REPLACE INTO rate_limits (bucket_key, window_start, count) VALUES (?, ?, 1)")
-      .bind(bucketKey, new Date(now).toISOString()).run();
-    return { allowed: true, remaining: maxRequests - 1 };
-  }
-  if (row.count >= maxRequests) {
-    return { allowed: false, remaining: 0 };
-  }
-  await env.DB.prepare("UPDATE rate_limits SET count = count + 1 WHERE bucket_key = ?").bind(bucketKey).run();
-  return { allowed: true, remaining: maxRequests - row.count - 1 };
+  const now = new Date().toISOString();
+  const since = new Date(Date.now() - windowSeconds * 1000).toISOString();
+  const { count } = await env.DB.prepare(`INSERT INTO rate_limits (bucket_key, window_start, count) VALUES (?1, ?2, 1)
+    ON CONFLICT (bucket_key) DO UPDATE SET count = CASE WHEN window_start < ?3 THEN 1 ELSE count + 1 END,
+      window_start = CASE WHEN window_start < ?3 THEN ?2 ELSE window_start END RETURNING count`).bind(bucketKey, now, since).first();
+  return { allowed: count <= maxRequests, remaining: Math.max(0, maxRequests - count) };
+}
+
+/** What a file really is, whatever it is called. Null when it is nothing that belongs here. */
+export function fileKind(buffer) {
+  const b = new Uint8Array(buffer.slice(0, 16));
+  const text = String.fromCharCode(...b);
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return ["image/jpeg", "jpg"];
+  if (text.startsWith("\x89PNG\r\n\x1a\n")) return ["image/png", "png"];
+  if (text.startsWith("RIFF") && text.slice(8, 12) === "WEBP") return ["image/webp", "webp"];
+  if (text.startsWith("%PDF-")) return ["application/pdf", "pdf"];
+  if (text.slice(4, 8) === "ftyp" && /^(heic|heix|hevc|heif|mif1|msf1)/.test(text.slice(8, 12))) return ["image/heic", "heic"];
+  return null;
 }
 
 function evaluateDocStatus(doc, today) {
@@ -1469,6 +1481,8 @@ function failed(path, method, err) {
     logEvent("claude_error", { path, status: err.status });
     return errRes(err.userMessage, 502);
   }
+  if (err instanceof SyntaxError) return errRes("Invalid request.");
+  if (err instanceof RangeError && err.message === "too large") return errRes("That is too large.", 413);
   logEvent("worker_error", { path, method, error: String(err?.message || err).slice(0, 160) });
   return errRes("Internal server error. Please try again.", 500);
 }
@@ -1551,7 +1565,11 @@ async function respond(request, env, strict = false) {
           fileBuf = arr.buffer;
         }
         if (fileBuf.byteLength > MAX_MEDIA_BYTES) return errRes("File must be smaller than 10 MB.", 413);
-        const ext = mimeType.includes("pdf") ? "pdf" : mimeType.includes("png") ? "png" : mimeType.includes("webp") ? "webp" : "jpg";
+        if (!fileBuf.byteLength) return errRes("File data is empty.");
+        const kind = fileKind(fileBuf);
+        if (!kind) return errRes("Only photos and PDF files can be saved.", 415);
+        const ext = kind[1];
+        mimeType = kind[0];
         const safeCat = category.replace(/[^a-z_]/gi, "").toLowerCase() || "other";
         // A photo sent again after a lost answer replaces itself.
         const id = /^[0-9a-f-]{36}$/i.test(uploadId || "") ? String(uploadId).toLowerCase() : crypto.randomUUID();
@@ -1572,6 +1590,9 @@ async function respond(request, env, strict = false) {
         obj.writeHttpMetadata(headers);
         headers.set("Cache-Control", "private, max-age=3600");
         headers.set("X-Content-Type-Options", "nosniff");
+        // Opened by itself it can neither run nor load anything.
+        headers.set("Content-Security-Policy", "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox");
+        headers.set("Cross-Origin-Resource-Policy", "same-origin");
         return new Response(obj.body, { headers });
       }
 
@@ -1835,7 +1856,7 @@ async function respond(request, env, strict = false) {
         const transcript = String(body.transcript || "").trim();
         if (!transcript) return errRes("Voice text is empty.");
         const q = await getAiQuota(env);
-        if (q.claude_configured && q.enabled && q.used < q.limit && q.used_this_month < q.monthly_limit) {
+        if (!body.without_ai && q.claude_configured && q.enabled && q.used < q.limit && q.used_this_month < q.monthly_limit) {
           try {
             const aiResp = await callClaude(
               env,
@@ -3836,9 +3857,8 @@ async function respond(request, env, strict = false) {
 
       // ---------- Full Backup JSON Export (v2) ----------
       if (path === "/api/backup/export" && method === "GET") {
-        const tables = ["bikes", "readings", "rides", "ride_jobs", "ride_expenses", "income_entries", "fuel_logs", "vendors", "items", "maintenance_bills", "maintenance_items", "documents", "service_schedules", "saved_places", "audit_logs", "media_files", "route_traces"];
         const dump = { exported_at: nowIso(), version: 2, media_bytes_included: false, data: {}, counts: {} };
-        for (const t of tables) {
+        for (const t of BACKUP_TABLES) {
           const r = await env.DB.prepare(`SELECT * FROM ${t}`).all();
           const rows = r.results || [];
           dump.data[t] = rows;
@@ -3852,34 +3872,41 @@ async function respond(request, env, strict = false) {
         });
       }
 
-      // ---------- Safe Non-Destructive Backup Restore (supports dry_run) ----------
+      // ---------- Which photos of a backup are not here ----------
+      if (path === "/api/media/missing" && method === "POST") {
+        const { keys } = await request.json();
+        if (!Array.isArray(keys)) return errRes("Invalid request.");
+        const here = [];
+        for (const key of keys.slice(0, 20000)) if (typeof key === "string" && !(await env.MEDIA.has(key))) here.push(key);
+        return jsonRes({ ok: true, missing: here });
+      }
+
+      // ---------- Restore: adds what is missing and never changes what is there ----------
       if (path === "/api/backup/restore" && method === "POST") {
         const body = await request.json();
         const data = body.data;
         if (!data || typeof data !== "object") return errRes("Invalid backup format.");
-        const allowedTables = ["bikes", "readings", "rides", "ride_jobs", "ride_expenses", "income_entries", "fuel_logs", "vendors", "items", "maintenance_bills", "maintenance_items", "documents", "service_schedules", "saved_places", "audit_logs", "media_files", "route_traces"];
         const summary = {};
-        for (const t of allowedTables) {
-          const rows = Array.isArray(data[t]) ? data[t] : [];
-          summary[t] = { incoming: rows.length, inserted: 0 };
-        }
-        if (body.dry_run) {
-          return jsonRes({ ok: true, dry_run: true, summary });
-        }
-        for (const t of allowedTables) {
-          const rows = Array.isArray(data[t]) ? data[t] : [];
-          if (rows.length === 0) continue;
-          const colsInfo = await env.DB.prepare(`PRAGMA table_info(${t})`).all();
-          const validCols = new Set((colsInfo.results || []).map((c) => c.name));
-          for (const row of rows) {
-            const cols = Object.keys(row).filter((k) => validCols.has(k));
-            if (cols.length === 0) continue;
-            const placeholders = cols.map(() => "?").join(",");
-            const values = cols.map((k) => row[k]);
-            const res = await env.DB.prepare(`INSERT OR IGNORE INTO ${t} (${cols.join(",")}) VALUES (${placeholders})`).bind(...values).run();
-            if (res?.meta?.changes) summary[t].inserted += res.meta.changes;
+        const add = async () => {
+          for (const t of BACKUP_TABLES) {
+            const rows = Array.isArray(data[t]) ? data[t] : [];
+            summary[t] = { incoming: rows.length, inserted: 0 };
+            if (!rows.length) continue;
+            const known = new Set(((await env.DB.prepare(`PRAGMA table_info(${t})`).all()).results || []).map((c) => c.name));
+            for (const row of rows) {
+              if (!row || typeof row !== "object") continue;
+              // Only plain values, and only in columns that exist.
+              const cols = Object.keys(row).filter((k) => known.has(k) && (row[k] === null || ["string", "number"].includes(typeof row[k])));
+              if (!cols.length) continue;
+              const res = await env.DB.prepare(`INSERT OR IGNORE INTO ${t} (${cols.join(",")}) VALUES (${cols.map(() => "?").join(",")})`)
+                .bind(...cols.map((k) => row[k])).run();
+              if (res?.meta?.changes) summary[t].inserted++;
+            }
           }
-        }
+        };
+        await add();
+        // The preview does the same work and then takes all of it back.
+        if (body.dry_run) return new Response(JSON.stringify({ ok: true, dry_run: true, summary }), { headers: { "Content-Type": "application/json", "X-Undo": "1" } });
         return jsonRes({ ok: true, dry_run: false, summary });
       }
 

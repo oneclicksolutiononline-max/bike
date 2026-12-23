@@ -25,7 +25,8 @@ void mockPlugins() {
   unawaited(LocalDb.close());
   FlutterSecureStorage.setMockInitialValues({});
   Vault.forgetKey();
-  SharedPreferences.setMockInitialValues({});
+  // Asked and allowed; account_test asks about the first time.
+  SharedPreferences.setMockInitialValues({'mb_ai_ok_usr_1': true});
   final m = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
   m.setMockMethodCallHandler(
       const MethodChannel('plugins.flutter.io/path_provider'),

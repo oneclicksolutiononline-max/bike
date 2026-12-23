@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 import '../api_client.dart';
+import 'ai_consent.dart';
 
 typedef BillItem = ({String name, double qty, double rate});
 
@@ -35,21 +36,26 @@ class BillRead {
 }
 
 class BillReader {
-  /// Reads a bill with Claude when a key is saved, otherwise on the phone.
+  /// Reads a bill with Claude when the person allows it, otherwise on the
+  /// phone.
   static Future<BillRead> read(File file, BikeApi api) async {
-    final r = await api.runCloudOcr(file, 'any_bill');
-    if (r.ok && r.data['data'] is Map) {
+    final r = await AiConsent.get() == true
+        ? await api.runCloudOcr(file, 'any_bill')
+        : null;
+    if (r != null && r.ok && r.data['data'] is Map) {
       return fromCloud(r.data['data'] as Map);
     }
     final onPhone = parseFuelText(await _textOf(file));
     if (onPhone != null) return onPhone;
     return BillRead(
       kind: 'fuel',
-      message: r.data['needs_claude_key'] == true
-          ? 'Photo attached. Add a Claude key in Profile, API keys, to fill in any bill automatically.'
-          : r.isOffline
-              ? 'Photo kept. You are offline, so fill in the values yourself.'
-              : 'Photo attached. ${r.error}',
+      message: r == null
+          ? 'Photo attached, but it could not be read clearly.'
+          : r.data['needs_claude_key'] == true
+              ? 'Photo attached. Add a Claude key in Profile, API keys, to fill in any bill automatically.'
+              : r.isOffline
+                  ? 'Photo kept. You are offline, so fill in the values yourself.'
+                  : 'Photo attached. ${r.error}',
     );
   }
 

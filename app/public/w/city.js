@@ -1,5 +1,6 @@
 // The town behind the sign-in page, and the ride through it: drawn live, so it is sharp on every
-// screen and needs no film. paint(ctx, seconds, width, height, tall) draws one moment.
+// screen and needs no film. paint(ctx, seconds, width, height, tall, plan) draws one moment. The app
+// draws the same town: flutter_app/lib/widgets/town.dart. What is changed here is changed there.
 const INK = "#1d2227", GO = "#f26b2e", SOFT = "#ef7a47", LAND = "#e8e5de", ROOF = ["#dcd8cf", "#d7d2c8", "#e0ddd5"], WALL = "#cbc6bb", ROAD = "#fdfcfa", EDGE = "#d9d5cc", WATER = "#c3d8de", PARK = "#cfdcc4", TREE = "#b7caa9";
 const { PI, sin, cos, min, max, hypot, atan2, floor, exp } = Math, TAU = PI * 2;
 const clamp = (x, a = 0, b = 1) => min(b, max(a, x)), part = (t, a, b) => clamp((t - a) / (b - a)), mix = (a, b, k) => a + (b - a) * k;
@@ -120,7 +121,7 @@ function vehicles() {
 }
 // axis, line, start, speed, what: they keep to the left, as in India
 const TRAFFIC = [[1, 14, -1100, 86, "white"], [1, 14, 500, -74, "auto"], [0, 9, 700, -92, "grey"], [0, 9, -900, 70, "white"], [1, 12, -300, 98, "auto"], [1, 12, 800, -80, "dark"], [0, 6, 900, -88, "blue"], [0, 6, -500, 76, "auto"], [1, 9, -700, 84, "bus"], [1, 9, 300, -90, "white"], [0, 12, 300, -84, "auto"], [0, 12, -800, 92, "dark"],
-  [1, 6, -200, 78, "grey"], [1, 6, 900, -86, "auto"], [0, 10, -420, -68, "white"], [1, 8, 120, 66, "auto"], [1, 5, -400, 72, "blue"], [0, 11, -650, 74, "white"], [1, 3, 200, -82, "bus"], [0, 8, -300, 70, "grey"], [1, 15, -200, 80, "dark"], [1, 17, 300, -76, "white"], [0, 3, 0, 85, "auto"], [1, 7, -560, -70, "white"]];
+  [1, 6, -200, 78, "grey"], [1, 6, 900, -86, "auto"], [1, 8, 120, 66, "auto"], [1, 5, -400, 72, "blue"], [0, 11, -650, 74, "white"], [1, 3, 200, -82, "bus"], [0, 8, -300, 70, "grey"], [1, 15, -200, 80, "dark"], [1, 17, 300, -76, "white"], [0, 3, 0, 85, "auto"], [1, 7, -560, -70, "white"]];
 function driver([axis, line, from, speed, kind], t) {
   const a = axis ? X : Y, lo = a[0] + 60, span = a[a.length - 1] - 60 - lo, s = lo + (((from + speed * t - lo) % span) + span) % span, w = wide(line), left = (speed > 0 ? 1 : -1) * w * 0.23;
   const at = (v) => (axis ? bend(v, Y[line] - left) : bend(X[line] + left, v)), p = at(s), q = at(s + (speed > 0 ? 4 : -4));
@@ -142,12 +143,18 @@ function wheel(g, r, turn, open, dark, light) { // inside the pin
 const sign = (g, r, turn) => { drop(g, r); g.fillStyle = fade(g, 0, -r, 0, r * 1.6, "#ff7b3b", "#ea5a1c"); g.fill(); wheel(g, r, turn, 1, INK, "#fff"); };
 
 // ---------- The moments ----------
-export const RIDE = 1.9, STOP = 5.3, LIT = 6.85, END = 8.3;
+/** The whole ride with the name, for whoever has to sign in; and the short one, for whoever is in. */
+export const FULL = { ride: 1.42, stop: 4.3, lit: 5.5, end: 6.95, from: 0 }, SHORT = { ride: 1.05, stop: 2.2, lit: 99, end: 99, from: 0.62, out: 2.36 };
+/** So long the pin takes to open. */
+export const OPENS = 0.62;
 let made = false;
 export function make() { if (made) return; made = true; build(); plan(); vehicles(); }
-const gone = (t) => { const x = clamp((t - RIDE + 0.35) / (STOP - RIDE + 0.35)), k = 0.52; const s = x < k ? x : k + ((1 - k) * (1 - (1 - (x - k) / (1 - k)) ** 2.6)) / 2.6; return (s / (k + (1 - k) / 2.6)) * length; };
+function gone(t, m) { // how far along: at speed at once, and gently to a stand
+  const x = clamp((t - m.ride + 0.3) / (m.stop - m.ride + 0.3)), k = m.from ? 0.25 : 0.52, s = x < k ? x : k + ((1 - k) * (1 - (1 - (x - k) / (1 - k)) ** 2.6)) / 2.6;
+  return mix(m.from, 1, s / (k + (1 - k) / 2.6)) * length;
+}
 
-function town(g, t, W, H, unit, cam, pale, name) {
+function town(g, t, W, H, unit, cam, pale, m) {
   g.fillStyle = LAND; g.fillRect(0, 0, W, H); g.save(); g.translate(cam.x, cam.y); g.scale(cam.z, cam.z); g.rotate(-cam.a); g.translate(-cam.at[0], -cam.at[1]);
   const far = hypot(W, H) / cam.z / 2 + hypot(cam.x - W / 2, cam.y - H / 2) / cam.z + 150, near = cells.filter((c) => hypot(c.x - cam.at[0], c.y - cam.at[1]) < far);
   g.lineCap = "butt"; g.lineJoin = "round"; g.strokeStyle = "#b5ced6"; g.lineWidth = 148; g.stroke(water); g.strokeStyle = WATER; g.lineWidth = 140; g.stroke(water);
@@ -162,50 +169,59 @@ function town(g, t, W, H, unit, cam, pale, name) {
   if (pale) { g.restore(); g.fillStyle = `rgb(250 248 245 / ${pale})`; g.fillRect(0, 0, W, H); g.save(); g.translate(cam.x, cam.y); g.scale(cam.z, cam.z); g.rotate(-cam.a); g.translate(-cam.at[0], -cam.at[1]); }
   g.globalAlpha = 1 - pale; for (const d of TRAFFIC) { const [x, y, a, kind] = driver(d, t); if (hypot(x - cam.at[0], y - cam.at[1]) < far) put(g, kind, x, y, a, 0.62); } g.globalAlpha = 1;
   // the way still to go
-  const d = gone(t), stop = length;
+  const d = gone(t, m), stop = length;
   if (stop - d > 6) { g.beginPath(); let first = true; for (const p of way) if (p[2] > d + 8) { first ? g.moveTo(p[0], p[1]) : g.lineTo(p[0], p[1]); first = false; } g.lineCap = "round"; g.strokeStyle = "rgb(29 34 39 / .16)"; g.lineWidth = 9; g.stroke(); g.strokeStyle = INK; g.lineWidth = 4.6; g.stroke(); const e = way[way.length - 1]; dot(g, e[0], e[1], 5.5, INK); }
   const [x, y, a] = on(d); g.restore();
   const eye = (px, py) => { const c = cos(-cam.a), s = sin(-cam.a), u = px - cam.at[0], v = py - cam.at[1]; return [cam.x + (u * c - v * s) * cam.z, cam.y + (u * s + v * c) * cam.z]; };
-  const e = way[way.length - 1], up = on(length - 1)[2], goal = eye(e[0] + sin(up) * 74, e[1] - cos(up) * 74), pop = spring(t - STOP + 0.95, 11, 7), r = 25 * cam.z;
+  const e = way[way.length - 1], up = on(length - 1)[2], goal = eye(e[0] + sin(up) * 74, e[1] - cos(up) * 74), pop = spring(t - m.stop + (m.from ? 0.75 : 0.9), 11, 7), r = 25 * cam.z;
   if (pop > 0) {
-    const calm = part(t, LIT, LIT + 0.8), beat = ((t - LIT) / 2.6) % 1;
+    const calm = part(t, m.lit, m.lit + 0.8), beat = (max(0, t - m.lit) / 2.6) % 1;
     if (calm) { g.save(); g.translate(goal[0], goal[1] + r * 1.63); g.scale(1, 0.42); g.beginPath(); g.arc(0, 0, r * (0.3 + 1.7 * out(beat)), 0, TAU); g.strokeStyle = `rgb(242 107 46 / ${0.55 * (1 - beat) * calm})`; g.lineWidth = 2.6 * unit; g.stroke(); g.restore(); }
     g.save(); g.translate(goal[0], goal[1] + r * 1.63); g.save(); g.scale(1, 0.32); dot(g, 0, 0, r * 0.62 * pop, "rgb(29 34 39 / .2)"); g.restore(); g.scale(pop, pop); g.translate(0, -r * 1.63); sign(g, r, t * 1.1); g.restore();
   }
-  const b = eye(x, y); put(g, "bike", b[0], b[1], a - cam.a, cam.z * mix(0.92, 0.8, part(t, STOP - 0.5, STOP)));
-  return goal;
+  const b = eye(x, y); put(g, "bike", b[0], b[1], a - cam.a, cam.z * mix(0.92, 0.8, part(t, m.stop - 0.5, m.stop)));
+  return [...goal, r];
 }
 
-export function paint(g, t, W, H, tall) {
+/** Draws a moment and says where the pin stands: [x, y, size]. [held] is how long the wheel has waited. */
+export function paint(g, t, W, H, tall, m = FULL, held = 0) {
   const unit = clamp(min(W, H * 0.9) / 420, 0.85, 2), cx = W / 2, cy = H / 2;
-  const showing = t >= RIDE + 0.06;
+  const showing = t >= m.ride + 0.05;
+  let at = [cx, cy, 25];
   if (showing) {
     // the eye follows the bike with its way upwards, waits at the pin, then moves aside for the form
-    const d = gone(t), [x, y] = on(d), a = heading(d + 40), rest = soft(part(t, STOP - 0.9, STOP + 0.35)), side = soft(part(t, LIT - 0.35, LIT + 0.85));
-    const e = way[way.length - 1], up = heading(length), pinAt = [e[0] + sin(up) * 74, e[1] - cos(up) * 74], z = unit * mix(mix(1.5, 1.32, part(t, RIDE, 4)), mix(1.55, tall ? 1.05 : 1.22, side), rest);
-    const word = tall ? 62 * unit : 74 * unit, home = tall ? [W * 0.5, H * 0.165] : [W * 0.33, H * 0.46];
+    const d = gone(t, m), [x, y] = on(d), a = heading(d + 40), rest = soft(part(t, m.stop - 0.85, m.stop + (m.from ? 0.1 : 0.3))), side = soft(part(t, m.lit - 0.3, m.lit + 0.8));
+    const e = way[way.length - 1], up = heading(length), pinAt = [e[0] + sin(up) * 74, e[1] - cos(up) * 74], z = unit * mix(mix(1.5, 1.32, part(t, m.ride, m.stop - 1)), mix(1.55, tall ? 1.05 : 1.22, side), rest);
+    const word = m.from ? 0 : tall ? 62 * unit : 74 * unit, home = tall ? [W * 0.5, H * 0.165] : [W * 0.33, H * 0.46];
     const cam = { at: [mix(x, pinAt[0], rest), mix(y, pinAt[1], rest)], a, z, x: mix(mix(cx, cx - word, rest), home[0], side), y: mix(mix(cy + H * 0.1, cy - 8 * unit, rest), home[1], side) };
-    const pale = 0.93 * soft(part(t, STOP - 0.55, STOP + 0.2)) * (1 - soft(part(t, LIT - 0.4, LIT + 0.5)));
-    const goal = town(g, t, W, H, unit, cam, pale);
-    if (t < LIT) { const f = g.createLinearGradient(0, 0, 0, H * 0.3); f.addColorStop(0, `rgb(240 237 231 / ${0.85 * (1 - pale)})`); f.addColorStop(1, "rgb(240 237 231 / 0)"); g.fillStyle = f; g.fillRect(0, 0, W, H * 0.3); }
+    const pale = m.from ? 0 : 0.93 * soft(part(t, m.stop - 0.5, m.stop + 0.18)) * (1 - soft(part(t, m.lit - 0.35, m.lit + 0.45)));
+    const goal = (at = town(g, t, W, H, unit, cam, pale, m));
+    if (t < m.lit) { const f = g.createLinearGradient(0, 0, 0, H * 0.3); f.addColorStop(0, `rgb(240 237 231 / ${0.85 * (1 - pale)})`); f.addColorStop(1, "rgb(240 237 231 / 0)"); g.fillStyle = f; g.fillRect(0, 0, W, H * 0.3); }
     // the name
-    const leave = 1 - part(t, LIT - 0.42, LIT - 0.12);
-    if (t > STOP - 0.2 && leave > 0) {
-      const size = 45 * unit, x0 = goal[0] + 49 * unit, y0 = goal[1] - 1 * unit; g.save(); g.textBaseline = "alphabetic"; g.textAlign = "left"; g.font = `800 ${size}px Inter, sans-serif`; let at = x0;
-      [..."My Bike"].forEach((c, i) => { const k = part(t, STOP - 0.12 + i * 0.05, STOP + 0.36 + i * 0.05); g.globalAlpha = k * leave; g.fillStyle = INK; g.fillText(c, at - (1 - out(k)) * 20 * unit, y0 + size * 0.24); at += g.measureText(c).width - size * 0.035; });
-      const wide1 = at - x0, s2 = 13 * unit; g.font = `700 ${s2}px Inter, sans-serif`; const L = [..."STUDIO"], ws = L.map((c) => g.measureText(c).width), gap = (wide1 * 0.985 - ws.reduce((p, c) => p + c, 0)) / (L.length - 1); at = x0 + 2 * unit;
-      L.forEach((c, i) => { const k = part(t, STOP + 0.12 + i * 0.045, STOP + 0.46 + i * 0.045); g.globalAlpha = k * leave; g.fillStyle = GO; g.fillText(c, at, y0 + size * 0.24 + 24 * unit + (1 - out(k)) * 8 * unit); at += ws[i] + min(gap, 24 * unit); }); g.restore();
+    const leave = 1 - part(t, m.lit - 0.36, m.lit - 0.1);
+    if (!m.from && t > m.stop - 0.2 && leave > 0) {
+      const size = 45 * unit, x0 = goal[0] + 49 * unit, y0 = goal[1] - 1 * unit; g.save(); g.textBaseline = "alphabetic"; g.textAlign = "left"; g.font = `800 ${size}px Inter, sans-serif`; let u = x0;
+      [..."My Bike"].forEach((c, i) => { const k = part(t, m.stop - 0.12 + i * 0.04, m.stop + 0.28 + i * 0.04); g.globalAlpha = k * leave; g.fillStyle = INK; g.fillText(c, u - (1 - out(k)) * 20 * unit, y0 + size * 0.24); u += g.measureText(c).width - size * 0.035; });
+      const wide1 = u - x0, s2 = 13 * unit; g.font = `700 ${s2}px Inter, sans-serif`; const L = [..."STUDIO"], ws = L.map((c) => g.measureText(c).width), gap = (wide1 * 0.985 - ws.reduce((p, c) => p + c, 0)) / (L.length - 1); u = x0 + 2 * unit;
+      L.forEach((c, i) => { const k = part(t, m.stop + 0.08 + i * 0.035, m.stop + 0.38 + i * 0.035); g.globalAlpha = k * leave; g.fillStyle = GO; g.fillText(c, u, y0 + size * 0.24 + 24 * unit + (1 - out(k)) * 8 * unit); u += ws[i] + min(gap, 24 * unit); }); g.restore();
     }
   }
   // ---------- the opening: a dot, a wheel, a pin, and through it the town
-  if (t < RIDE + 1) {
-    const R = 44 * unit, grow = spring(t - 0.22, 14, 8) * (1 - 0.13 * sin(PI * part(t, RIDE - 0.28, RIDE + 0.08))), open = out(part(t, 0.5, 1.02)), tail = t >= 0.86, long = 0.613 + 0.387 * spring(t - 0.86, 15, 8), turn = -5.6 * (1 - out(part(t, 0.5, 1.6))) + max(0, t - 1.3) * 0.6;
-    const k = part(t, RIDE + 0.06, RIDE + 0.86), big = mix(1, (hypot(W, H) / R) * 1.25, k ** 3.2);
+  if (t < m.ride + 0.9) {
+    const R = 44 * unit, grow = spring(t - 0.08, 15, 9) * (1 - 0.13 * sin(PI * part(t, m.ride - 0.2, m.ride + 0.07))), open = out(part(t, 0.28, 0.76)), tail = t >= 0.6, long = 0.613 + 0.387 * spring(t - 0.6, 17, 10), turn = -5.6 * (1 - out(part(t, 0.28, 1.25))) + (max(0, t - 0.95) + held) * 1.1;
+    const k = part(t, m.ride + 0.05, m.ride + 0.72), big = mix(1, (hypot(W, H) / R) * 1.25, k ** 3.2);
     g.save(); g.beginPath(); g.rect(0, 0, W, H);
     if (showing) { // the pin has become a window
       const r = R * big, y = r * 1.63, a = Math.acos(r / y), hole = new Path2D(), oy = cy - r * 0.18 * (1 - k); hole.rect(0, 0, W, H); hole.moveTo(cx + r * cos(PI / 2 + a), oy + r * sin(PI / 2 + a)); hole.arc(cx, oy, r, PI / 2 + a, PI / 2 - a + TAU); hole.lineTo(cx, oy + y); hole.closePath();
-      g.fillStyle = SOFT; g.fill(hole, "evenodd"); g.restore(); return;
+      g.fillStyle = SOFT; g.fill(hole, "evenodd"); g.restore(); return at;
     }
     g.fillStyle = SOFT; g.fill(); if (grow > 0.01) { g.translate(cx, cy - R * 0.18); g.scale(grow, grow); drop(g, R, tail ? long : 0); g.fillStyle = INK; g.fill(); wheel(g, R, turn, open, INK, SOFT); } g.restore();
   }
+  return at;
+}
+
+/** The pin opens, and through it one sees what lies under the drawing. [k] goes from 0 to 1. */
+export function reveal(g, [x, y, r], k, W, H) {
+  const press = 1 - 0.14 * sin(PI * part(k, 0, 0.3)), q = part(k, 0.2, 1), big = r * press * mix(1, (hypot(max(x, W - x), max(y, H - y)) / r) * 1.75, q ** 2.6);
+  g.save(); g.translate(x, y); g.globalAlpha = part(k, 0.1, 0.3); g.globalCompositeOperation = "destination-out"; drop(g, big); g.fillStyle = "#000"; g.fill(); g.restore();
 }

@@ -2,6 +2,7 @@
 // the Super Admin at these addresses; this file only decides what is drawn.
 import { app, ApiError, call, forget, go, h, html, hush, Icon, LANGUAGES, lang, listen, media, news, own, paint, render, setLang, useApp, useEffect, useGet, useState } from "./core.js";
 import { Button, Empty, IconButton, Wait } from "./ui.js";
+import { close, enter, known, opening } from "./film.js";
 import Login from "./p-login.js";
 
 const PAGES = [
@@ -54,14 +55,14 @@ export async function signOut() {
   app.set({ user: null, proof: null });
   go("/studio");
 }
-const signedIn = (user) => { forget(); app.set({ user }); listen(); };
-const Not = () => html`<div class="login"><div class="art" /><div class="box"><img src="/w/icon.webp" alt="" width="64" height="64" /><h1>Studio is only for the owner of My Bike</h1><p class="muted">${`You are signed in as ${own(app.user.email)}. This account has no access here.`}</p><div class="acts"><${Button} kind="main" onClick=${signOut}>Use another account<//></div></div></div>`;
+const signedIn = (user) => { enter(); forget(); app.set({ user }); listen(); };
+const Not = () => html`<div class="login lit"><div class="box"><img src="/w/icon.webp" alt="" width="64" height="64" /><h1>Studio is only for the owner of My Bike</h1><p class="muted">${`You are signed in as ${own(app.user.email)}. This account has no access here.`}</p><div class="acts"><${Button} kind="main" onClick=${signOut}>Use another account<//></div></div></div>`;
 export const LanguagePick = () => html`<label class="lang"><${Icon} n="globe" s=${18} /><select aria-label="Language" value=${lang} onChange=${async (e) => { await setLang(e.target.value); app.set({}); }}>
   ${LANGUAGES.map(([c, n]) => html`<option key=${c} value=${c} lang=${c} selected=${c === lang}>${own(n)}</option>`)}</select><${Icon} n="down" s=${16} /></label>`;
 
 function Root() {
   const a = useApp();
-  if (a.user === undefined) return html`<div class="boot"><img src="/w/icon.webp" alt="" width="72" height="72" /></div>`;
+  if (a.user === undefined) return html`<div class="boot" />`;
   if (a.away) return html`<${Away} />`;
   return !a.user ? html`<${Login} key=${lang} done=${signedIn} languages=${LanguagePick} />` : !a.user.super_admin ? html`<${Not} />` : html`<${Frame} key=${lang} />`;
 }
@@ -70,14 +71,16 @@ addEventListener("online", news);
 document.addEventListener("visibilitychange", () => { if (!document.hidden && app.user) news(); });
 (async () => {
   paint();
+  opening();
   await setLang(localStorage.getItem("mb_language") || "en").catch(() => {});
   render(html`<${Root} />`, Object.assign(document.getElementById("app"), { innerHTML: "" }));
   try {
     const s = await call("GET", "/api/auth/status");
+    known(s.user);
     app.set({ google: s.google_client_id, user: s.user || null });
     if (s.user) {
       listen();
       if (Date.now() - Number(localStorage.getItem("mb_fresh") || 0) > 6 * 3600e3) call("POST", "/api/auth/refresh", {}).then(() => localStorage.setItem("mb_fresh", Date.now()), () => {});
     }
-  } catch (e) { app.set({ user: null, away: e instanceof ApiError && e.status === 0 }); }
+  } catch (e) { if (e instanceof ApiError && e.status === 0) close(); app.set({ user: null, away: e instanceof ApiError && e.status === 0 }); }
 })();

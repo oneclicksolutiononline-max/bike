@@ -191,6 +191,30 @@ const door = async () => {
   await p.waitForTimeout(500);
   assert.equal(await still(), one);
   await c.close();
+  // Whoever is in sees the short one, and the pin opens on the page; not again when it is loaded anew.
+  ({ c, p, wrong } = await at());
+  await p.goto(`${url}/dev/login?&to=/studio`);
+  await p.locator(".town").waitFor();
+  const from = Date.now();
+  await p.locator(".town").waitFor({ state: "detached" });
+  assert.ok(Date.now() - from < 6000);
+  assert.equal(await p.locator(".login").count(), 0);
+  await p.locator(".cluster").first().waitFor();
+  await p.reload();
+  await p.locator(".cluster").first().waitFor();
+  assert.equal(await p.locator(".town").count(), 0);
+  // Signing in: the pin on the map opens on the Studio.
+  const me = await p.evaluate(() => fetch("/api/auth/status").then((r) => r.json()));
+  await p.evaluate(() => sessionStorage.clear());
+  await c.route("**/api/auth/status", (r) => r.fulfill({ json: { ...me, authenticated: false, user: null } }));
+  await c.route("**/api/auth/google", (r) => r.fulfill({ json: { user: me.user } }));
+  await p.reload();
+  await p.getByRole("button", { name: "Skip" }).click();
+  await p.getByRole("button", { name: "Continue with Google" }).click();
+  await p.locator(".cluster").first().waitFor();
+  await p.locator(".town").waitFor({ state: "detached" });
+  assert.deepEqual(wrong, []);
+  await c.close();
   // Small, tall and lying phones, and from right to left.
   for (const [width, height, lang] of [[320, 568, "ur"], [390, 844, "mr"], [844, 390, "en"], [1024, 768, "hi"], [1366, 650, "en"], [1440, 900, "ur"], [768, 1024, "en"], [1920, 1080, "en"]]) {
     ({ c, p } = await at({ viewport: { width, height }, reducedMotion: "reduce" }, (x) => x.addInitScript((l) => localStorage.setItem("mb_language", l), lang)));

@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
-import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart' hide Text;
+import 'package:flutter/material.dart' hide Text;
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
@@ -19,10 +19,13 @@ import '../ai_assistant_screen.dart';
 import '../api_integrations_screen.dart';
 import '../app_lock_screen.dart';
 import '../garage_screens.dart';
+import '../language_screen.dart';
 import '../profile_screen.dart';
 import '../ride_actions.dart';
 import '../search_screen.dart';
 import '../updates_screen.dart';
+import '../../widgets/words.dart';
+import '../../l10n/tongue.dart';
 
 /// The person first, then their bike and papers, then the app's settings.
 class ProfileTab extends StatefulWidget {
@@ -102,7 +105,7 @@ class _ProfileTabState extends State<ProfileTab> {
     await f.writeAsString(const JsonEncoder.withIndent('  ').convert(res.data),
         flush: true);
     AppLock.excuseOnce();
-    await Share.shareXFiles([XFile(f.path)], text: 'My Bike backup');
+    await Share.shareXFiles([XFile(f.path)], text: tr('My Bike backup'));
   }
 
   Future<void> _syncNow(BuildContext context) async {
@@ -294,6 +297,12 @@ class _ProfileTabState extends State<ProfileTab> {
                     options: _themes,
                     value: themeMode.value,
                     onChanged: widget.onThemeChanged))),
+        RowTile(
+            icon: CupertinoIcons.globe,
+            title: 'Language',
+            value: own(Tongue.now.own),
+            chevron: true,
+            onTap: () => pushPage(context, 'Language', const LanguageScreen())),
         RowTile(
             icon: CupertinoIcons.lock,
             title: 'App lock',

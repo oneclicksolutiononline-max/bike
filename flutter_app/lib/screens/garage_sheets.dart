@@ -1,5 +1,5 @@
-import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart' hide Text;
+import 'package:flutter/material.dart' hide Text;
 import '../l10n/app_localizations.dart';
 import '../l10n/strings.dart';
 import '../services/ocr_service.dart';
@@ -8,6 +8,8 @@ import '../theme.dart';
 import '../utils.dart';
 import 'camera_screen.dart';
 import 'modals.dart';
+import '../widgets/words.dart';
+import '../l10n/tongue.dart';
 
 const _docTypes = {
   'RC': 'Registration (RC)',
@@ -119,7 +121,7 @@ Future<void> openDocumentSheet(BuildContext context, BikeStore store,
             key: ValueKey(type),
             initialValue: type,
             isExpanded: true,
-            decoration: const InputDecoration(labelText: 'Type'),
+            decoration: InputDecoration(labelText: tr('Type')),
             items: [
               for (final e in _docTypes.entries)
                 DropdownMenuItem(value: e.key, child: Text(e.value))
@@ -129,18 +131,18 @@ Future<void> openDocumentSheet(BuildContext context, BikeStore store,
           const SizedBox(height: 10),
           TextField(
               controller: title,
-              decoration: const InputDecoration(labelText: 'Name (optional)')),
+              decoration: InputDecoration(labelText: tr('Name (optional)'))),
           const SizedBox(height: 10),
           TextField(
               controller: number,
-              decoration: const InputDecoration(labelText: 'Document number')),
+              decoration: InputDecoration(labelText: tr('Document number'))),
           const SizedBox(height: 10),
           Row(children: [
             Expanded(
               child: TextField(
                   controller: expiry,
                   readOnly: true,
-                  decoration: const InputDecoration(labelText: 'Expiry date'),
+                  decoration: InputDecoration(labelText: tr('Expiry date')),
                   onTap: () => _pickDate(ctx, expiry, daysAhead: 180)),
             ),
             const SizedBox(width: 10),
@@ -149,7 +151,7 @@ Future<void> openDocumentSheet(BuildContext context, BikeStore store,
                   controller: cost,
                   keyboardType:
                       const TextInputType.numberWithOptions(decimal: true),
-                  decoration: const InputDecoration(labelText: 'Cost (₹)')),
+                  decoration: InputDecoration(labelText: tr('Cost (₹)'))),
             ),
           ]),
           const SizedBox(height: 18),
@@ -209,7 +211,7 @@ Future<void> openServiceSheet(BuildContext context, BikeStore store) async {
           child: TextField(
               controller: c,
               keyboardType: TextInputType.number,
-              decoration: InputDecoration(labelText: label)));
+              decoration: InputDecoration(labelText: tr(label))));
 
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -217,15 +219,16 @@ Future<void> openServiceSheet(BuildContext context, BikeStore store) async {
           TextField(
               controller: title,
               textCapitalization: TextCapitalization.sentences,
-              decoration: const InputDecoration(
-                  labelText: 'Service name', hintText: 'Engine oil change')),
+              decoration: InputDecoration(
+                  labelText: tr('Service name'),
+                  hintText: tr('Engine oil change'))),
           const SizedBox(height: 10),
           Row(children: [
             Expanded(
               child: TextField(
                   controller: date,
                   readOnly: true,
-                  decoration: const InputDecoration(labelText: 'Due date'),
+                  decoration: InputDecoration(labelText: tr('Due date')),
                   onTap: () =>
                       _pickDate(ctx, date, daysAhead: 30, futureOnly: true)),
             ),

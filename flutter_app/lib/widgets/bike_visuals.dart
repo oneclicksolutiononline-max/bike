@@ -1,5 +1,7 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
 import '../theme.dart';
+import 'words.dart';
+import '../l10n/tongue.dart';
 
 /// 12-segment horizontal pill fuel gauge matching the Home card reference.
 class SegmentedFuelBar extends StatelessWidget {
@@ -48,14 +50,14 @@ class DistanceChart extends StatelessWidget {
     final maxVal = values.fold<double>(0, (a, b) => b > a ? b : a);
     final peak = values.indexOf(maxVal);
     return SizedBox(
-      height: 160,
+      height: 128 + MediaQuery.textScalerOf(context).scale(12) * 2.65,
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
           for (int i = 0; i < values.length; i++)
             Expanded(
               child: Semantics(
-                label: '${labels[i]}: ${values[i].round()} km',
+                label: tr('${labels[i]}: ${values[i].round()} km'),
                 excludeSemantics: true,
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.end,
@@ -64,6 +66,7 @@ class DistanceChart extends StatelessWidget {
                       child: Text(values[i].round().toString(),
                           style: TextStyle(
                               fontSize: 12,
+                              height: 1.3,
                               fontWeight: FontWeight.w600,
                               color:
                                   i == peak && maxVal > 0 ? p.accent : p.muted,
@@ -91,7 +94,8 @@ class DistanceChart extends StatelessWidget {
                     const SizedBox(height: 8),
                     FittedBox(
                       child: Text(labels[i],
-                          style: TextStyle(fontSize: 12, color: p.muted)),
+                          style: TextStyle(
+                              fontSize: 12, height: 1.3, color: p.muted)),
                     ),
                   ],
                 ),

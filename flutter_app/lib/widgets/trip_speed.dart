@@ -1,10 +1,12 @@
 import 'dart:math' as math;
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
 import '../core/calc.dart';
 import '../theme.dart';
 import 'cockpit.dart';
 import 'ios_ui.dart';
 import 'motion.dart';
+import 'words.dart';
+import '../l10n/tongue.dart';
 
 /// Average, highest and lowest speed of a trip, and the speed along the way.
 class TripSpeed extends StatelessWidget {
@@ -32,8 +34,8 @@ class TripSpeed extends StatelessWidget {
         if (line.length > 3) ...[
           const SizedBox(height: 18),
           Semantics(
-            label:
-                'Speed along the way, from ${line.reduce(math.min).round()} to ${line.reduce(math.max).round()} km/h',
+            label: tr(
+                'Speed along the way, from ${line.reduce(math.min).round()} to ${line.reduce(math.max).round()} km/h'),
             child: SizedBox(
               height: 96,
               child: TweenAnimationBuilder<double>(
@@ -48,7 +50,8 @@ class TripSpeed extends StatelessWidget {
           const SizedBox(height: 6),
           DefaultTextStyle.merge(
             style: TextStyle(fontSize: 12.5, color: p.muted),
-            child: const Row(children: [
+            // The line above runs from left to right in every language.
+            child: const Row(textDirection: TextDirection.ltr, children: [
               Text('Start'),
               Expanded(
                 child: Text('Speed along the way',

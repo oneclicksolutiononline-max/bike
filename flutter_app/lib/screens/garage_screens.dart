@@ -1,6 +1,6 @@
 import 'dart:async';
-import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart' hide Text;
+import 'package:flutter/material.dart' hide Text;
 import '../l10n/app_localizations.dart';
 import '../state/bike_store.dart';
 import '../theme.dart';
@@ -10,6 +10,8 @@ import '../widgets/cockpit.dart';
 import '../widgets/ios_ui.dart';
 import 'garage_sheets.dart';
 import 'modals.dart';
+import '../widgets/words.dart';
+import '../l10n/tongue.dart';
 
 /// List row for one alert; opens the page where it can be dealt with.
 Widget alertTile(BuildContext context, BikeStore store, Map a) {
@@ -109,7 +111,7 @@ class VehiclesScreen extends StatelessWidget {
       builder: (context, _) => AppPage(
         title: 'Vehicles',
         trailing: _AddButton(
-            tooltip: l.addBikeBtn,
+            tooltip: tr(l.addBikeBtn),
             onPressed: () =>
                 openBikeSheet(context, store.api, onSaved: store.refresh)),
         children: [
@@ -191,7 +193,7 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
           title: 'Documents',
           onRefresh: store.refreshGarage,
           trailing: _AddButton(
-              tooltip: 'Add document',
+              tooltip: tr('Add document'),
               onPressed: store.bike == null
                   ? null
                   : () => openDocumentSheet(context, store)),
@@ -290,7 +292,7 @@ class _ServicesScreenState extends State<ServicesScreen> {
           title: l.serviceScheduleTitle,
           onRefresh: store.refreshGarage,
           trailing: _AddButton(
-              tooltip: 'Add service',
+              tooltip: tr('Add service'),
               onPressed: store.bike == null
                   ? null
                   : () => openServiceSheet(context, store)),
@@ -404,7 +406,7 @@ class _AddButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => IconButton(
-        tooltip: tooltip,
+        tooltip: tr(tooltip),
         onPressed: onPressed,
         icon: Icon(CupertinoIcons.add, color: context.palette.accent, size: 25),
       );

@@ -1,13 +1,15 @@
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
-import 'package:flutter/cupertino.dart';
+import 'package:flutter/cupertino.dart' hide Text;
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
 import 'package:flutter/services.dart';
 import 'package:image/image.dart' as im;
 import 'package:path_provider/path_provider.dart';
 import '../widgets/ios_ui.dart';
+import '../widgets/words.dart';
+import '../l10n/tongue.dart';
 
 /// Lets the person move, zoom and turn [photo] inside a frame, and returns the
 /// framed part, or null after Back. [ratio] is width over height.
@@ -187,7 +189,7 @@ class _CropScreenState extends State<CropScreen> {
       );
 
   Widget _icon(IconData i, String label, VoidCallback onTap) => IconButton(
-      tooltip: label,
+      tooltip: tr(label),
       padding: const EdgeInsets.all(16),
       onPressed: onTap,
       icon: Icon(i, color: Colors.white, size: 23));

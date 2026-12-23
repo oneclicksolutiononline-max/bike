@@ -1,9 +1,20 @@
 import 'dart:async';
-import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart' hide Text;
+import 'package:flutter/material.dart' hide Text;
 import '../theme.dart';
 import 'motion.dart';
 import 'shell_actions.dart';
+import 'words.dart';
+import '../l10n/tongue.dart';
+
+/// Arrows that follow the way the language is read.
+extension Reading on BuildContext {
+  bool get _rtl => Directionality.of(this) == TextDirection.rtl;
+  IconData get onward =>
+      _rtl ? CupertinoIcons.chevron_back : CupertinoIcons.chevron_forward;
+  IconData get backward =>
+      _rtl ? CupertinoIcons.chevron_forward : CupertinoIcons.chevron_back;
+}
 
 /// Pushes [page] on the current tab's own stack with the iOS slide and
 /// edge-swipe-back transition. [title] labels the back button of whatever is
@@ -31,6 +42,16 @@ class AppPage extends StatelessWidget {
     required this.children,
   });
 
+  /// The name of the page before this one, where it fits.
+  String? _back(BuildContext context) {
+    final route = ModalRoute.of(context);
+    if (route is! CupertinoRouteTransitionMixin) return null;
+    final name = route.previousTitle.value;
+    if (name == null) return null;
+    final said = tr(name);
+    return said.length > 12 ? tr('Back') : said;
+  }
+
   Widget? _actions(BuildContext context) {
     final shell = ShellActions.maybeOf(context);
     if (shell == null) return trailing;
@@ -38,7 +59,7 @@ class AppPage extends StatelessWidget {
       if (trailing != null) trailing!,
       if (ModalRoute.of(context)?.isFirst ?? false)
         IconButton(
-            tooltip: 'Search',
+            tooltip: tr('Search'),
             onPressed: () => shell.search(context),
             icon: Icon(CupertinoIcons.search,
                 size: 23, color: context.palette.text)),
@@ -58,6 +79,7 @@ class AppPage extends StatelessWidget {
             parent: AlwaysScrollableScrollPhysics()),
         slivers: [
           CupertinoSliverNavigationBar(
+            previousPageTitle: _back(context),
             largeTitle: largeTitle ?? Text(title),
             middle: largeTitle != null ? Text(title) : null,
             alwaysShowMiddle: false,
@@ -143,7 +165,7 @@ class Section extends StatelessWidget {
                               color: p.text)),
                     ),
                   ),
-                  if (headerAction != null) headerAction!,
+                  if (headerAction != null) Flexible(child: headerAction!),
                 ],
               ),
             ),
@@ -315,7 +337,7 @@ class RowTile extends StatelessWidget {
             ],
             if (chevron) ...[
               const SizedBox(width: 6),
-              Icon(CupertinoIcons.chevron_forward,
+              Icon(context.onward,
                   size: 15, color: p.muted.withValues(alpha: 0.6)),
             ],
           ],
@@ -358,16 +380,18 @@ class AppSegmented<T extends Object> extends StatelessWidget {
           for (final e in options.entries)
             e.key: Padding(
               padding: const EdgeInsets.symmetric(vertical: 8),
-              child: Text(e.value,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                      fontFamily: BikeTheme.fontFamily,
-                      fontSize: 13.5,
-                      letterSpacing: -0.2,
-                      fontWeight:
-                          e.key == value ? FontWeight.w600 : FontWeight.w500,
-                      color: p.text)),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(e.value,
+                    maxLines: 1,
+                    style: TextStyle(
+                        fontFamily: BikeTheme.fontFamily,
+                        fontSize: 13.5,
+                        letterSpacing: -0.2,
+                        fontWeight:
+                            e.key == value ? FontWeight.w600 : FontWeight.w500,
+                        color: p.text)),
+              ),
             ),
         },
       ),
@@ -387,9 +411,9 @@ class PeriodStepper extends StatelessWidget {
   Widget build(BuildContext context) => Row(
         children: [
           IconButton(
-              tooltip: 'Previous',
+              tooltip: tr('Previous'),
               color: context.palette.accent,
-              icon: const Icon(CupertinoIcons.chevron_back, size: 21),
+              icon: Icon(context.backward, size: 21),
               onPressed: onPrevious),
           Expanded(
             child: Text(label,
@@ -400,9 +424,9 @@ class PeriodStepper extends StatelessWidget {
                     letterSpacing: -0.3)),
           ),
           IconButton(
-              tooltip: 'Next',
+              tooltip: tr('Next'),
               color: context.palette.accent,
-              icon: const Icon(CupertinoIcons.chevron_forward, size: 21),
+              icon: Icon(context.onward, size: 21),
               onPressed: onNext),
         ],
       );

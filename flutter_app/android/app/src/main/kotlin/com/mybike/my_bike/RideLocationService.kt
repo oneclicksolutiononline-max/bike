@@ -48,6 +48,14 @@ class RideLocationService : Service(), LocationListener {
         const val EXTRA_PAUSED = "paused"
 
         private const val PREFS = "ride_service"
+        private const val WORDS = "ride_words"
+
+        /** The notification's words in the language of the app, by their English text. */
+        fun setWords(context: Context, words: Map<*, *>) {
+            val edit = context.getSharedPreferences(WORDS, Context.MODE_PRIVATE).edit()
+            for ((english, said) in words) edit.putString(english.toString(), said.toString())
+            edit.apply()
+        }
 
         /** Every fix of a ride, one line each: time, mono, lat, lng, accuracy, speed, bearing. */
         fun fixLog(context: Context, rideId: String): File =
@@ -366,6 +374,9 @@ class RideLocationService : Service(), LocationListener {
         }
     }
 
+    private fun word(english: String): String =
+        getSharedPreferences(WORDS, Context.MODE_PRIVATE).getString(english, null) ?: english
+
     private fun buildNotification(): Notification {
         val launchIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -378,7 +389,7 @@ class RideLocationService : Service(), LocationListener {
         )
 
         val kmStr = String.format(Locale.US, "%.2f km", displayDistanceM / 1000.0)
-        val title = if (isPaused) "My Bike · Ride paused" else "My Bike · Recording ride"
+        val title = "My Bike · " + word(if (isPaused) "Ride paused" else "Recording ride")
         val startedAt = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getLong("started_at", System.currentTimeMillis() - displayElapsedSec * 1000)
 
@@ -404,8 +415,8 @@ class RideLocationService : Service(), LocationListener {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-        val toggleLabel = if (isPaused) "Resume" else "Pause"
-        val endLabel = "End"
+        val toggleLabel = word(if (isPaused) "Resume" else "Pause")
+        val endLabel = word("End")
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_bike)

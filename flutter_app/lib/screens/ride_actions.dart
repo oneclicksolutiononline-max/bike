@@ -1,6 +1,6 @@
 import 'dart:async';
-import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart' hide Text;
+import 'package:flutter/material.dart' hide Text;
 import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -18,6 +18,8 @@ import 'money_forms.dart';
 import 'trip_detail_screen.dart';
 import 'where_to_screen.dart';
 import '../widgets/motion.dart';
+import '../widgets/words.dart';
+import '../l10n/tongue.dart';
 
 /// Trip, money and planning flows shared by the tabs.
 class RideActions {
@@ -239,7 +241,7 @@ class RideActions {
                 autofocus: true,
                 keyboardType:
                     const TextInputType.numberWithOptions(decimal: true),
-                decoration: const InputDecoration(labelText: 'Distance in km')),
+                decoration: InputDecoration(labelText: tr('Distance in km'))),
             const SizedBox(height: 20),
             FilledButton(
               onPressed: () async {

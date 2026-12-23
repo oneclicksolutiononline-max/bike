@@ -1,6 +1,6 @@
 import 'dart:async';
-import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart' hide Text;
+import 'package:flutter/material.dart' hide Text;
 import '../core/calc.dart';
 import '../l10n/app_localizations.dart';
 import '../services/gps_tracker.dart';
@@ -14,6 +14,8 @@ import '../widgets/motion.dart';
 import '../widgets/ride_map.dart';
 import 'ride_actions.dart';
 import 'where_to_screen.dart' show minutesText;
+import '../widgets/words.dart';
+import '../l10n/tongue.dart';
 
 /// A trip in progress: the map fills the screen, the figures lie on it.
 class RidingView extends StatefulWidget {
@@ -83,7 +85,7 @@ class _RidingViewState extends State<RidingView> {
           child: Row(children: [
             Expanded(
                 child: Align(
-                    alignment: Alignment.centerLeft,
+                    alignment: AlignmentDirectional.centerStart,
                     child: _status(context, here))),
             const SizedBox(width: 8),
             if (here) ...[
@@ -94,7 +96,7 @@ class _RidingViewState extends State<RidingView> {
                 shape: const CircleBorder(),
                 clipBehavior: Clip.antiAlias,
                 child: IconButton(
-                    tooltip: 'Petrol pumps near me',
+                    tooltip: tr('Petrol pumps near me'),
                     constraints:
                         const BoxConstraints.tightFor(width: 44, height: 44),
                     onPressed: () =>
@@ -173,7 +175,7 @@ class _RidingViewState extends State<RidingView> {
     final arrive =
         a == null ? null : DateTime.now().add(Duration(seconds: a.sec));
     Widget button(IconData icon, String label, VoidCallback go) => IconButton(
-        tooltip: label,
+        tooltip: tr(label),
         visualDensity: VisualDensity.compact,
         onPressed: go,
         icon: Icon(icon, size: 22, color: p.text));
@@ -257,7 +259,7 @@ class _RidingViewState extends State<RidingView> {
                   textBaseline: TextBaseline.alphabetic,
                   children: [
                     Semantics(
-                      label: '$speed kilometres per hour',
+                      label: tr('$speed kilometres per hour'),
                       excludeSemantics: true,
                       child: TweenAnimationBuilder<double>(
                         tween: Tween(end: speed.toDouble()),
@@ -328,7 +330,9 @@ class _RidingViewState extends State<RidingView> {
                           ? CupertinoIcons.play_fill
                           : CupertinoIcons.pause_fill,
                       size: 19),
-                  label: Text(stopped ? l.resume : l.pauseRide),
+                  label: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(stopped ? l.resume : l.pauseRide)),
                 ),
               ),
               const SizedBox(width: 10),
@@ -340,7 +344,8 @@ class _RidingViewState extends State<RidingView> {
                     minimumSize: const Size(64, 58)),
                 onPressed: () => actions.endTrip(context),
                 icon: const Icon(CupertinoIcons.stop_fill, size: 19),
-                label: const Text('End trip'),
+                label: const FittedBox(
+                    fit: BoxFit.scaleDown, child: Text('End trip')),
               ),
             ),
           ]),

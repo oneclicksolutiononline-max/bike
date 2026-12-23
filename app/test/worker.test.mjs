@@ -541,9 +541,9 @@ test("API integrations vault enforces step-up PIN, encrypts keys with AES-256-GC
 
     // 5. Claude AI Marathi analysis works dynamically using decrypted vault key
     globalThis.fetch = async () => new Response(JSON.stringify({ stop_reason: "end_turn", content: [{ type: "text", text: "• या महिन्यात इंधन खर्च नियंत्रणात आहे." }] }), { status: 200 });
-    const an = await callApi(env, "POST", "/api/ai/analyze", { cookie, body: { topic: "expenses", lang: "mr" } });
+    const an = await callApi(env, "POST", "/api/ai/analyze", { cookie, body: { topic: "expenses", language: "Marathi" } });
     assert.equal(an.status, 200);
-    assert.equal(an.json.lang, "mr");
+    assert.equal(an.json.lang, "Marathi");
     assert.ok(an.json.analysis.includes("इंधन खर्च"));
 
     // 6. Toggle off disables AI; remove deletes key
@@ -616,7 +616,7 @@ test("API integrations test failures, Google Places/Geocoding keys, AI English a
     assert.equal(aAdd.status, 200);
     // Simulate monthly limit reached after 10 calls
     db.prepare("UPDATE integrations SET used_this_month = 10, monthly_limit = 10 WHERE id = 'anthropic'").run();
-    const blocked = await callApi(env, "POST", "/api/ai/analyze", { cookie, body: { topic: "mileage", lang: "en" } });
+    const blocked = await callApi(env, "POST", "/api/ai/analyze", { cookie, body: { topic: "mileage", language: "English" } });
     assert.equal(blocked.status, 429);
 
     // Raise limit via /api/ai/settings and verify English analysis works
@@ -625,14 +625,14 @@ test("API integrations test failures, Google Places/Geocoding keys, AI English a
       body: { monthly_limit: 20, model_id: "claude-sonnet-5-6", enabled: true },
     });
     assert.equal(setRes.status, 200);
-    const okEn = await callApi(env, "POST", "/api/ai/analyze", { cookie, body: { topic: "profitability", lang: "en" } });
+    const okEn = await callApi(env, "POST", "/api/ai/analyze", { cookie, body: { topic: "profitability", language: "English" } });
     assert.equal(okEn.status, 200);
-    assert.equal(okEn.json.lang, "en");
+    assert.equal(okEn.json.lang, "English");
     assert.ok(okEn.json.analysis.includes("Fuel spend"));
 
     // 4. Disabling AI blocks /api/ai/analyze with 503
     await callApi(env, "PUT", "/api/ai/settings", { cookie, body: { enabled: false } });
-    const disRes = await callApi(env, "POST", "/api/ai/analyze", { cookie, body: { topic: "maintenance", lang: "mr" } });
+    const disRes = await callApi(env, "POST", "/api/ai/analyze", { cookie, body: { topic: "maintenance", language: "Marathi" } });
     assert.equal(disRes.status, 503);
   } finally {
     globalThis.fetch = origFetch;

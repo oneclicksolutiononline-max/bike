@@ -1,8 +1,9 @@
-import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart' hide Text;
+import 'package:flutter/material.dart' hide Text;
 import '../services/updater_service.dart';
 import '../theme.dart';
 import '../utils.dart';
+import 'words.dart';
 
 /// Tells about a new version as soon as the app opens. The download then runs
 /// behind the pages.

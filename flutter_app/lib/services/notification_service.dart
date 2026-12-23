@@ -1,4 +1,5 @@
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import '../l10n/tongue.dart';
 
 /// Native Android notifications for due/overdue service & expiring RC/PUC/Insurance.
 class NotificationService {
@@ -24,15 +25,15 @@ class NotificationService {
     final top = urgent.first as Map;
     await _plugin.show(
       1001,
-      urgent.length == 1
+      tr(urgent.length == 1
           ? '1 bike alert needs attention'
-          : '${urgent.length} bike alerts need attention',
-      '${top['title']} — ${top['subtitle']}',
-      const NotificationDetails(
+          : '${urgent.length} bike alerts need attention'),
+      '${tr('${top['title']}')} — ${tr('${top['subtitle']}')}',
+      NotificationDetails(
         android: AndroidNotificationDetails(
           'bike_alerts',
-          'Bike Alerts',
-          channelDescription: 'Service due and document expiry reminders',
+          tr('Bike Alerts'),
+          channelDescription: tr('Service due and document expiry reminders'),
           importance: Importance.high,
           priority: Priority.high,
         ),

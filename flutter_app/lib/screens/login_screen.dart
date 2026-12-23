@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart' hide Text;
+import 'package:flutter/material.dart' hide Text;
 import 'package:flutter/services.dart';
 import '../api_client.dart';
 import '../services/google_auth.dart';
@@ -9,6 +9,10 @@ import '../theme.dart';
 import '../widgets/bike_hero.dart' show RollIn;
 import '../widgets/motion.dart';
 import 'profile_fields.dart';
+import '../widgets/words.dart';
+import '../l10n/tongue.dart';
+import '../widgets/ios_ui.dart';
+import 'language_screen.dart';
 
 /// Sign in with Google. A new person then fills in their details once.
 class LoginScreen extends StatefulWidget {
@@ -170,20 +174,29 @@ class _LoginScreenState extends State<LoginScreen> {
       );
 
   Widget _back() => Align(
-        alignment: Alignment.centerLeft,
+        alignment: AlignmentDirectional.centerStart,
         child: Transform.translate(
           offset: const Offset(-14, 0),
           child: IconButton(
-              tooltip: 'Back',
+              tooltip: tr('Back'),
               padding: const EdgeInsets.all(14),
               onPressed: _toStart,
-              icon: Icon(CupertinoIcons.chevron_back,
+              icon: Icon(context.backward,
                   size: 25, color: context.palette.accent)),
         ),
       );
 
   List<Widget> _start(BikePalette p) => [
-        const SizedBox(height: 24),
+        const SizedBox(height: 8),
+        Center(
+          child: TextButton.icon(
+              onPressed: () =>
+                  pushPage(context, 'Language', const LanguageScreen()),
+              icon: Icon(CupertinoIcons.globe, size: 19, color: p.muted),
+              label: Text(own(Tongue.now.own),
+                  style: TextStyle(fontSize: 15.5, color: p.muted))),
+        ),
+        const SizedBox(height: 12),
         RollIn(child: Image.asset('assets/bike/bike.webp', semanticLabel: '')),
         const SizedBox(height: 40),
         Reveal(

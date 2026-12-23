@@ -5,9 +5,13 @@ class Fmt {
   static final _num1 = NumberFormat('#,##0.0', 'en_IN');
   static final _num2 = NumberFormat('#,##0.00', 'en_IN');
   static final _rs0 = NumberFormat('#,##0', 'en_IN');
-  static final _dateFmt = DateFormat('d MMM yyyy');
-  static final _timeFmt = DateFormat('h:mm a');
-  static final _monthFull = DateFormat('MMMM yyyy');
+
+  /// "AM" and "PM" are understood in every language of the app.
+  static final _timeFmt = DateFormat('h:mm a', 'en_US');
+
+  /// Made again for each language.
+  static DateFormat get _dateFmt => DateFormat('d MMM yyyy');
+  static DateFormat get _monthFull => DateFormat('MMMM yyyy');
 
   static String km(num? meters) {
     if (meters == null) return '—';
@@ -95,11 +99,12 @@ class Fmt {
     final parts = ym.split('-');
     if (parts.length != 2) return ym;
     final d = DateTime(int.parse(parts[0]), int.parse(parts[1]) + delta, 1);
-    return DateFormat('yyyy-MM').format(d);
+    return DateFormat('yyyy-MM', 'en_US').format(d);
   }
 
-  static String todayYmd() => DateFormat('yyyy-MM-dd').format(DateTime.now());
-  static String ymd(DateTime d) => DateFormat('yyyy-MM-dd').format(d);
+  static String todayYmd() =>
+      DateFormat('yyyy-MM-dd', 'en_US').format(DateTime.now());
+  static String ymd(DateTime d) => DateFormat('yyyy-MM-dd', 'en_US').format(d);
   static String dayMonth(DateTime d) => DateFormat('d MMM').format(d);
   static String clock(DateTime d) => _timeFmt.format(d);
 
@@ -149,7 +154,8 @@ class Fmt {
       .map(time)
       .join(' – ');
 
-  static String thisMonth() => DateFormat('yyyy-MM').format(DateTime.now());
+  static String thisMonth() =>
+      DateFormat('yyyy-MM', 'en_US').format(DateTime.now());
 
   static String maskDoc(String? s) {
     if (s == null || s.isEmpty) return '—';

@@ -1,13 +1,15 @@
 import 'dart:async';
 import 'dart:io';
 import 'package:camera/camera.dart';
-import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart' hide Text;
+import 'package:flutter/material.dart' hide Text;
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import '../theme.dart';
 import '../widgets/ios_ui.dart';
 import '../services/app_lock.dart';
+import '../widgets/words.dart';
+import '../l10n/tongue.dart';
 
 /// Takes a photo inside the app and returns it, or null after Back.
 ///
@@ -191,7 +193,7 @@ class _CameraScreenState extends State<CameraScreen>
   }
 
   Widget _round(IconData icon, String label, VoidCallback onTap) => IconButton(
-      tooltip: label,
+      tooltip: tr(label),
       padding: const EdgeInsets.all(16),
       onPressed: onTap,
       icon: Icon(icon, color: Colors.white, size: 23));
@@ -220,7 +222,7 @@ class _CameraScreenState extends State<CameraScreen>
           _round(CupertinoIcons.photo, 'Choose from gallery', _gallery),
           Semantics(
             button: true,
-            label: 'Take photo',
+            label: tr('Take photo'),
             child: GestureDetector(
               onTap: _take,
               child: Container(

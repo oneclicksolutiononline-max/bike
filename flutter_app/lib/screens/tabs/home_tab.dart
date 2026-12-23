@@ -1,6 +1,6 @@
 import 'dart:async';
-import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart' hide Text;
+import 'package:flutter/material.dart' hide Text;
 import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
 import '../../core/calc.dart';
@@ -26,6 +26,8 @@ import '../riding_view.dart';
 import '../route_screen.dart';
 import '../search_screen.dart';
 import '../where_to_screen.dart';
+import '../../widgets/words.dart';
+import '../../l10n/tongue.dart';
 
 /// The bike while parked; the live map while riding.
 class HomeTab extends StatefulWidget {
@@ -182,10 +184,10 @@ class _HomeTabState extends State<HomeTab> {
           child: Row(children: [
             Expanded(
               child: Align(
-                alignment: Alignment.centerLeft,
+                alignment: AlignmentDirectional.centerStart,
                 child: Semantics(
                   button: store.bike != null,
-                  label: '$name. Switch bike',
+                  label: tr('$name. Switch bike'),
                   excludeSemantics: true,
                   child: GestureDetector(
                     behavior: HitTestBehavior.opaque,
@@ -253,7 +255,7 @@ class _HomeTabState extends State<HomeTab> {
         shape: const CircleBorder(),
         clipBehavior: Clip.antiAlias,
         child: IconButton(
-            tooltip: label,
+            tooltip: tr(label),
             constraints: const BoxConstraints.tightFor(width: 44, height: 44),
             onPressed: go,
             icon: Icon(icon, size: 21, color: context.palette.text)),
@@ -403,7 +405,11 @@ class _HomeTabState extends State<HomeTab> {
                 else if (to!.isNotEmpty)
                   'last one to $to'
                 else
-                  'last one ${Fmt.dayTitle(last['business_date']?.toString()).toLowerCase()}',
+                  'last one ${switch (Fmt.dayTitle(last['business_date']?.toString())) {
+                    'Today' => 'today',
+                    'Yesterday' => 'yesterday',
+                    final day => day
+                  }}',
               ].join(', ').replaceFirstMapped(
                   RegExp('^[a-z]'), (x) => x[0]!.toUpperCase()),
               maxLines: 1,
@@ -419,7 +425,7 @@ class _HomeTabState extends State<HomeTab> {
           width: 42,
           height: 42,
           decoration: BoxDecoration(color: p.text, shape: BoxShape.circle),
-          child: Icon(CupertinoIcons.chevron_forward, size: 18, color: p.bg),
+          child: Icon(context.onward, size: 18, color: p.bg),
         ),
       ),
     ]);
@@ -501,7 +507,7 @@ class _HomeTabState extends State<HomeTab> {
                 Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               for (final (i, a) in due.indexed)
                 Padding(
-                  padding: EdgeInsets.only(left: i == 0 ? 0 : 10),
+                  padding: EdgeInsetsDirectional.only(start: i == 0 ? 0 : 10),
                   child: SizedBox(width: width, child: _dueCard(context, a)),
                 ),
             ]),
@@ -751,7 +757,7 @@ class _LiveStatus extends StatelessWidget {
           if (text.isEmpty) return const SizedBox();
           return Semantics(
             button: true,
-            label: '$text. $detail',
+            label: '${tr(text)}. ${tr(detail)}',
             excludeSemantics: true,
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,

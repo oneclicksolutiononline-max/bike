@@ -1,16 +1,18 @@
 import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
-import 'package:flutter/cupertino.dart';
+import 'package:flutter/cupertino.dart' hide Text;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
 import 'package:flutter_map/flutter_map.dart' as fm;
 import 'package:google_navigation_flutter/google_navigation_flutter.dart' as g;
 import 'package:latlong2/latlong.dart' as ll;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../theme.dart';
 import 'motion.dart';
+import 'words.dart';
+import '../l10n/tongue.dart';
 
 typedef GeoPoint = ({double lat, double lng});
 
@@ -155,7 +157,7 @@ class RouteCard extends StatelessWidget {
                             color: p.glass,
                             shape: const CircleBorder(),
                             child: IconButton(
-                                tooltip: 'Close',
+                                tooltip: tr('Close'),
                                 onPressed: () => Navigator.pop(context),
                                 icon: Icon(CupertinoIcons.xmark,
                                     size: 20, color: p.text)),
@@ -252,7 +254,7 @@ class _RideMapState extends State<RideMap> {
               elevation: 3,
               shape: const CircleBorder(),
               child: IconButton(
-                tooltip: 'Centre the map',
+                tooltip: tr('Centre the map'),
                 onPressed: () {
                   setState(() => _follow = true);
                   _recenter?.call();

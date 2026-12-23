@@ -1,12 +1,13 @@
 import 'dart:async';
-import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart' hide Text;
+import 'package:flutter/material.dart' hide Text;
 import 'package:permission_handler/permission_handler.dart';
 import '../api_client.dart';
 import '../services/app_lock.dart';
 import '../services/gps_tracker.dart';
 import '../theme.dart';
 import 'modals.dart';
+import '../widgets/words.dart';
 
 typedef _GuideStep = ({
   IconData icon,

@@ -6,6 +6,7 @@ import 'package:uuid/uuid.dart';
 import '../core/calc.dart';
 import '../data/local_db.dart';
 import 'gps_warmup.dart';
+import '../l10n/tongue.dart';
 
 /// Where the trip goes, with Google's token for the chosen way if there is one.
 typedef Destination = ({String label, double lat, double lng, String token});
@@ -98,7 +99,22 @@ class GpsTracker extends ChangeNotifier {
     return DateTime.now().difference(startWallAt!).inSeconds.clamp(0, 1 << 30);
   }
 
+  /// The words of the trip's own notification, which Android draws.
+  void _sendWords() => _method.invokeMethod('words', {
+        for (final w in const [
+          'Recording ride',
+          'Ride paused',
+          'Pause',
+          'Resume',
+          'End'
+        ])
+          w: tr(w)
+      }).catchError((_) {});
+
   Future<void> initAndRecover() async {
+    Tongue.code
+      ..removeListener(_sendWords)
+      ..addListener(_sendWords);
     _sub ??= _events
         .receiveBroadcastStream()
         .listen(_onNativeEvent, onError: (_) {});
@@ -711,6 +727,7 @@ class GpsTracker extends ChangeNotifier {
 
   @override
   void dispose() {
+    Tongue.code.removeListener(_sendWords);
     _clockTimer?.cancel();
     endRequested.dispose();
     _sub?.cancel();

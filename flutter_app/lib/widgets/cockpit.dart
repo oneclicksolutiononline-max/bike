@@ -1,9 +1,11 @@
 import 'dart:math' as math;
-import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart' hide Text;
+import 'package:flutter/material.dart' hide Text;
 import 'package:flutter/services.dart';
 import '../theme.dart';
 import 'motion.dart';
+import 'words.dart';
+import '../l10n/tongue.dart';
 
 const _tabular = [FontFeature.tabularFigures()];
 
@@ -53,7 +55,7 @@ class _SlideActionState extends State<SlideAction>
   @override
   Widget build(BuildContext context) => Semantics(
         button: true,
-        label: widget.label,
+        label: tr(widget.label),
         onTap: widget.onDone,
         excludeSemantics: true,
         child: LayoutBuilder(builder: (context, box) {
@@ -146,7 +148,7 @@ class HeroFigure extends StatelessWidget {
         Text(label, style: TextStyle(fontSize: 15, color: p.muted)),
         FittedBox(
           fit: BoxFit.scaleDown,
-          alignment: Alignment.centerLeft,
+          alignment: AlignmentDirectional.centerStart,
           child: CountText(
             value,
             suffix: unit.isEmpty
@@ -185,7 +187,7 @@ class FigureRow extends StatelessWidget {
           for (final f in items)
             Expanded(
               child: Padding(
-                padding: const EdgeInsets.only(right: 8),
+                padding: const EdgeInsetsDirectional.only(end: 8),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -220,7 +222,7 @@ class DayStrip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Semantics(
-        label: semanticLabel,
+        label: tr(semanticLabel),
         child: Column(
           children: [
             SizedBox(
@@ -314,7 +316,9 @@ class SplitBar extends StatelessWidget {
       builder: (_, v, child) => ClipRRect(
           borderRadius: BorderRadius.circular(4),
           child: Align(
-              alignment: Alignment.centerLeft, widthFactor: v, child: child)),
+              alignment: AlignmentDirectional.centerStart,
+              widthFactor: v,
+              child: child)),
       child: Row(children: [
         for (final (i, (n, c)) in shown.indexed) ...[
           if (i > 0) const SizedBox(width: 3),

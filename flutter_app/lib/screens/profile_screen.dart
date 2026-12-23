@@ -1,5 +1,5 @@
-import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart' hide Text;
+import 'package:flutter/material.dart' hide Text;
 import '../state/account.dart';
 import '../state/bike_store.dart';
 import '../theme.dart';
@@ -11,6 +11,8 @@ import 'crop_screen.dart';
 import 'modals.dart' show showBikeSheet;
 import 'profile_fields.dart';
 import '../widgets/media_image.dart';
+import '../widgets/words.dart';
+import '../l10n/tongue.dart';
 
 class Avatar extends StatelessWidget {
   final Account account;
@@ -111,7 +113,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             textCapitalization: field == 'licence_number'
                 ? TextCapitalization.characters
                 : TextCapitalization.words,
-            decoration: InputDecoration(labelText: profileLabels[field])),
+            decoration: InputDecoration(labelText: tr(profileLabels[field]!))),
         () => {field: c.text.trim()});
   }
 
@@ -183,7 +185,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             Center(
               child: Semantics(
                 button: true,
-                label: 'Change photo',
+                label: tr('Change photo'),
                 excludeSemantics: true,
                 child: GestureDetector(
                   onTap: _uploading ? null : _photo,
@@ -202,7 +204,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ),
             ),
             const SizedBox(height: 18),
-            Text(a.name,
+            Text(own(a.name),
                 textAlign: TextAlign.center,
                 style: const TextStyle(
                     fontSize: 26,
@@ -218,7 +220,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   RowTile(
                     title: 'Profile $done% complete',
                     subtitle:
-                        'Still to add: ${a.missing.map((m) => profileLabels[m]!.toLowerCase()).join(', ')}',
+                        'Still to add: ${a.missing.map((m) => profileLabels[m]!).join(', ')}',
                     below: LifeBar(
                         fraction: done / 100, color: BikeColors.primary),
                   ),

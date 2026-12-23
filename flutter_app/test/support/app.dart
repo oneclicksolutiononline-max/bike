@@ -2,7 +2,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:my_bike/l10n/app_localizations.dart';
+import 'package:my_bike/l10n/tongue.dart';
 import 'package:my_bike/screens/home_shell.dart';
 import 'package:my_bike/services/gps_tracker.dart';
 import 'package:my_bike/services/updater_service.dart';
@@ -101,24 +101,28 @@ class TestApp {
   Future<void> signIn() => account.set(sampleUser);
 
   Widget get widget => ValueListenableBuilder(
-        valueListenable: theme,
-        builder: (_, mode, __) => MaterialApp(
-          debugShowCheckedModeBanner: false,
-          theme: BikeTheme.light(),
-          darkTheme: BikeTheme.dark(),
-          themeMode: mode,
-          supportedLocales: AppLocalizations.supportedLocales,
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
-          home: HomeShell(
-            api: api,
-            account: account,
-            sync: sync,
-            gps: gps,
-            updater: updater,
+        valueListenable: Tongue.code,
+        builder: (_, language, __) => ValueListenableBuilder(
+          valueListenable: theme,
+          builder: (_, mode, __) => MaterialApp(
+            locale: Locale(language),
+            debugShowCheckedModeBanner: false,
+            theme: BikeTheme.light(),
+            darkTheme: BikeTheme.dark(),
             themeMode: mode,
-            onThemeChanged: (m) => theme.value = m,
-            onLogout: () => loggedOut++,
-            onSessionExpired: () {},
+            supportedLocales: Tongue.locales,
+            localizationsDelegates: Tongue.delegates,
+            home: HomeShell(
+              api: api,
+              account: account,
+              sync: sync,
+              gps: gps,
+              updater: updater,
+              themeMode: mode,
+              onThemeChanged: (m) => theme.value = m,
+              onLogout: () => loggedOut++,
+              onSessionExpired: () {},
+            ),
           ),
         ),
       );

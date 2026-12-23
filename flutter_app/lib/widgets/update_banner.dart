@@ -1,7 +1,9 @@
-import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart' hide Text;
+import 'package:flutter/material.dart' hide Text;
 import '../services/updater_service.dart';
 import '../theme.dart';
+import 'words.dart';
+import '../l10n/tongue.dart';
 
 /// Card above the tab bar that takes an update from "available" to
 /// "installed" without leaving the current page.
@@ -112,7 +114,7 @@ class UpdateBanner extends StatelessWidget {
                                 compact: true),
                           if (closes)
                             IconButton(
-                              tooltip: 'Close',
+                              tooltip: tr('Close'),
                               visualDensity: VisualDensity.compact,
                               onPressed: news != null
                                   ? updater.dismissWhatsNew
@@ -167,7 +169,7 @@ class UpdateAction extends StatelessWidget {
                     fontWeight: FontWeight.w600,
                     fontFeatures: [FontFeature.tabularFigures()])),
             IconButton(
-                tooltip: 'Cancel download',
+                tooltip: tr('Cancel download'),
                 onPressed: updater.cancelDownload,
                 icon: Icon(CupertinoIcons.stop_circle,
                     color: context.palette.accent)),

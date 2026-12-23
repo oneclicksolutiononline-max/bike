@@ -1,9 +1,11 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
 import '../api_client.dart';
 import '../theme.dart';
 import '../utils.dart';
 import 'motion.dart';
 import 'media_image.dart';
+import 'words.dart';
+import '../l10n/tongue.dart';
 
 /// The bike and how far its petrol lasts: a bright showroom in light mode, a
 /// dark studio with the headlight on in dark mode, or the owner's own photo.
@@ -61,7 +63,7 @@ class BikeHero extends StatelessWidget {
 
   Widget _tap(Widget child) => Semantics(
       button: onTapBike != null,
-      label: 'Your bike',
+      label: tr('Your bike'),
       excludeSemantics: true,
       child: GestureDetector(
           behavior: HitTestBehavior.opaque, onTap: onTapBike, child: child));
@@ -104,27 +106,35 @@ class BikeHero extends StatelessWidget {
       const SizedBox(height: 8),
       DefaultTextStyle.merge(
         style: TextStyle(fontSize: 14.5, color: p.muted),
-        child: Row(children: [
-          Expanded(
-            child: Text.rich(TextSpan(children: [
-              if (withRange && rangeKm != null) ...[
-                TextSpan(text: '${rangeKm!.round()} km', style: bold),
-                TextSpan(text: litres == null ? ' left' : ' left, $litres'),
-              ] else if (withRange)
-                TextSpan(text: _caption)
-              else if (litres != null) ...[
-                TextSpan(text: litres, style: bold),
-                const TextSpan(text: ' in the tank'),
-              ],
-            ])),
+        child:
+            Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+          Flexible(
+            child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text.rich(TextSpan(children: [
+                  if (withRange && rangeKm != null) ...[
+                    TextSpan(text: '${rangeKm!.round()} km', style: bold),
+                    TextSpan(text: litres == null ? ' left' : ' left, $litres'),
+                  ] else if (withRange)
+                    TextSpan(text: _caption)
+                  else if (litres != null) ...[
+                    TextSpan(text: litres, style: bold),
+                    const TextSpan(text: ' in the tank'),
+                  ],
+                ]))),
           ),
-          if (odoM != null)
-            Text.rich(TextSpan(children: [
-              TextSpan(
-                  text: Fmt.rsWhole(odoM! / 10).replaceFirst('₹', ''),
-                  style: bold),
-              const TextSpan(text: ' km run'),
-            ])),
+          if (odoM != null) ...[
+            const SizedBox(width: 10),
+            Flexible(
+                child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text.rich(TextSpan(children: [
+                      TextSpan(
+                          text: Fmt.rsWhole(odoM! / 10).replaceFirst('₹', ''),
+                          style: bold),
+                      const TextSpan(text: ' km run'),
+                    ])))),
+          ],
         ]),
       ),
     ]);

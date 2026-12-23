@@ -1,6 +1,6 @@
 import 'dart:async';
-import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart' hide Text;
+import 'package:flutter/material.dart' hide Text;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../state/account.dart';
 import '../state/bike_store.dart';
@@ -9,10 +9,13 @@ import '../utils.dart';
 import '../widgets/ios_ui.dart';
 import 'api_integrations_screen.dart';
 import 'garage_screens.dart';
+import 'language_screen.dart';
 import 'profile_screen.dart';
 import 'ride_actions.dart';
 import 'transaction_screen.dart';
 import 'trip_detail_screen.dart';
+import '../widgets/words.dart';
+import '../l10n/tongue.dart';
 
 Future<void> openSearch(BuildContext context,
         {required BikeStore store,
@@ -180,6 +183,12 @@ class _SearchScreenState extends State<SearchScreen> {
             ApiIntegrationsScreen(api: store.api, email: widget.account.email))
       ),
     (
+      icon: CupertinoIcons.globe,
+      title: 'Language',
+      words: 'marathi hindi english urdu bhasha',
+      open: (c) => pushPage(c, 'Language', const LanguageScreen())
+    ),
+    (
       icon: CupertinoIcons.gear_solid,
       title: 'Settings',
       words: 'more appearance dark light theme lock update version backup sync',
@@ -261,8 +270,8 @@ class _SearchScreenState extends State<SearchScreen> {
   List<_Place> _matching(String q) {
     final s = q.toLowerCase();
     int rank(_Place p) {
-      final t = p.title.toLowerCase();
-      if (t.startsWith(s)) return 0;
+      final t = '${p.title} ${tr(p.title)}'.toLowerCase();
+      if (t.startsWith(s) || tr(p.title).startsWith(q)) return 0;
       if (t.split(' ').any((w) => w.startsWith(s))) return 1;
       if (p.words.split(' ').any((w) => w.startsWith(s))) return 2;
       if (t.contains(s) || p.words.contains(s)) return 3;
@@ -374,7 +383,7 @@ class _SearchScreenState extends State<SearchScreen> {
                     autofocus: true,
                     onChanged: _changed,
                     onSubmitted: (_) => _remember(),
-                    placeholder: 'Trips, bills, places, settings',
+                    placeholder: tr('Trips, bills, places, settings'),
                     style: TextStyle(
                         fontFamily: BikeTheme.fontFamily,
                         fontSize: 17,

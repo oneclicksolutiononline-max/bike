@@ -1,11 +1,13 @@
-import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart' hide Text;
+import 'package:flutter/material.dart' hide Text;
 import 'package:flutter/services.dart';
 import '../api_client.dart';
 import '../services/google_auth.dart';
 import '../theme.dart';
 import '../widgets/ios_ui.dart';
 import 'modals.dart' show showBikeSheet;
+import '../widgets/words.dart';
+import '../l10n/tongue.dart';
 
 /// Two keys: Claude for reading bills, Google for route planning. Each is
 /// tested as it is saved and works from then on. Only masked keys come back.
@@ -122,11 +124,11 @@ class _ApiIntegrationsScreenState extends State<ApiIntegrationsScreen> {
               autocorrect: false,
               enableSuggestions: false,
               decoration: InputDecoration(
-                labelText: 'Key',
+                labelText: tr('Key'),
                 errorText: error,
                 errorMaxLines: 4,
                 suffixIcon: IconButton(
-                  tooltip: 'Paste',
+                  tooltip: tr('Paste'),
                   icon: const Icon(CupertinoIcons.doc_on_clipboard, size: 20),
                   onPressed: () async {
                     final c = await Clipboard.getData(Clipboard.kTextPlain);

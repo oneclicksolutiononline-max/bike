@@ -1,9 +1,9 @@
 import 'dart:async';
-import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart' hide Text;
+import 'package:flutter/material.dart' hide Text;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'api_client.dart';
-import 'l10n/app_localizations.dart';
+import 'l10n/tongue.dart';
 import 'screens/home_shell.dart';
 import 'screens/login_screen.dart';
 import 'screens/setup_guide.dart';
@@ -17,6 +17,7 @@ import 'services/google_auth.dart';
 import 'theme.dart';
 import 'widgets/ride_map.dart';
 import 'widgets/ios_ui.dart';
+import 'widgets/words.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -65,8 +66,13 @@ class _MyBikeNativeAppState extends State<MyBikeNativeApp> {
       'system' => ThemeMode.system,
       _ => ThemeMode.dark,
     };
-    await Future.wait(
-        [_api.init(), AppLock.init(), MapLooks.load(), _updater.init()]);
+    await Future.wait([
+      Tongue.init(),
+      _api.init(),
+      AppLock.init(),
+      MapLooks.load(),
+      _updater.init()
+    ]);
     await _gps.initAndRecover();
 
     final known = _api.hasSession && await _account.restore();
@@ -149,41 +155,44 @@ class _MyBikeNativeAppState extends State<MyBikeNativeApp> {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'My Bike',
-      debugShowCheckedModeBanner: false,
-      locale: const Locale('en'),
-      supportedLocales: AppLocalizations.supportedLocales,
-      localizationsDelegates: AppLocalizations.localizationsDelegates,
-      theme: BikeTheme.light(),
-      darkTheme: BikeTheme.dark(),
-      themeMode: _themeMode,
-      builder: (_, child) => _stage == _Stage.starting
-          ? child!
-          : AppLockGate(active: _stage == _Stage.ready, child: child!),
-      home: switch (_stage) {
-        _Stage.starting => const Scaffold(
-            body: Center(child: CupertinoActivityIndicator(radius: 14))),
-        _Stage.noConnection => _NoConnection(onRetry: _boot),
-        _Stage.signedOut => LoginScreen(
-            api: _api,
-            onSignedIn: _signedIn,
-          ),
-        _Stage.setup => SetupGuide(api: _api, onDone: _setupDone),
-        _Stage.ready => HomeShell(
-            key: ValueKey(_account.id),
-            api: _api,
-            account: _account,
-            sync: _sync,
-            gps: _gps,
-            updater: _updater,
-            themeMode: _themeMode,
-            onThemeChanged: _setTheme,
-            onLogout: _signOut,
-            onSessionExpired: _sessionExpired,
-          ),
-      },
-    );
+    return ValueListenableBuilder(
+        valueListenable: Tongue.code,
+        builder: (_, language, __) => MaterialApp(
+              title: 'My Bike',
+              debugShowCheckedModeBanner: false,
+              locale: Locale(language),
+              supportedLocales: Tongue.locales,
+              localizationsDelegates: Tongue.delegates,
+              theme: BikeTheme.light(),
+              darkTheme: BikeTheme.dark(),
+              themeMode: _themeMode,
+              builder: (_, child) => _stage == _Stage.starting
+                  ? child!
+                  : AppLockGate(active: _stage == _Stage.ready, child: child!),
+              home: switch (_stage) {
+                _Stage.starting => const Scaffold(
+                    body:
+                        Center(child: CupertinoActivityIndicator(radius: 14))),
+                _Stage.noConnection => _NoConnection(onRetry: _boot),
+                _Stage.signedOut => LoginScreen(
+                    api: _api,
+                    onSignedIn: _signedIn,
+                  ),
+                _Stage.setup => SetupGuide(api: _api, onDone: _setupDone),
+                _Stage.ready => HomeShell(
+                    key: ValueKey(_account.id),
+                    api: _api,
+                    account: _account,
+                    sync: _sync,
+                    gps: _gps,
+                    updater: _updater,
+                    themeMode: _themeMode,
+                    onThemeChanged: _setTheme,
+                    onLogout: _signOut,
+                    onSessionExpired: _sessionExpired,
+                  ),
+              },
+            ));
   }
 }
 

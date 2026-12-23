@@ -1,10 +1,12 @@
-import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart' hide Text;
+import 'package:flutter/material.dart' hide Text;
 import '../data/countries.dart';
 import '../theme.dart';
 import '../utils.dart';
 import '../widgets/ios_ui.dart';
 import 'modals.dart' show showBikeSheet;
+import '../widgets/words.dart';
+import '../l10n/tongue.dart';
 
 /// The values asked for at sign-up, also used to edit the profile.
 class ProfileForm extends ChangeNotifier {
@@ -93,7 +95,7 @@ class ProfileFormFields extends StatelessWidget {
                     controller: form.firstName,
                     textCapitalization: TextCapitalization.words,
                     autofillHints: const [AutofillHints.givenName],
-                    decoration: const InputDecoration(labelText: 'Name')),
+                    decoration: InputDecoration(labelText: tr('Name'))),
               ),
               const SizedBox(width: 10),
               Expanded(
@@ -101,7 +103,7 @@ class ProfileFormFields extends StatelessWidget {
                     controller: form.surname,
                     textCapitalization: TextCapitalization.words,
                     autofillHints: const [AutofillHints.familyName],
-                    decoration: const InputDecoration(labelText: 'Surname')),
+                    decoration: InputDecoration(labelText: tr('Surname'))),
               ),
             ]),
             const SizedBox(height: 10),
@@ -130,7 +132,7 @@ class ProfileFormFields extends StatelessWidget {
                 keyboardType: TextInputType.phone,
                 autofillHints: const [AutofillHints.telephoneNumberNational],
                 decoration: InputDecoration(
-                    labelText: 'Mobile number',
+                    labelText: tr('Mobile number'),
                     prefixText: '${dialCodes[form.country]}  ')),
           ],
         ),
@@ -163,7 +165,7 @@ class PickField extends StatelessWidget {
           child: InputDecorator(
             isEmpty: value == null,
             decoration: InputDecoration(
-                labelText: label,
+                labelText: tr(label),
                 suffixIcon: icon == null
                     ? null
                     : Icon(icon, size: 19, color: context.palette.muted)),
@@ -200,8 +202,8 @@ class _CountryListState extends State<_CountryList> {
         TextField(
             autofocus: true,
             onChanged: (v) => setState(() => _q = v.trim()),
-            decoration: const InputDecoration(
-                hintText: 'Search',
+            decoration: InputDecoration(
+                hintText: tr('Search'),
                 prefixIcon: Icon(CupertinoIcons.search, size: 20))),
         const SizedBox(height: 14),
         Section(children: [

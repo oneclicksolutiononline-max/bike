@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:io';
-import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart' hide Text;
+import 'package:flutter/material.dart' hide Text;
 import 'package:flutter/services.dart';
 import 'package:uuid/uuid.dart';
 import '../l10n/strings.dart';
@@ -13,6 +13,8 @@ import '../widgets/ios_ui.dart';
 import 'camera_screen.dart';
 import 'modals.dart' show showBikeSheet;
 import 'profile_fields.dart' show PickField;
+import '../widgets/words.dart';
+import '../l10n/tongue.dart';
 
 Future<void> openFuelForm(BuildContext context, BikeStore store,
         {BillRead? read, File? photo, Map<String, dynamic>? voice}) =>
@@ -246,7 +248,7 @@ abstract class _MoneyFormState<T extends _MoneyForm> extends State<T> {
                   ? TextCapitalization.words
                   : TextCapitalization.sentences,
           onChanged: onChanged,
-          decoration: InputDecoration(labelText: label));
+          decoration: InputDecoration(labelText: tr(label)));
 
   Widget chips(List<String> options, TextEditingController into) => Padding(
         padding: const EdgeInsets.only(top: 8),
@@ -264,7 +266,7 @@ abstract class _MoneyFormState<T extends _MoneyForm> extends State<T> {
           children: [
             for (final ph in photos)
               Padding(
-                padding: const EdgeInsets.only(right: 10),
+                padding: const EdgeInsetsDirectional.only(end: 10),
                 child: Stack(children: [
                   ClipRRect(
                     borderRadius: BorderRadius.circular(14),
@@ -275,7 +277,7 @@ abstract class _MoneyFormState<T extends _MoneyForm> extends State<T> {
                     right: 0,
                     top: 0,
                     child: IconButton(
-                      tooltip: 'Remove photo',
+                      tooltip: tr('Remove photo'),
                       visualDensity: VisualDensity.compact,
                       onPressed: () => setState(() => photos.remove(ph)),
                       icon: const Icon(CupertinoIcons.xmark_circle_fill,
@@ -287,7 +289,7 @@ abstract class _MoneyFormState<T extends _MoneyForm> extends State<T> {
               ),
             Semantics(
               button: true,
-              label: 'Attach a photo',
+              label: tr('Attach a photo'),
               excludeSemantics: true,
               child: GestureDetector(
                 onTap: () => _photo(read: false),
@@ -634,7 +636,7 @@ class _MaintenanceFormState extends _MoneyFormState<_MaintenanceForm> {
                     const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
             if (rows.length > 1)
               IconButton(
-                  tooltip: 'Remove item ${i + 1}',
+                  tooltip: tr('Remove item ${i + 1}'),
                   visualDensity: VisualDensity.compact,
                   onPressed: () => setState(() => rows.removeAt(i).dispose()),
                   icon: Icon(CupertinoIcons.minus_circle_fill,
@@ -664,7 +666,7 @@ class _MaintenanceFormState extends _MoneyFormState<_MaintenanceForm> {
                 focusNode: focus,
                 textCapitalization: TextCapitalization.sentences,
                 decoration: InputDecoration(
-                    labelText: 'Part or work',
+                    labelText: tr('Part or work'),
                     suffixIcon: known.isEmpty
                         ? null
                         : Icon(CupertinoIcons.chevron_down,
@@ -720,7 +722,7 @@ class _MaintenanceFormState extends _MoneyFormState<_MaintenanceForm> {
         children: [
           for (int i = 0; i < rows.length; i++) _row(i),
           Align(
-            alignment: Alignment.centerLeft,
+            alignment: AlignmentDirectional.centerStart,
             child: TextButton.icon(
                 onPressed: () => setState(() {
                       rows.add(_ItemRow());

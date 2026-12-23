@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../core/calc.dart';
+import '../l10n/tongue.dart';
 
 class UpdateManifest {
   final int schemaVersion;
@@ -24,11 +25,11 @@ class UpdateManifest {
   final int sizeBytes;
   final String sha256;
   final String signingCertificateSha256;
-  final String notesEn;
+  final String notes;
 
   /// The notes, one thing per line.
   List<String> get news => [
-        for (final l in notesEn.split('\n'))
+        for (final l in notes.split('\n'))
           if (l.trim().isNotEmpty) l.trim()
       ];
 
@@ -47,11 +48,11 @@ class UpdateManifest {
     required this.sizeBytes,
     required this.sha256,
     required this.signingCertificateSha256,
-    required this.notesEn,
+    required this.notes,
   });
 
   factory UpdateManifest.fromJson(Map<String, dynamic> j) {
-    final notes = (j['notes'] as Map?) ?? {};
+    final texts = (j['notes'] as Map?) ?? {};
     return UpdateManifest(
       schemaVersion: (j['schemaVersion'] as num?)?.toInt() ?? 0,
       channel: j['channel']?.toString() ?? '',
@@ -70,7 +71,7 @@ class UpdateManifest {
       sha256: j['sha256']?.toString().toLowerCase() ?? '',
       signingCertificateSha256:
           j['signingCertificateSha256']?.toString().toLowerCase() ?? '',
-      notesEn: notes['en']?.toString() ?? '',
+      notes: (texts[Tongue.code.value] ?? texts['en'])?.toString() ?? '',
     );
   }
 }

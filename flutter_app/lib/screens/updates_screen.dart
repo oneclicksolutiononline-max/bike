@@ -1,4 +1,4 @@
-import 'package:flutter/cupertino.dart';
+import 'package:flutter/cupertino.dart' hide Text;
 import '../l10n/app_localizations.dart';
 import '../services/updater_service.dart';
 import '../theme.dart';
@@ -6,6 +6,7 @@ import '../utils.dart';
 import '../widgets/ios_ui.dart';
 import '../widgets/update_banner.dart';
 import 'ride_actions.dart';
+import '../widgets/words.dart';
 
 class UpdatesScreen extends StatelessWidget {
   final UpdaterService updater;
@@ -42,9 +43,9 @@ class UpdatesScreen extends StatelessWidget {
                       Text(
                           '${Fmt.date(upd.publishedAt)} · ${Fmt.bytesHuman(upd.sizeBytes)}',
                           style: TextStyle(fontSize: 14, color: p.muted)),
-                      if (upd.notesEn.isNotEmpty) ...[
+                      if (upd.notes.isNotEmpty) ...[
                         const SizedBox(height: 12),
-                        Text(upd.notesEn,
+                        Text(upd.notes,
                             style: const TextStyle(fontSize: 15, height: 1.4)),
                       ],
                       if (updater.statusMessage != null) ...[

@@ -1,11 +1,13 @@
-import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart' hide Text;
+import 'package:flutter/material.dart' hide Text;
 import '../state/bike_store.dart';
 import '../theme.dart';
 import '../utils.dart';
 import '../widgets/cockpit.dart';
 import '../widgets/ios_ui.dart';
 import '../widgets/media_image.dart';
+import '../widgets/words.dart';
+import '../l10n/tongue.dart';
 
 IconData transactionIcon(Object? kind) => switch (kind) {
       'fuel' => Icons.local_gas_station_rounded,
@@ -130,7 +132,8 @@ class TransactionScreen extends StatelessWidget {
                   title: 'Meter reading', value: '${Fmt.km(n('odo_m'))} km'),
           ]),
         if ('${t['note'] ?? ''}'.isNotEmpty)
-          Section(header: 'Note', children: [RowTile(title: '${t['note']}')]),
+          Section(
+              header: 'Note', children: [RowTile(title: own('${t['note']}'))]),
         if (photos.isNotEmpty) ...[
           const Text('Photos',
               style: TextStyle(
@@ -143,7 +146,7 @@ class TransactionScreen extends StatelessWidget {
               padding: const EdgeInsets.only(bottom: 14),
               child: Semantics(
                 button: true,
-                label: 'Open photo',
+                label: tr('Open photo'),
                 child: GestureDetector(
                   onTap: () => Navigator.of(context, rootNavigator: true).push(
                       CupertinoPageRoute<void>(

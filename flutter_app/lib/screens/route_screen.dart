@@ -1,6 +1,6 @@
 import 'dart:async';
-import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart' hide Text;
+import 'package:flutter/material.dart' hide Text;
 import 'package:geolocator/geolocator.dart';
 import '../core/calc.dart';
 import '../services/maps_service.dart';
@@ -11,6 +11,7 @@ import '../widgets/motion.dart';
 import '../widgets/ride_map.dart';
 import 'ride_actions.dart';
 import 'where_to_screen.dart' show minutesText;
+import '../widgets/words.dart';
 
 /// Ways to one place, with their time, distance and petrol.
 class RouteScreen extends StatefulWidget {

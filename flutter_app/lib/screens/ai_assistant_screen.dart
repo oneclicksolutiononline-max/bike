@@ -1,10 +1,12 @@
-import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart' hide Text;
+import 'package:flutter/material.dart' hide Text;
 import '../api_client.dart';
 import '../l10n/app_localizations.dart';
 import '../theme.dart';
 import '../widgets/ios_ui.dart';
 import 'api_integrations_screen.dart';
+import '../widgets/words.dart';
+import '../l10n/tongue.dart';
 
 /// Claude AI Settings & Smart Analysis screen (`Settings > AI Assistant`).
 class AiAssistantScreen extends StatefulWidget {
@@ -66,8 +68,8 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
           controller: ctrl,
           keyboardType: TextInputType.number,
           decoration: InputDecoration(
-            labelText: l.aiMonthlyLimit,
-            helperText: l.monthlyLimitHint,
+            labelText: tr(l.aiMonthlyLimit),
+            helperText: tr(l.monthlyLimitHint),
           ),
         ),
         actions: [
@@ -115,7 +117,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
     });
     final res = await widget.api.send('POST', '/api/ai/analyze', body: {
       'topic': topic,
-      'lang': 'en',
+      'language': Tongue.now.english,
       if (widget.bikeId != null) 'bike_id': widget.bikeId,
     });
     if (!mounted) return;
@@ -200,7 +202,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
                           key: ValueKey(curModel),
                           initialValue: curModel,
                           isExpanded: true,
-                          decoration: InputDecoration(labelText: l.aiModel),
+                          decoration: InputDecoration(labelText: tr(l.aiModel)),
                           items: [
                             for (final m in models)
                               DropdownMenuItem(

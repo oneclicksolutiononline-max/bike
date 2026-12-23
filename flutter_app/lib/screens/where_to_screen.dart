@@ -1,6 +1,6 @@
 import 'dart:async';
-import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart' hide Text;
+import 'package:flutter/material.dart' hide Text;
 import 'package:geolocator/geolocator.dart';
 import '../services/maps_service.dart';
 import '../theme.dart';
@@ -9,6 +9,8 @@ import '../widgets/ios_ui.dart';
 import '../widgets/motion.dart';
 import 'ride_actions.dart';
 import 'route_screen.dart';
+import '../widgets/words.dart';
+import '../l10n/tongue.dart';
 
 /// "8:40 AM" from minutes after midnight.
 String clockText(int minute) =>
@@ -168,10 +170,10 @@ class _WhereToScreenState extends State<WhereToScreen> {
             controller: _q,
             autofocus: kind != null,
             onChanged: _typed,
-            placeholder: 'Search a place or address',
+            placeholder: tr('Search a place or address'),
             backgroundColor: p.surface,
             padding: const EdgeInsets.symmetric(vertical: 15, horizontal: 8),
-            prefixInsets: const EdgeInsets.only(left: 14),
+            prefixInsets: const EdgeInsetsDirectional.only(start: 14),
             borderRadius: BorderRadius.circular(18),
             style: TextStyle(
                 fontFamily: BikeTheme.fontFamily, fontSize: 17, color: p.text),

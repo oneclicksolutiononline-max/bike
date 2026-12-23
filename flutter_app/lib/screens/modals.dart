@@ -1,5 +1,5 @@
-import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart' hide Text;
+import 'package:flutter/material.dart' hide Text;
 import 'package:flutter/services.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 import 'package:uuid/uuid.dart';
@@ -13,6 +13,8 @@ import '../widgets/ios_ui.dart';
 import 'crop_screen.dart';
 import 'camera_screen.dart';
 import '../widgets/media_image.dart';
+import '../widgets/words.dart';
+import '../l10n/tongue.dart';
 
 export '../widgets/ios_ui.dart' show showSnack;
 
@@ -33,9 +35,9 @@ Future<T?> showBikeSheet<T>(BuildContext context, String title, Widget child) {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Align(
-                alignment: Alignment.centerLeft,
+                alignment: AlignmentDirectional.centerStart,
                 child: IconButton(
-                    tooltip: 'Close',
+                    tooltip: tr('Close'),
                     padding: const EdgeInsets.all(14),
                     onPressed: () => Navigator.pop(ctx),
                     icon: Icon(CupertinoIcons.xmark,
@@ -119,7 +121,7 @@ Future<void> openBikeSheet(
           ],
           TextField(
               controller: nameCtrl,
-              decoration: InputDecoration(labelText: l.bikeNameLabel)),
+              decoration: InputDecoration(labelText: tr(l.bikeNameLabel))),
           const SizedBox(height: 10),
           Text(l.distanceModeLabel,
               style:
@@ -149,14 +151,15 @@ Future<void> openBikeSheet(
                 child: TextField(
                     controller: regCtrl,
                     textCapitalization: TextCapitalization.characters,
-                    decoration: InputDecoration(labelText: l.plateOptional))),
+                    decoration:
+                        InputDecoration(labelText: tr(l.plateOptional)))),
             const SizedBox(width: 10),
             Expanded(
                 child: TextField(
                     controller: tankCtrl,
                     keyboardType:
                         const TextInputType.numberWithOptions(decimal: true),
-                    decoration: InputDecoration(labelText: l.tankSizeL))),
+                    decoration: InputDecoration(labelText: tr(l.tankSizeL)))),
           ]),
           const SizedBox(height: 10),
           Row(children: [
@@ -165,14 +168,15 @@ Future<void> openBikeSheet(
                     controller: expCtrl,
                     keyboardType:
                         const TextInputType.numberWithOptions(decimal: true),
-                    decoration: InputDecoration(labelText: l.mileageKmpl))),
+                    decoration: InputDecoration(labelText: tr(l.mileageKmpl)))),
             const SizedBox(width: 10),
             Expanded(
                 child: TextField(
                     controller: priceCtrl,
                     keyboardType:
                         const TextInputType.numberWithOptions(decimal: true),
-                    decoration: InputDecoration(labelText: l.petrolRateLabel))),
+                    decoration:
+                        InputDecoration(labelText: tr(l.petrolRateLabel)))),
           ]),
           if (!isEdit && distanceMode != 'gps_only') ...[
             const SizedBox(height: 10),
@@ -180,18 +184,18 @@ Future<void> openBikeSheet(
                 controller: odoCtrl,
                 keyboardType:
                     const TextInputType.numberWithOptions(decimal: true),
-                decoration: InputDecoration(labelText: l.openingOdo)),
+                decoration: InputDecoration(labelText: tr(l.openingOdo))),
           ],
           const SizedBox(height: 10),
           TextField(
               controller: vOdoCtrl,
               keyboardType:
                   const TextInputType.numberWithOptions(decimal: true),
-              decoration: InputDecoration(labelText: l.virtualOdoBase)),
+              decoration: InputDecoration(labelText: tr(l.virtualOdoBase))),
           const SizedBox(height: 10),
           TextField(
               controller: brandCtrl,
-              decoration: InputDecoration(labelText: l.brandOptional)),
+              decoration: InputDecoration(labelText: tr(l.brandOptional))),
           const SizedBox(height: 16),
           FilledButton(
             onPressed: busy
@@ -309,9 +313,9 @@ Future<void> openJobSheet(
                     keyboardType:
                         const TextInputType.numberWithOptions(decimal: true),
                     decoration: InputDecoration(
-                        labelText: isNetPayout
+                        labelText: tr(isNetPayout
                             ? l.netPayoutLabel
-                            : l.grossFareLabel))),
+                            : l.grossFareLabel)))),
             const SizedBox(width: 8),
             Expanded(
                 child: TextField(
@@ -319,7 +323,7 @@ Future<void> openJobSheet(
                     onChanged: (_) => setS(() {}),
                     keyboardType:
                         const TextInputType.numberWithOptions(decimal: true),
-                    decoration: InputDecoration(labelText: l.feeDedLabel))),
+                    decoration: InputDecoration(labelText: tr(l.feeDedLabel)))),
           ]),
           const SizedBox(height: 8),
           Row(children: [
@@ -329,7 +333,8 @@ Future<void> openJobSheet(
                     onChanged: (_) => setS(() {}),
                     keyboardType:
                         const TextInputType.numberWithOptions(decimal: true),
-                    decoration: InputDecoration(labelText: l.tipsExtraLabel))),
+                    decoration:
+                        InputDecoration(labelText: tr(l.tipsExtraLabel)))),
             const SizedBox(width: 8),
             Expanded(
                 child: TextField(
@@ -337,7 +342,8 @@ Future<void> openJobSheet(
                     onChanged: (_) => setS(() {}),
                     keyboardType:
                         const TextInputType.numberWithOptions(decimal: true),
-                    decoration: InputDecoration(labelText: l.parkingLabel))),
+                    decoration:
+                        InputDecoration(labelText: tr(l.parkingLabel)))),
             const SizedBox(width: 8),
             Expanded(
                 child: TextField(
@@ -345,7 +351,7 @@ Future<void> openJobSheet(
                     onChanged: (_) => setS(() {}),
                     keyboardType:
                         const TextInputType.numberWithOptions(decimal: true),
-                    decoration: InputDecoration(labelText: l.tollLabel))),
+                    decoration: InputDecoration(labelText: tr(l.tollLabel)))),
           ]),
           const SizedBox(height: 8),
           Row(children: [
@@ -355,7 +361,7 @@ Future<void> openJobSheet(
                     onChanged: (_) => setS(() {}),
                     keyboardType:
                         const TextInputType.numberWithOptions(decimal: true),
-                    decoration: InputDecoration(labelText: l.pickupKm))),
+                    decoration: InputDecoration(labelText: tr(l.pickupKm)))),
             const SizedBox(width: 8),
             Expanded(
                 child: TextField(
@@ -363,7 +369,7 @@ Future<void> openJobSheet(
                     onChanged: (_) => setS(() {}),
                     keyboardType:
                         const TextInputType.numberWithOptions(decimal: true),
-                    decoration: InputDecoration(labelText: l.paidKm))),
+                    decoration: InputDecoration(labelText: tr(l.paidKm)))),
             const SizedBox(width: 8),
             Expanded(
                 child: TextField(
@@ -371,7 +377,7 @@ Future<void> openJobSheet(
                     onChanged: (_) => setS(() {}),
                     keyboardType:
                         const TextInputType.numberWithOptions(decimal: true),
-                    decoration: InputDecoration(labelText: l.returnKm))),
+                    decoration: InputDecoration(labelText: tr(l.returnKm)))),
           ]),
           const SizedBox(height: 8),
           TextField(
@@ -379,7 +385,7 @@ Future<void> openJobSheet(
               onChanged: (_) => setS(() {}),
               keyboardType:
                   const TextInputType.numberWithOptions(decimal: true),
-              decoration: InputDecoration(labelText: l.workDurationMin)),
+              decoration: InputDecoration(labelText: tr(l.workDurationMin))),
           const SizedBox(height: 12),
           Callout(
             color: ctx.palette.success,
@@ -495,7 +501,8 @@ Future<void> openOfferCalculatorSheet(
                     onChanged: (_) => setS(() {}),
                     keyboardType:
                         const TextInputType.numberWithOptions(decimal: true),
-                    decoration: InputDecoration(labelText: l.grossFareLabel))),
+                    decoration:
+                        InputDecoration(labelText: tr(l.grossFareLabel)))),
             const SizedBox(width: 8),
             Expanded(
                 child: TextField(
@@ -503,7 +510,7 @@ Future<void> openOfferCalculatorSheet(
                     onChanged: (_) => setS(() {}),
                     keyboardType:
                         const TextInputType.numberWithOptions(decimal: true),
-                    decoration: InputDecoration(labelText: l.feeDedLabel))),
+                    decoration: InputDecoration(labelText: tr(l.feeDedLabel)))),
             const SizedBox(width: 8),
             Expanded(
                 child: TextField(
@@ -511,7 +518,8 @@ Future<void> openOfferCalculatorSheet(
                     onChanged: (_) => setS(() {}),
                     keyboardType:
                         const TextInputType.numberWithOptions(decimal: true),
-                    decoration: InputDecoration(labelText: l.parkingLabel))),
+                    decoration:
+                        InputDecoration(labelText: tr(l.parkingLabel)))),
           ]),
           const SizedBox(height: 8),
           Row(children: [
@@ -521,7 +529,7 @@ Future<void> openOfferCalculatorSheet(
                     onChanged: (_) => setS(() {}),
                     keyboardType:
                         const TextInputType.numberWithOptions(decimal: true),
-                    decoration: InputDecoration(labelText: l.pickupKm))),
+                    decoration: InputDecoration(labelText: tr(l.pickupKm)))),
             const SizedBox(width: 8),
             Expanded(
                 child: TextField(
@@ -529,7 +537,7 @@ Future<void> openOfferCalculatorSheet(
                     onChanged: (_) => setS(() {}),
                     keyboardType:
                         const TextInputType.numberWithOptions(decimal: true),
-                    decoration: InputDecoration(labelText: l.paidKm))),
+                    decoration: InputDecoration(labelText: tr(l.paidKm)))),
             const SizedBox(width: 8),
             Expanded(
                 child: TextField(
@@ -537,7 +545,7 @@ Future<void> openOfferCalculatorSheet(
                     onChanged: (_) => setS(() {}),
                     keyboardType:
                         const TextInputType.numberWithOptions(decimal: true),
-                    decoration: InputDecoration(labelText: l.returnKm))),
+                    decoration: InputDecoration(labelText: tr(l.returnKm)))),
           ]),
           const SizedBox(height: 8),
           Row(children: [
@@ -547,7 +555,7 @@ Future<void> openOfferCalculatorSheet(
                     onChanged: (_) => setS(() {}),
                     keyboardType:
                         const TextInputType.numberWithOptions(decimal: true),
-                    decoration: InputDecoration(labelText: l.mileageKmpl))),
+                    decoration: InputDecoration(labelText: tr(l.mileageKmpl)))),
             const SizedBox(width: 8),
             Expanded(
                 child: TextField(
@@ -555,7 +563,8 @@ Future<void> openOfferCalculatorSheet(
                     onChanged: (_) => setS(() {}),
                     keyboardType:
                         const TextInputType.numberWithOptions(decimal: true),
-                    decoration: InputDecoration(labelText: l.petrolRateLabel))),
+                    decoration:
+                        InputDecoration(labelText: tr(l.petrolRateLabel)))),
           ]),
           const SizedBox(height: 14),
           Callout(
@@ -576,7 +585,7 @@ Future<void> openOfferCalculatorSheet(
                           negative ? ctx.palette.danger : ctx.palette.success),
                 ),
                 Text(
-                  '${econ.earnPerWorkKmPaise != null ? '${Fmt.rs(econ.earnPerWorkKmPaise)}/km' : '—'} · ${econ.earnPerPaidKmPaise != null ? '${Fmt.rs(econ.earnPerPaidKmPaise)}/paid km' : '—'}',
+                  '${econ.earnPerWorkKmPaise != null ? '${Fmt.rs(econ.earnPerWorkKmPaise)}/km' : '—'} · ${econ.earnPerPaidKmPaise != null ? 'Paid km: ${Fmt.rs(econ.earnPerPaidKmPaise)}/km' : '—'}',
                   style: const TextStyle(
                       fontSize: 12.5, fontWeight: FontWeight.w700),
                 ),
@@ -615,7 +624,7 @@ Future<void> openVoiceSheet(BuildContext context, BikeApi api,
         }
         setS(() => listening = true);
         await speech.listen(
-            listenOptions: SpeechListenOptions(localeId: 'en_IN'),
+            listenOptions: SpeechListenOptions(localeId: Tongue.speech),
             onResult: (r) => setS(() => textCtrl.text = r.recognizedWords));
       }
 
@@ -649,7 +658,7 @@ Future<void> openVoiceSheet(BuildContext context, BikeApi api,
           TextField(
               controller: textCtrl,
               maxLines: 2,
-              decoration: InputDecoration(hintText: l.voiceTypeHint)),
+              decoration: InputDecoration(hintText: tr(l.voiceTypeHint))),
           const SizedBox(height: 14),
           FilledButton(
             onPressed: parsing
@@ -701,11 +710,11 @@ Future<void> openAddStopSheet(
           TextField(
               controller: nameCtrl,
               autofocus: true,
-              decoration: InputDecoration(labelText: l.stopPlaceName)),
+              decoration: InputDecoration(labelText: tr(l.stopPlaceName))),
           const SizedBox(height: 10),
           TextField(
               controller: noteCtrl,
-              decoration: InputDecoration(labelText: l.noteOptional)),
+              decoration: InputDecoration(labelText: tr(l.noteOptional))),
           const SizedBox(height: 16),
           FilledButton(
             onPressed: busy

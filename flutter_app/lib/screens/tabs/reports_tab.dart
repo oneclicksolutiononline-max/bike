@@ -1,5 +1,6 @@
-import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart' hide Text;
+import 'package:flutter/material.dart' hide Text;
+import 'package:intl/intl.dart' show DateFormat;
 import '../../l10n/app_localizations.dart';
 import '../../services/export_service.dart';
 import '../../state/bike_store.dart';
@@ -9,6 +10,8 @@ import '../../widgets/cockpit.dart';
 import '../../widgets/ios_ui.dart';
 import '../../theme.dart';
 import '../modals.dart';
+import '../../widgets/words.dart';
+import '../../l10n/tongue.dart';
 
 /// Distance per bar for the chart, chosen to suit the period.
 ({List<double> values, List<String> labels}) reportBuckets(
@@ -20,7 +23,7 @@ import '../modals.dart';
   if (period == 'yearly') {
     count = 12;
     indexOf = (d) => d.month - 1;
-    label = (i) => 'JFMAMJJASOND'[i];
+    label = (i) => DateFormat('LLLLL').format(DateTime(2026, i + 1));
   } else if (days <= 7) {
     const names = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
     count = days < 1 ? 1 : days;
@@ -107,7 +110,7 @@ class ReportsTab extends StatelessWidget {
         controller: scroll,
         onRefresh: store.refresh,
         trailing: IconButton(
-          tooltip: l.exportReport,
+          tooltip: tr(l.exportReport),
           onPressed: store.report == null ? null : () => _export(context, l),
           icon: Icon(CupertinoIcons.share,
               color: store.report == null

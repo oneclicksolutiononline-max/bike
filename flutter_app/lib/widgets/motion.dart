@@ -1,5 +1,7 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
 import 'package:intl/intl.dart';
+import 'words.dart';
+import '../l10n/tongue.dart';
 
 /// Shared movement. Everything here stands still when the phone is set to
 /// remove animations.
@@ -126,7 +128,7 @@ class GrowBar extends StatelessWidget {
         child: Container(
           height: height,
           color: track,
-          alignment: Alignment.centerLeft,
+          alignment: AlignmentDirectional.centerStart,
           child: TweenAnimationBuilder<double>(
             tween: Tween(
                 begin: stillness(context) ? null : 0,
@@ -167,7 +169,7 @@ class _PressableState extends State<Pressable> {
   @override
   Widget build(BuildContext context) => Semantics(
         button: widget.onTap != null,
-        label: widget.label,
+        label: widget.label == null ? null : tr(widget.label!),
         excludeSemantics: widget.label != null,
         onTap: widget.label == null ? null : widget.onTap,
         child: GestureDetector(

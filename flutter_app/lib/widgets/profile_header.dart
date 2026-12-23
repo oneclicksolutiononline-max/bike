@@ -1,12 +1,15 @@
 import 'dart:math';
-import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart' hide Text;
+import 'package:flutter/material.dart' hide Text;
 import '../state/account.dart';
 import '../state/bike_store.dart';
 import '../theme.dart';
 import '../utils.dart';
+import 'ios_ui.dart';
 import 'motion.dart';
 import 'shell_actions.dart';
+import 'words.dart';
+import '../l10n/tongue.dart';
 
 /// Runs once from 0 to 1; stands at 1 when the phone removes animations.
 Widget _arriving(BuildContext context, int ms, Curve curve,
@@ -83,7 +86,7 @@ class ProfileHeader extends StatelessWidget {
       Padding(
         padding: const EdgeInsets.symmetric(horizontal: 24),
         child: Column(children: [
-          Text(account.name,
+          Text(own(account.name),
               textAlign: TextAlign.center,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
@@ -119,7 +122,7 @@ class ProfileHeader extends StatelessWidget {
                           fontWeight: FontWeight.w600,
                           color: p.bg)),
                   const SizedBox(width: 6),
-                  Icon(CupertinoIcons.chevron_forward, size: 14, color: p.bg),
+                  Icon(context.onward, size: 14, color: p.bg),
                 ]),
               ),
             ),
@@ -178,7 +181,7 @@ class ProfileHeader extends StatelessWidget {
         shape: const CircleBorder(),
         clipBehavior: Clip.antiAlias,
         child: IconButton(
-            tooltip: label,
+            tooltip: tr(label),
             constraints: const BoxConstraints.tightFor(width: 44, height: 44),
             onPressed: go,
             icon: Icon(icon, size: 21, color: Colors.white)),
@@ -189,7 +192,7 @@ class ProfileHeader extends StatelessWidget {
     final p = context.palette;
     return Semantics(
       button: true,
-      label: account['photo_key'] == null ? 'Add photo' : 'Change photo',
+      label: tr(account['photo_key'] == null ? 'Add photo' : 'Change photo'),
       excludeSemantics: true,
       child: GestureDetector(
         onTap: busy ? null : onPhoto,

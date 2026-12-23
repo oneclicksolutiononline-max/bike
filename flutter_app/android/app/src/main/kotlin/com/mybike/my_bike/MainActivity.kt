@@ -127,6 +127,10 @@ class MainActivity : FlutterFragmentActivity() {
                     })
                     result.success(true)
                 }
+                "words" -> {
+                    RideLocationService.setWords(this, call.arguments as? Map<*, *> ?: emptyMap<Any, Any>())
+                    result.success(true)
+                }
                 "updateNotification" -> {
                     val distM = (call.argument<Number>("distance_m") ?: 0).toLong()
                     val elapsedSec = (call.argument<Number>("elapsed_sec") ?: 0).toLong()

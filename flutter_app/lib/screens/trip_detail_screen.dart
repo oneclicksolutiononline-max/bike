@@ -1,5 +1,5 @@
-import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart' hide Text;
+import 'package:flutter/material.dart' hide Text;
 import '../core/calc.dart';
 import '../data/local_db.dart';
 import '../services/gpx_service.dart';
@@ -13,6 +13,8 @@ import '../widgets/trip_speed.dart';
 import 'where_to_screen.dart' show minutesText;
 import 'modals.dart' show showBikeSheet;
 import 'money_forms.dart';
+import '../widgets/words.dart';
+import '../l10n/tongue.dart';
 
 /// One finished trip: the route on a map, distance, time and what it cost.
 class TripDetailScreen extends StatefulWidget {
@@ -106,17 +108,16 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
             TextField(
                 controller: from,
                 textCapitalization: TextCapitalization.words,
-                decoration: const InputDecoration(labelText: 'From')),
+                decoration: InputDecoration(labelText: tr('From'))),
             const SizedBox(height: 10),
             TextField(
                 controller: to,
                 textCapitalization: TextCapitalization.words,
-                decoration: const InputDecoration(labelText: 'To')),
+                decoration: InputDecoration(labelText: tr('To'))),
             const SizedBox(height: 10),
             TextField(
                 controller: note,
-                decoration:
-                    const InputDecoration(labelText: 'Note (optional)')),
+                decoration: InputDecoration(labelText: tr('Note (optional)'))),
             const SizedBox(height: 22),
             FilledButton(
               onPressed: busy
@@ -229,7 +230,7 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
           : Row(mainAxisSize: MainAxisSize.min, children: [
               if (_points.isNotEmpty)
                 IconButton(
-                    tooltip: 'Share route as GPX',
+                    tooltip: tr('Share route as GPX'),
                     onPressed: () => GpxService.shareRideGpx(_id,
                         Fmt.date(ride['business_date']?.toString()), _points),
                     icon:
@@ -315,7 +316,7 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
             if (((ride['gap_count'] as num?) ?? 0) > 0)
               RowTile(title: 'GPS signal lost', value: '${ride['gap_count']}×'),
             if ('${ride['note'] ?? ''}'.isNotEmpty)
-              RowTile(title: 'Note', subtitle: '${ride['note']}'),
+              RowTile(title: 'Note', subtitle: own('${ride['note']}')),
           ],
         ),
         if (stops.isNotEmpty)

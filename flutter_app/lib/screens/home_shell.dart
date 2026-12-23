@@ -1,6 +1,7 @@
+import 'dart:math' as math;
 import 'dart:async';
-import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart' hide Text;
+import 'package:flutter/material.dart' hide Text;
 import 'package:flutter/services.dart';
 import '../api_client.dart';
 import '../l10n/app_localizations.dart';
@@ -32,6 +33,8 @@ import 'route_screen.dart';
 import 'search_screen.dart';
 import 'sufi_screen.dart';
 import 'updates_screen.dart';
+import '../widgets/words.dart';
+import '../l10n/tongue.dart';
 
 /// Five tabs, each with its own navigation stack.
 ///
@@ -496,8 +499,28 @@ class _TabBar extends StatelessWidget {
     );
   }
 
-  // "Transactions" needs more room than the others.
-  static const _share = [1.0, 0.95, 1.5, 1.05, 0.95];
+  static const _labelStyle = TextStyle(
+      fontFamily: BikeTheme.fontFamily,
+      fontSize: 10.5,
+      letterSpacing: -0.15,
+      fontWeight: FontWeight.w600);
+
+  /// A long name, such as "Transactions", gets more room than the others.
+  List<double> _shares(double width) {
+    final wants = [
+      for (final l in labels)
+        math.max(
+            50.0,
+            16 +
+                (TextPainter(
+                        text: TextSpan(text: tr(l), style: _labelStyle),
+                        textDirection: TextDirection.ltr)
+                      ..layout())
+                    .width)
+    ];
+    final all = wants.reduce((a, b) => a + b);
+    return [for (final w in wants) w / all * width];
+  }
 
   Widget _capsule(BikePalette p) => Container(
         height: 64,
@@ -516,18 +539,17 @@ class _TabBar extends StatelessWidget {
                 ],
         ),
         child: LayoutBuilder(builder: (context, box) {
-          final unit = box.maxWidth / _share.reduce((a, b) => a + b);
-          final before =
-              _share.take(index).fold<double>(0, (a, b) => a + b) * unit;
+          final share = _shares(box.maxWidth);
+          final before = share.take(index).fold<double>(0, (a, b) => a + b);
           return Stack(
             children: [
-              AnimatedPositioned(
+              AnimatedPositionedDirectional(
                 duration: const Duration(milliseconds: 320),
                 curve: Curves.easeOutCubic,
-                left: before,
+                start: before,
                 top: 0,
                 bottom: 0,
-                width: _share[index] * unit,
+                width: share[index],
                 child: DecoratedBox(
                     decoration: BoxDecoration(
                         color: p.isDark ? Colors.white : BikeColors.lightText,
@@ -535,7 +557,7 @@ class _TabBar extends StatelessWidget {
               ),
               Row(children: [
                 for (int i = 0; i < labels.length; i++)
-                  SizedBox(width: _share[i] * unit, child: _item(i, p)),
+                  SizedBox(width: share[i], child: _item(i, p)),
               ]),
             ],
           );
@@ -578,11 +600,7 @@ class _TabBar extends StatelessWidget {
                     maxLines: 1,
                     // The bar has a fixed height.
                     textScaler: TextScaler.noScaling,
-                    style: TextStyle(
-                        fontSize: 10.5,
-                        letterSpacing: -0.15,
-                        fontWeight: FontWeight.w600,
-                        color: c)),
+                    style: _labelStyle.copyWith(color: c)),
               ),
             ),
           ],

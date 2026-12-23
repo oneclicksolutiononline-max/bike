@@ -3,6 +3,7 @@ import '../api_client.dart';
 import '../services/gps_warmup.dart';
 import 'account.dart';
 import 'bike_store.dart';
+import '../l10n/tongue.dart';
 
 typedef SufiFigures = ({
   String? title,
@@ -153,6 +154,7 @@ class SufiChat extends ChangeNotifier {
           if (_id != null) 'chat_id': _id,
           'bike_id': store.bikeId,
           'name': account['first_name'],
+          'language': Tongue.now.english,
           if (at != null) 'here': {'lat': at.latitude, 'lng': at.longitude},
         });
     if (_gone || talk != _talk) return;

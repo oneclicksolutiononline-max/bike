@@ -1,5 +1,5 @@
-import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart' hide Text;
+import 'package:flutter/material.dart' hide Text;
 import '../../l10n/app_localizations.dart';
 import '../../state/bike_store.dart';
 import '../../theme.dart';
@@ -8,6 +8,8 @@ import '../../widgets/cockpit.dart';
 import '../../widgets/ios_ui.dart';
 import '../modals.dart' show showBikeSheet;
 import '../trip_detail_screen.dart';
+import '../../widgets/words.dart';
+import '../../l10n/tongue.dart';
 
 /// A row for one trip, the same on Home and in Trips.
 Widget tripTile(BuildContext context, BikeStore store, Map<String, dynamic> r) {
@@ -76,7 +78,7 @@ class TripsTab extends StatelessWidget {
           controller: scroll,
           onRefresh: store.refresh,
           trailing: IconButton(
-              tooltip: 'Choose a month',
+              tooltip: tr('Choose a month'),
               onPressed: () => _pickMonth(context),
               icon: Icon(CupertinoIcons.calendar,
                   size: 24, color: context.palette.accent)),

@@ -1070,6 +1070,9 @@ async function probeIntegrationKey(id, apiKey, modelId) {
   }
 }
 
+/** Languages an analysis can be written in. */
+const LANGUAGES = new Set(["English", "Marathi", "Hindi", "Gujarati", "Kannada", "Telugu", "Tamil", "Malayalam", "Bengali", "Punjabi", "Odia", "Urdu"]);
+
 // ---------- AI Helpers (Claude API + Local Fallback) ----------
 /** Questions, bills and voice notes a day for each person who uses the owner's key. */
 const GUEST_DAILY_AI = 30;
@@ -1709,7 +1712,7 @@ export async function handleUserRequest(request, env) {
         }
         const body = await request.json();
         const topic = ["expenses", "mileage", "profitability", "maintenance"].includes(body.topic) ? body.topic : "expenses";
-        const lang = body.lang === "en" ? "en" : "mr";
+        const lang = LANGUAGES.has(body.language) ? body.language : "English";
         const bikeId = body.bike_id || null;
         const bikeFilter = bikeId ? "AND bike_id = ?" : "";
         const args = bikeId ? [bikeId] : [];
@@ -1737,9 +1740,7 @@ export async function handleUserRequest(request, env) {
           pending_services: (svcR?.results || []).map((s) => ({ title: s.title, due_date: s.due_date })),
         };
 
-        const sysPrompt = lang === "mr"
-          ? "तुम्ही 'माझी बाईक' अ‍ॅपचे मराठी मोटारसायकल विश्लेषक आहात. फक्त दिलेल्या आकडेवारीवर आधारित स्पष्ट, व्यावहारिक आणि संक्षिप्त सल्ला नैसर्गिक मराठीत द्या (जास्तीत जास्त ४ मुद्दे). काल्पनिक आकडे तयार करू नका."
-          : "You are the My Bike motorcycle assistant. Give concise, practical advice in English (max 4 bullet points) based strictly on the provided metrics. Never invent numbers.";
+        const sysPrompt = `You are the My Bike motorcycle assistant. Give concise, practical advice in simple, everyday ${lang}, in its own script (max 4 bullet points), based strictly on the provided metrics. Never invent numbers.`;
         const aiResp = await callClaude(
           env,
           [{ role: "user", content: `Analyze topic "${topic}" using this real monthly summary JSON:\n${JSON.stringify(snapshot)}` }],

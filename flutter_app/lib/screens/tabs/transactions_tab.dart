@@ -1,5 +1,5 @@
-import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart' hide Text;
+import 'package:flutter/material.dart' hide Text;
 import '../../state/bike_store.dart';
 import '../../theme.dart';
 import '../../utils.dart';
@@ -7,6 +7,8 @@ import '../../widgets/cockpit.dart';
 import '../../widgets/ios_ui.dart';
 import '../ride_actions.dart';
 import '../transaction_screen.dart';
+import '../../widgets/words.dart';
+import '../../l10n/tongue.dart';
 
 enum _Filter { all, fuel, maintenance, other, income }
 
@@ -62,7 +64,7 @@ class _TransactionsTabState extends State<TransactionsTab> {
           controller: widget.scroll,
           onRefresh: store.refresh,
           trailing: IconButton(
-              tooltip: 'Scan any bill',
+              tooltip: tr('Scan any bill'),
               onPressed: store.bike == null
                   ? null
                   : () => widget.actions.scanBill(context),

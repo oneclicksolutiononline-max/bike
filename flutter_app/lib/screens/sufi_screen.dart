@@ -1,12 +1,14 @@
 import 'dart:async';
-import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart' hide Text;
+import 'package:flutter/material.dart' hide Text;
 import 'package:speech_to_text/speech_to_text.dart';
 import '../state/sufi_chat.dart';
 import '../theme.dart';
 import '../widgets/ios_ui.dart';
 import '../widgets/motion.dart';
 import '../widgets/shell_actions.dart';
+import '../widgets/words.dart';
+import '../l10n/tongue.dart';
 
 /// Sufi's own page. A blank talk offers a few questions; they go away as soon
 /// as the talk begins.
@@ -99,7 +101,7 @@ class _SufiScreenState extends State<SufiScreen> {
     }
     setState(() => _listening = true);
     await _speech.listen(
-        listenOptions: SpeechListenOptions(localeId: 'en_IN'),
+        listenOptions: SpeechListenOptions(localeId: Tongue.speech),
         onResult: (r) => mounted && _listening
             ? setState(() => _text.value = TextEditingValue(
                 text: r.recognizedWords,
@@ -167,7 +169,7 @@ class _SufiScreenState extends State<SufiScreen> {
         shape: const CircleBorder(),
         clipBehavior: Clip.antiAlias,
         child: IconButton(
-            tooltip: label,
+            tooltip: tr(label),
             constraints: const BoxConstraints.tightFor(width: 44, height: 44),
             onPressed: go,
             icon: Icon(icon, size: 20, color: context.palette.text)),
@@ -478,7 +480,7 @@ class _SufiScreenState extends State<SufiScreen> {
               textCapitalization: TextCapitalization.sentences,
               style: const TextStyle(fontSize: 16),
               decoration: InputDecoration(
-                hintText: _listening ? 'Listening' : 'Ask Sufi anything',
+                hintText: tr(_listening ? 'Listening' : 'Ask Sufi anything'),
                 counterText: '',
                 filled: false,
                 border: InputBorder.none,
@@ -489,7 +491,7 @@ class _SufiScreenState extends State<SufiScreen> {
             ),
           ),
           IconButton(
-              tooltip: _listening ? 'Stop listening' : 'Speak',
+              tooltip: tr(_listening ? 'Stop listening' : 'Speak'),
               onPressed: _mic,
               icon: Icon(
                   _listening ? CupertinoIcons.stop_circle : CupertinoIcons.mic,
@@ -500,7 +502,7 @@ class _SufiScreenState extends State<SufiScreen> {
             shape: const CircleBorder(),
             clipBehavior: Clip.antiAlias,
             child: IconButton(
-                tooltip: 'Send',
+                tooltip: tr('Send'),
                 constraints:
                     const BoxConstraints.tightFor(width: 46, height: 46),
                 onPressed: chat.thinking ? null : () => _ask(_text.text),
@@ -566,7 +568,7 @@ class _ChatsPageState extends State<_ChatsPage> {
   }
 
   Widget _remove(String label, VoidCallback go) => IconButton(
-      tooltip: label,
+      tooltip: tr(label),
       onPressed: go,
       icon: Icon(CupertinoIcons.trash, size: 19, color: context.palette.muted));
 
@@ -592,7 +594,7 @@ class _ChatsPageState extends State<_ChatsPage> {
                   else
                     for (final m in chat.memory)
                       RowTile(
-                          title: m.fact,
+                          title: own(m.fact),
                           trailing: _remove(
                               'Forget this', () => _do(chat.forget(m.id)))),
                 ],
@@ -605,7 +607,7 @@ class _ChatsPageState extends State<_ChatsPage> {
                   else
                     for (final c in chat.chats)
                       RowTile(
-                        title: c.title,
+                        title: own(c.title),
                         trailing: _remove('Delete this chat',
                             () => _do(chat.deleteChat(c.id))),
                         onTap: () {

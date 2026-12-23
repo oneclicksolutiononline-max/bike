@@ -500,6 +500,33 @@ test("a search during a trip says what is open, and is counted at its own price"
   assert.deepEqual(priced.map((x) => [x.region, x.free_units]), [["GLOBAL", 1000], ["IN", 7000]]);
 });
 
+test("places are suggested from two letters, and the picked one is found, as one session", async () => {
+  const s = await setup(), p = await s.person("asha@example.com"), before = globalThis.fetch, asked = [];
+  try {
+    globalThis.fetch = async (url, init) => {
+      asked.push([String(url), init?.headers?.["X-Goog-FieldMask"], init?.body && JSON.parse(init.body)]);
+      return new Response(JSON.stringify(String(url).includes("autocomplete")
+        ? { suggestions: [{ placePrediction: { placeId: "ChIJ_abc-1", structuredFormat: { mainText: { text: "Thane Railway Station" }, secondaryText: { text: "Thane West" } }, distanceMeters: 6200, types: ["establishment", "train_station"] } }, { queryPrediction: { text: { text: "thane food" } } }] }
+        : String(url).includes("/places/ChIJ") ? { id: "ChIJ_abc-1", location: { latitude: 19.18, longitude: 72.97 }, formattedAddress: "Thane West" } : { places: [] }), { status: 200 });
+    };
+    assert.equal((await s.boss("PUT", "/api/integrations/google", { api_key: "AIzaTestKeyTestKeyTestKeyTestKey1234567" })).status, 200);
+    asked.length = 0;
+    const at = "&lat=19.2&lng=72.9&session=5f0c1f0a-aaaa-4bbb";
+    assert.equal((await p.call("GET", `/api/places/suggest?q=t${at}`)).status, 400);
+    assert.equal(asked.length, 0, "one letter asks nobody");
+    const r = await p.call("GET", `/api/places/suggest?q=th&lang=mr${at}`);
+    assert.deepEqual(r.json.places, [{ place_id: "ChIJ_abc-1", label: "Thane Railway Station", address: "Thane West", distance_m: 6200, sort: "station" }]);
+    assert.deepEqual([asked[0][2].input, asked[0][2].languageCode, asked[0][2].sessionToken, asked[0][2].origin.latitude], ["th", "mr", "5f0c1f0a-aaaa-4bbb", 19.2]);
+    const one = await p.call("GET", `/api/places/pick?id=ChIJ_abc-1${at}`);
+    assert.deepEqual(one.json.place, { place_id: "ChIJ_abc-1", lat: 19.18, lng: 72.97, address: "Thane West" });
+    assert.match(asked[1][0], /sessionToken=5f0c1f0a-aaaa-4bbb/);
+    assert.equal(asked[1][1], "id,location,formattedAddress");
+    assert.equal((await p.call("GET", "/api/places/pick?id=../../x")).status, 400);
+  } finally { globalThis.fetch = before; }
+  const priced = s.accounts.prepare("SELECT metric, region, free_units FROM service_prices WHERE metric IN ('google.places_type', 'google.places_pick') ORDER BY metric, region").all();
+  assert.deepEqual(priced.map((x) => [x.metric.slice(14), x.region, x.free_units]), [["pick", "GLOBAL", 10000], ["pick", "IN", 70000], ["type", "GLOBAL", 10000], ["type", "IN", 70000]]);
+});
+
 test("the versions of the app and who came when, for the admin alone", async () => {
   const s = await setup(), p = await s.person("asha@example.com"), before = globalThis.fetch;
   try {

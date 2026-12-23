@@ -65,6 +65,7 @@ class _HomeTabState extends State<HomeTab> {
   bool _soFar = false;
   Position? _at;
   List<Place> _usual = const [];
+  List<Place> _saved = const [];
 
   @override
   void initState() {
@@ -127,8 +128,16 @@ class _HomeTabState extends State<HomeTab> {
       }
     } catch (_) {
     } finally {
-      final usual = await MapsService.usual(store.api, _at);
-      if (mounted) setState(() => _usual = usual);
+      final got = await Future.wait([
+        MapsService.usual(store.api, _at),
+        MapsService.saved(store.api),
+      ]);
+      if (mounted) {
+        setState(() {
+          _usual = got[0];
+          _saved = got[1];
+        });
+      }
     }
   }
 
@@ -341,13 +350,35 @@ class _HomeTabState extends State<HomeTab> {
       odoM: store.currentOdoM,
       todayM: dash['today_completed_m'] as num?,
       note: _lastUse(),
+      beside: TextButton(
+        style: TextButton.styleFrom(
+            minimumSize: const Size(0, 40),
+            padding: const EdgeInsetsDirectional.only(start: 12),
+            textStyle: const TextStyle(
+                fontFamily: BikeTheme.fontFamily,
+                fontSize: Type.small,
+                fontWeight: FontWeight.w600)),
+        onPressed: () => widget.actions.forgotTrip(context),
+        child: const Text('Forgot to start?'),
+      ),
       header: _header(context),
       action: Column(children: [
-        SlideAction(
-            label: 'Slide to start trip',
-            onDone: () => widget.actions.startTrip(context)),
+        Row(children: [
+          Expanded(
+            child: SlideAction(
+                label: 'Slide to start',
+                onDone: () => widget.actions.startTrip(context)),
+          ),
+          if (store.share == null) ...[
+            const SizedBox(width: 9),
+            GuideTarget(
+                id: 'home_lend',
+                child: ShareVehicleButton(
+                    onTap: () => widget.actions.lend(context))),
+          ],
+        ]),
         const _LocationOff(),
-        GuideTarget(id: 'home_lend', child: LendRow(store: store)),
+        LendRow(store: store),
       ]),
     );
     final room = Room.of(context);
@@ -397,37 +428,147 @@ class _HomeTabState extends State<HomeTab> {
   Widget _whereTo(BuildContext context) {
     final p = context.palette;
     final best = _usual.where((x) => x.usualNow).firstOrNull;
+    final line = BorderSide(color: p.separator);
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: Column(children: [
-        Pressable(
-          onTap: () => widget.actions.whereTo(context),
-          child: Panel(
-            margin: EdgeInsets.zero,
-            padding: const EdgeInsets.fromLTRB(16, 15, 14, 15),
-            child: Row(children: [
-              Icon(CupertinoIcons.search, size: 22, color: p.text),
-              const SizedBox(width: 12),
-              const Expanded(
-                child: Text('Where to?',
-                    style: TextStyle(
-                        fontSize: Type.section,
-                        letterSpacing: -.4,
-                        fontWeight: FontWeight.w600)),
+        Panel(
+          margin: EdgeInsets.zero,
+          padding: EdgeInsets.zero,
+          child: Column(children: [
+            Row(children: [
+              Expanded(
+                child: Pressable(
+                  onTap: () => widget.actions.whereTo(context, typing: true),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(18, 18, 8, 18),
+                    child: Row(children: [
+                      Icon(CupertinoIcons.search, size: 23, color: p.text),
+                      const SizedBox(width: 13),
+                      const Expanded(
+                        child: Text('Where to?',
+                            style: TextStyle(
+                                fontSize: Type.section,
+                                letterSpacing: -.5,
+                                fontWeight: FontWeight.w700)),
+                      ),
+                    ]),
+                  ),
+                ),
               ),
-              Icon(CupertinoIcons.arrow_turn_up_right,
-                  size: 20, color: p.accent),
+              IconButton(
+                  tooltip: tr('Say the place'),
+                  constraints:
+                      const BoxConstraints.tightFor(width: 48, height: 48),
+                  onPressed: () =>
+                      widget.actions.whereTo(context, listening: true),
+                  icon: Icon(CupertinoIcons.mic, size: 22, color: p.muted)),
+              const SizedBox(width: 6),
             ]),
-          ),
+            DecoratedBox(
+              decoration: BoxDecoration(border: Border(top: line)),
+              child: IntrinsicHeight(
+                child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(child: _shortcut('home')),
+                      VerticalDivider(
+                          width: 1, thickness: 1, color: p.separator),
+                      Expanded(child: _shortcut('work')),
+                      VerticalDivider(
+                          width: 1, thickness: 1, color: p.separator),
+                      Expanded(
+                          child: _short(
+                              Icons.local_gas_station_outlined,
+                              'Petrol',
+                              'Near me',
+                              () => widget.actions
+                                  .whereTo(context, near: 'gas_station'))),
+                    ]),
+              ),
+            ),
+          ]),
         ),
         if (best != null) ...[
           const SizedBox(height: 10),
-          UsualCard(
-              place: best,
-              onTap: () => pushPage(context, 'Where to?',
-                  RouteScreen(actions: widget.actions, to: best, from: _at))),
+          UsualCard(place: best, onTap: () => _goTo(best)),
         ],
       ]),
+    );
+  }
+
+  void _goTo(Place to) => pushPage(context, 'Where to?',
+      RouteScreen(actions: widget.actions, to: to, from: _at));
+
+  Future<void> _set(String kind) async {
+    final saved = await pushPage<bool>(context, 'Where to?',
+        WhereToScreen(actions: widget.actions, saveAs: kind));
+    if (saved == true) await _findPhone();
+  }
+
+  /// Home or Work: how long it usually takes, or how far it is.
+  Widget _shortcut(String kind) {
+    final x = _saved.where((s) => s.kind == kind).firstOrNull;
+    final sec = _usual.where((s) => s.kind == kind).firstOrNull?.usualSec;
+    final far = x == null || _at == null
+        ? null
+        : Geolocator.distanceBetween(
+            _at!.latitude, _at!.longitude, x.lat, x.lng);
+    final note = x == null
+        ? 'Set'
+        : far != null && far < 250
+            ? 'You are here'
+            : sec != null
+                ? minutesText(sec)
+                : far == null
+                    ? 'Open the way'
+                    : '${Fmt.km(far)} km away';
+    return _short(
+        kind == 'home' ? CupertinoIcons.house : CupertinoIcons.briefcase,
+        kind == 'home' ? 'Home' : 'Work',
+        note,
+        () => x == null ? _set(kind) : _goTo(x),
+        onHold: () => _set(kind));
+  }
+
+  Widget _short(IconData icon, String name, String note, VoidCallback onTap,
+      {VoidCallback? onHold}) {
+    final p = context.palette;
+    return GestureDetector(
+      onLongPress: onHold,
+      child: Pressable(
+        label: '$name, $note',
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 11),
+          child: MediaQuery.withClampedTextScaling(
+            maxScaleFactor: 1.3,
+            child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              Icon(icon, size: 20, color: p.muted),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(name,
+                              style: const TextStyle(
+                                  fontSize: Type.label,
+                                  letterSpacing: -.3,
+                                  fontWeight: FontWeight.w600))),
+                      FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(note,
+                              style: TextStyle(
+                                  fontSize: Type.caption, color: p.muted))),
+                    ]),
+              ),
+            ]),
+          ),
+        ),
+      ),
     );
   }
 

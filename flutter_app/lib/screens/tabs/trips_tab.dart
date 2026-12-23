@@ -22,8 +22,12 @@ Widget tripTile(BuildContext context, BikeStore store, Map<String, dynamic> r) {
     subtitle: [
       if ('${r['rider_name'] ?? ''}'.isNotEmpty) Fmt.rider(r['rider_name']),
       if (Fmt.route(r) != null) Fmt.route(r)!,
+      if (r['close_method'] == 'added_later' && '${r['note'] ?? ''}'.isNotEmpty)
+        own('${r['note']}'),
       [
-        Fmt.timeSpan(r['start_at'], r['end_at']),
+        r['close_method'] == 'added_later'
+            ? tr('Entered by hand')
+            : Fmt.timeSpan(r['start_at'], r['end_at']),
         if ((r['ride_purpose'] ?? 'personal') != 'personal')
           Fmt.purpose(r['ride_purpose']),
       ].join(' · '),

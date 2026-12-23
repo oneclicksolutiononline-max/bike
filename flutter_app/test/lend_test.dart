@@ -78,7 +78,7 @@ void main() {
       return 'done';
     });
     final app = await _open(t, FakeApi());
-    await t.tap(find.text('Share vehicle'));
+    await t.tap(find.bySemanticsLabel('Share vehicle'));
     await t.pumpAndSettle();
     expect(find.textContaining('Only you can end the trip'), findsOneWidget);
     await t.enterText(find.byType(TextField).last, 'Ravi');
@@ -92,7 +92,7 @@ void main() {
     expect(find.text('Ravi has not started yet'), findsOneWidget);
     expect(find.textContaining('The link works until'), findsOneWidget);
     // Its owner can still ride.
-    expect(find.text('Slide to start trip'), findsOneWidget);
+    expect(find.text('Slide to start'), findsOneWidget);
 
     await t.ensureVisible(find.text('Send again'));
     await t.tap(find.text('Send again'));
@@ -105,7 +105,7 @@ void main() {
     expect(app.api.writes, contains('POST /api/shares/share_1/cancel'));
     await t.drag(find.byType(CustomScrollView).first, const Offset(0, 900));
     await t.pumpAndSettle();
-    expect(find.text('Share vehicle'), findsOneWidget);
+    expect(find.bySemanticsLabel('Share vehicle'), findsOneWidget);
     await t.pumpWidget(const SizedBox());
   });
 
@@ -114,7 +114,7 @@ void main() {
     final app = await _open(t, _lent(hole: 900));
     expect(find.byType(LentView), findsOneWidget);
     expect(find.text('Ravi has the vehicle'), findsOneWidget);
-    expect(find.text('Slide to start trip'), findsNothing);
+    expect(find.text('Slide to start'), findsNothing);
     expect(find.text('5.40'), findsOneWidget);
     expect(find.text('36'), findsOneWidget);
     // 6.7 L at 55.2 km a litre, without the 5.4 km of this trip.

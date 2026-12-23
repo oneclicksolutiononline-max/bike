@@ -123,7 +123,7 @@ void main() {
     expect(find.text('Insurance policy').hitTestable(), findsNothing);
     expect(find.text('Documents').hitTestable(), findsOneWidget);
     await _back(t);
-    expect(find.text('Slide to start trip').hitTestable(), findsOneWidget);
+    expect(find.text('Slide to start').hitTestable(), findsOneWidget);
     expect(exits, 0);
     await _back(t);
     expect(exits, 1);
@@ -153,14 +153,14 @@ void main() {
     expect(find.text('Scan bill to fill in'), findsOneWidget);
     await _back(t);
     expect(find.text('Scan bill to fill in'), findsNothing);
-    expect(find.text('Slide to start trip').hitTestable(), findsOneWidget);
+    expect(find.text('Slide to start').hitTestable(), findsOneWidget);
     await t.pumpWidget(const SizedBox());
   });
 
   testWidgets('a full slide starts tracking; ending shows the numbered trip',
       (t) async {
     final app = await _open(t);
-    final slider = find.text('Slide to start trip');
+    final slider = find.text('Slide to start');
     await t.tap(slider);
     await t.pumpAndSettle();
     await t.drag(slider, const Offset(90, 0));
@@ -217,7 +217,7 @@ void main() {
       return true;
     });
     final app = await _open(t);
-    await t.drag(find.text('Slide to start trip'), const Offset(340, 0));
+    await t.drag(find.text('Slide to start'), const Offset(340, 0));
     await t.pumpAndSettle();
     final now = DateTime.now().millisecondsSinceEpoch;
     pendingFixes = [
@@ -317,13 +317,22 @@ void main() {
     expect(find.text('You usually leave at 9:05 AM'), findsOneWidget);
     expect(find.text('Set work'), findsOneWidget);
 
-    await t.enterText(find.byType(CupertinoSearchTextField), 'fuel');
+    // Two letters are enough, and Google is asked where it is only for the
+    // one that is picked, in the same session.
+    await t.enterText(find.byType(CupertinoSearchTextField), 't');
+    await t.pump(const Duration(milliseconds: 600));
+    expect(app.api.requests.where((r) => r.contains('suggest')), isEmpty);
+    await t.enterText(find.byType(CupertinoSearchTextField), 'th');
     await t.pump(const Duration(milliseconds: 600));
     await t.pumpAndSettle();
-    expect(app.api.requests.where((r) => r.contains('search?q=fuel')).single,
-        contains('lat=18.5'));
-    await t.tap(find.text('Sample Fuels'));
+    final asked = app.api.requests.where((r) => r.contains('suggest?q=th'));
+    expect(asked.single, contains('lat=18.5'));
+    expect(find.text('Thane West'), findsWidgets);
+    await t.tap(find.text('Thane Railway Station'));
     await t.pumpAndSettle();
+    String session(String r) => Uri.parse(r).queryParameters['session']!;
+    final pick = app.api.requests.where((r) => r.contains('places/pick'));
+    expect(session(pick.single), session(asked.single));
     expect(find.text('38 min'), findsOneWidget);
     expect(find.text('7 min more because of traffic'), findsOneWidget);
     await t.tap(find.text('42 min'));
@@ -335,8 +344,70 @@ void main() {
     expect(app.api.bodies['/api/rides/start'],
         isNot(contains('planned_polyline')));
     expect(find.text('End').hitTestable(), findsOneWidget);
-    expect(app.gps.destination!.label, 'Sample Fuels');
+    expect(app.gps.destination!.label, 'Thane Railway Station');
     expect(app.gps.destination!.token, 'pashan');
+    await t.pumpWidget(const SizedBox());
+    app.gps.dispose();
+  });
+
+  testWidgets('Home opens the search, the way home and the pumps near by',
+      (t) async {
+    final app = await _open(t);
+    await t.tap(find.text('Where to?'));
+    await t.pumpAndSettle();
+    // The keyboard is there at once.
+    expect(t.testTextInput.isVisible, isTrue);
+    // Nothing begins like it: the whole of it is looked for instead.
+    await t.enterText(find.byType(CupertinoSearchTextField), 'zz fuel');
+    await t.pump(const Duration(milliseconds: 600));
+    await t.pumpAndSettle();
+    expect(
+        app.api.requests.where((r) => r.contains('search?q=zz')), hasLength(1));
+    expect(find.text('Sample Fuels'), findsOneWidget);
+    await t.pageBack();
+    await t.pumpAndSettle();
+
+    expect(find.bySemanticsLabel(RegExp('^Home, ')), findsWidgets);
+    await t.tap(find.bySemanticsLabel('Work, Set'));
+    await t.pumpAndSettle();
+    expect(find.text('Where do you work?'), findsWidgets);
+    await t.pageBack();
+    await t.pumpAndSettle();
+    await t.tap(find.bySemanticsLabel('Petrol, Near me'));
+    await t.pumpAndSettle();
+    expect(app.api.requests.last, contains('near=gas_station'));
+    await t.pumpWidget(const SizedBox());
+    app.gps.dispose();
+  });
+
+  testWidgets('a forgotten trip needs only its kilometres', (t) async {
+    final app = await _open(t);
+    await t.tap(find.text('Forgot to start?'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Save trip'));
+    await t.pump();
+    expect(app.api.writes, isEmpty);
+    await t.enterText(find.byKey(const ValueKey('forgot_km')), '12.4');
+    await t.pump();
+    // Worked out while it is typed, from the mileage and the price.
+    expect(find.text('0.22 L'), findsOneWidget);
+    expect(find.text('₹24'), findsOneWidget);
+    expect(find.text('357 km'), findsOneWidget);
+    await t.ensureVisible(find.text('Forgot to start'));
+    await t.tap(find.text('Forgot to start'));
+    app.api.replies['/api/rides/add'] = ApiResult(201, true, {
+      'ok': true,
+      'ride': {'id': 'r9', 'distance_m': 12400, 'est_fuel_cost_paise': 2400}
+    });
+    await t.ensureVisible(find.text('Save trip'));
+    await t.tap(find.text('Save trip'));
+    await t.pumpAndSettle();
+    final sent = app.api.bodies['/api/rides/add']!;
+    expect(sent['distance_km'], 12.4);
+    expect(sent['note'], 'Forgot to start');
+    expect(sent['bike_id'], 'bike_1');
+    expect(find.text('Save trip'), findsNothing);
+    await t.pump(const Duration(seconds: 3));
     await t.pumpWidget(const SizedBox());
     app.gps.dispose();
   });
@@ -360,7 +431,7 @@ void main() {
       (t) async {
     final app = await _open(t);
     app.api.offline = true;
-    await t.drag(find.text('Slide to start trip'), const Offset(340, 0));
+    await t.drag(find.text('Slide to start'), const Offset(340, 0));
     await t.pumpAndSettle();
     final id = app.gps.localRideId;
     await t.tap(find.text('End'));
@@ -381,7 +452,7 @@ void main() {
     locationAllowed = false;
     addTearDown(() => locationAllowed = true);
     final app = await _open(t);
-    await t.drag(find.text('Slide to start trip'), const Offset(340, 0));
+    await t.drag(find.text('Slide to start'), const Offset(340, 0));
     await t.pumpAndSettle();
     expect(find.text('Location is off for My Bike'), findsOneWidget);
     expect(app.api.writes, isEmpty);
@@ -744,7 +815,7 @@ void main() {
     expect(find.text('Live'), findsNothing);
     await t.tapAt(const Offset(200, 300));
     await t.pumpAndSettle();
-    expect(find.text('Slide to start trip').hitTestable(), findsOneWidget);
+    expect(find.text('Slide to start').hitTestable(), findsOneWidget);
     await t.scrollUntilVisible(find.textContaining('km today').first, 200,
         scrollable: find.byType(Scrollable).hitTestable().first);
     await t.pumpAndSettle();

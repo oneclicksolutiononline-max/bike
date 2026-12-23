@@ -1619,3 +1619,30 @@ since the start
 You can lock the phone
 The trip goes on in the background. {} ends it when you bring the vehicle back.
 The app opens with a short ride through the town to your pin
+Forgot to start the trip?
+Forgot to start?
+Enter the km, petrol is worked out
+Forgot to start
+Phone was off
+Shopping
+Enter how many kilometres it was.
+Trip saved
+Trip saved: {} km, {} petrol
+Enter how far it was. The rest is worked out for you.
+Left after
+Petrol is worked out once the mileage of your vehicle is known.
+At {} km a litre
+At {} km a litre and {} per litre
+Remark (optional)
+Remark
+When
+Today, just now
+Save trip
+Slide to start
+Share
+Say the place
+Open the way
+You are here
+{} km away
+Near me
+Entered by hand, because the trip was not started in the app.

@@ -25,6 +25,9 @@ class BikeHero extends StatelessWidget {
 
   /// One line under the petrol.
   final String? note;
+
+  /// Stands at the end of that line.
+  final Widget? beside;
   final Widget header;
   final Widget action;
   final VoidCallback? onTapBike;
@@ -39,6 +42,7 @@ class BikeHero extends StatelessWidget {
     this.odoM,
     this.todayM,
     this.note,
+    this.beside,
     required this.header,
     required this.action,
     this.onTapBike,
@@ -157,13 +161,14 @@ class BikeHero extends StatelessWidget {
                   ],
                 ]),
           ),
-          if (note != null) ...[
-            const SizedBox(height: 3),
-            Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: Text(note!,
-                    style: TextStyle(fontSize: Type.small, color: p.muted))),
-          ],
+          if (note != null || beside != null)
+            Row(children: [
+              Expanded(
+                child: Text(note ?? '',
+                    style: TextStyle(fontSize: Type.small, color: p.muted)),
+              ),
+              if (beside != null) beside!,
+            ]),
         ]));
   }
 

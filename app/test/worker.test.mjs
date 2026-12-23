@@ -671,6 +671,50 @@ test("profile saves, and search finds records from one letter", async () => {
   assert.deepEqual(await search("%"), []);
 });
 
+test("a trip nobody started is saved from its kilometres, with its petrol and cost", async () => {
+  const { env, db } = await setupEnv();
+  const cookie = await authCookie(env), bikeId = await bikeWith(env, cookie);
+  const home = async () => (await callApi(env, "GET", `/api/dashboard?bike_id=${bikeId}`, { cookie })).json;
+  const add = (body) => callApi(env, "POST", "/api/rides/add", { cookie, body: { bike_id: bikeId, ...body } });
+  const hours = (n) => new Date(Date.now() - n * 3600e3).toISOString();
+  // The vehicle has been in the app for a week; what the meter said then has none of this in it.
+  db.prepare("UPDATE readings SET reading_at = ?").run(hours(170));
+  const fill = await callApi(env, "POST", "/api/fuel", { cookie, body: { bike_id: bikeId, qty_l: 5, rate: 100, is_full_tank: true, filled_at: hours(5) } });
+  assert.equal(fill.status, 201, JSON.stringify(fill.json));
+  const before = await home(), kmpl = before.fuel_analytics.active_mileage_kmpl;
+  assert.ok(kmpl > 0);
+  for (const wrong of [{ distance_km: 0 }, { distance_km: "x" }, { distance_km: 9999 }, { distance_km: 5, at: hours(-48) }]) assert.equal((await add(wrong)).status, 400);
+  assert.equal((await add({ distance_km: 5, bike_id: "nope" })).status, 404);
+
+  const body = { distance_km: 12.4, note: "  Forgot to start  ", client_id: "c0ffee00-1", at: hours(1) };
+  const r = await add(body);
+  assert.equal(r.status, 201);
+  const ride = r.json.ride, ml = Math.round((12.4 / kmpl) * 1000);
+  assert.deepEqual([ride.distance_m, ride.note, ride.status, ride.distance_source, ride.end_at], [12400, "Forgot to start", "closed", "manual_review", null]);
+  assert.ok(Math.abs(ride.est_fuel_ml - ml) <= 1);
+  assert.ok(Math.abs(ride.est_fuel_cost_paise - ml * 10) <= 15, `${ride.est_fuel_cost_paise}`);
+  // Sent again after a lost answer it is still one trip.
+  const again = await add(body);
+  assert.equal(again.json.ride?.id, ride.id, again.text);
+  const after = await home();
+  assert.equal(after.today_trips.filter((t) => t.id === ride.id).length, 1);
+  assert.ok(Math.abs(before.fuel_analytics.estimated_fuel_ml - after.fuel_analytics.estimated_fuel_ml - ml) <= 1, "the petrol goes down by it");
+
+  // One from before the tank was filled takes nothing out of it now, and neither does taking it away.
+  const old = await add({ distance_km: 40, at: hours(30) });
+  assert.equal(old.status, 201);
+  assert.equal((await home()).fuel_analytics.estimated_fuel_ml, after.fuel_analytics.estimated_fuel_ml);
+  await callApi(env, "DELETE", `/api/rides/${old.json.ride.id}`, { cookie });
+  assert.equal((await home()).fuel_analytics.estimated_fuel_ml, after.fuel_analytics.estimated_fuel_ml);
+  await callApi(env, "DELETE", `/api/rides/${ride.id}`, { cookie });
+  assert.equal((await home()).fuel_analytics.estimated_fuel_ml, before.fuel_analytics.estimated_fuel_ml);
+
+  // Also while a trip is running, without ending it.
+  await callApi(env, "POST", "/api/rides/start", { cookie, body: { bike_id: bikeId, distance_mode: "gps_only", client_ride_id: "l1" } });
+  assert.equal((await add({ distance_km: 3 })).status, 201);
+  assert.ok((await home()).open_ride);
+});
+
 async function stepUpToken(env, cookie) {
   const r = await callApi(env, "POST", "/api/auth/verify-pin", { cookie, body: { pin: "1234" } });
   return r.json.step_up_token;

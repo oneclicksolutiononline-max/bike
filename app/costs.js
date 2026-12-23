@@ -27,6 +27,8 @@ export const METRICS = {
   "google.places_text": ["google", "Places text search", "requests"],
   "google.places_near": ["google", "Places nearby search", "requests"],
   "google.places_more": ["google", "Places nearby search with opening hours", "requests"],
+  "google.places_type": ["google", "Places suggested while typing", "requests"],
+  "google.places_pick": ["google", "Place picked from the suggestions", "requests"],
   "google.geocode": ["google", "Geocoding", "requests"],
   "google.navigation": ["google", "Navigation SDK", "destinations"],
   "claude.in": ["claude", "Claude input", "tokens"],

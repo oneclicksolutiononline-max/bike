@@ -73,6 +73,12 @@ class _SearchScreenState extends State<SearchScreen> {
       open: actions.startTrip
     ),
     (
+      icon: CupertinoIcons.clock_fill,
+      title: 'Forgot to start the trip?',
+      words: 'add missed manual km visarlo distance petrol trip',
+      open: actions.forgotTrip
+    ),
+    (
       icon: CupertinoIcons.doc_text_viewfinder,
       title: 'Scan any bill',
       words: 'photo camera ocr receipt slip invoice',

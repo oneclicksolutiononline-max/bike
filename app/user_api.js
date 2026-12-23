@@ -185,7 +185,7 @@ const BACKUP_TABLES = ["bikes", "readings", "rides", "ride_jobs", "ride_expenses
 // ---------- One entry is saved once ----------
 // Requests that only change this person's records. They run as one transaction together with
 // the note that they were done, so a phone that lost the answer can safely ask again.
-const LEDGER = /^\/api\/(bikes|fuel|income|expenses|maintenance|documents|services|vendors|items|places|backup\/restore|rides\/start|rides\/[^/]+\/(close|stop|jobs|expenses|correct|sync-summary))(\/|$)/;
+const LEDGER = /^\/api\/(bikes|fuel|income|expenses|maintenance|documents|services|vendors|items|places|backup\/restore|rides\/(start|add)|rides\/[^/]+\/(close|stop|jobs|expenses|correct|sync-summary))(\/|$)/;
 
 class Refused extends Error {
   constructor(response) {
@@ -266,6 +266,16 @@ async function getCurrentOdoM(env, bike, latest) {
   return base + (row?.m || 0);
 }
 
+/** Whether [ride] is part of the distance that is added to the last reading. */
+async function countsNow(env, ride) {
+  const latest = await getLatestReading(env, ride.bike_id);
+  return !latest || ride.start_at >= latest.reading_at;
+}
+/** Fills without a reading are placed by the distance until then; a trip added or taken away before them moves them. */
+const moveFills = (env, bikeId, after, m) => env.DB.prepare(
+  "UPDATE fuel_logs SET gps_total_m = MAX(0, gps_total_m + ?) WHERE bike_id = ? AND filled_at > ? AND odo_m IS NULL AND gps_total_m IS NOT NULL"
+).bind(m, bikeId, after);
+
 /** Trips are numbered from 1 each day, in the order they started. */
 async function getTripNo(env, ride) {
   const row = await env.DB.prepare(
@@ -286,6 +296,15 @@ function rateAt(logs, bike, iso) {
   }
   return before?.rate_paise ?? bike.default_fuel_price_paise ?? after?.rate_paise ?? null;
 }
+
+/** What a place is, as far as it has a picture of its own. */
+const PLACE_SORTS = {
+  station: ["train_station", "transit_station", "subway_station", "bus_station", "light_rail_station", "airport", "bus_stop"], fuel: ["gas_station", "electric_vehicle_charging_station"],
+  garage: ["car_repair", "car_dealer", "motorcycle_repair"], health: ["hospital", "doctor", "pharmacy", "clinic"], food: ["restaurant", "cafe", "bakery", "meal_takeaway", "bar", "food"],
+  shop: ["shopping_mall", "supermarket", "store", "market"], school: ["school", "university", "college"], money: ["bank", "atm"],
+  area: ["locality", "sublocality", "sublocality_level_1", "neighborhood", "administrative_area_level_2", "administrative_area_level_3", "postal_code"], road: ["route", "intersection"],
+};
+const placeSort = (types) => Object.keys(PLACE_SORTS).find((k) => PLACE_SORTS[k].some((t) => types.includes(t))) || "place";
 
 const REPRICE_BATCH = 500;
 
@@ -2374,6 +2393,38 @@ async function respond(request, env, strict = false) {
         return jsonRes(resp, 201);
       }
 
+      // A trip nobody started in the app: only how far it was. Petrol and its cost follow from that.
+      if (path === "/api/rides/add" && method === "POST") {
+        const body = await request.json();
+        const bike = body.bike_id ? await env.DB.prepare("SELECT * FROM bikes WHERE id = ?").bind(body.bike_id).first() : null;
+        if (!bike) return errRes("Bike not found.", 404);
+        const m = kmToM(body.distance_km);
+        if (!(m >= 50 && m <= 3000e3)) return errRes("Enter how many kilometres it was.");
+        const at = body.at ? new Date(body.at) : new Date();
+        if (Number.isNaN(at.getTime()) || at.getTime() > Date.now() + 10 * 60e3 || at.getUTCFullYear() < 2000) return errRes("Choose a day that has been.");
+        const ts = nowIso(), start = at.toISOString(), id = uid("ride");
+        const clientId = body.client_id ? String(body.client_id).trim().slice(0, 100) : null;
+        const text = (v) => String(v ?? "").trim().slice(0, 300) || null;
+        const logs = (await env.DB.prepare("SELECT * FROM fuel_logs WHERE bike_id = ? ORDER BY filled_at DESC").bind(bike.id).all()).results || [];
+        const fa = computeFuelAnalytics(bike, logs, null), rate = rateAt(logs, bike, start);
+        const fuel = computeFuelForDistance(m, fa.active_mileage_kmpl, rate);
+        const latest = await getLatestReading(env, bike.id);
+        const stmts = [env.DB.prepare(`INSERT INTO rides (
+            id, bike_id, owner_id, client_ride_id, business_date, ride_purpose, distance_mode, start_at, start_place, end_place, end_time_known,
+            distance_m, distance_source, track_state, mileage_used_kmpl, fuel_price_used_paise, mileage_basis, est_fuel_ml, est_fuel_cost_paise,
+            status, close_method, stops_json, note, version, created_at, updated_at
+          ) VALUES (?, ?, 'owner', ?, ?, ?, 'gps_only', ?, ?, ?, 0, ?, 'manual_review', 'closed', ?, ?, ?, ?, ?, 'closed', 'added_later', '[]', ?, 1, ?, ?)`).bind(
+          id, bike.id, clientId, toIstDateStr(start), ["personal", "rapido", "other_work"].includes(body.ride_purpose) ? body.ride_purpose : "personal",
+          start, text(body.start_place), text(body.end_place), m, fa.active_mileage_kmpl ?? null, rate, fa.mileage_basis, fuel.est_fuel_ml, fuel.est_fuel_cost_paise,
+          text(body.note), ts, ts)];
+        // It was ridden before the fills that came after it, so those stand that much further on.
+        if (!latest || start >= latest.reading_at) stmts.push(moveFills(env, bike.id, start, m));
+        await env.DB.batch(stmts);
+        const ride = await env.DB.prepare("SELECT * FROM rides WHERE id = ?").bind(id).first();
+        ride.trip_no = await getTripNo(env, ride);
+        return jsonRes({ ok: true, ride, distance_m: m }, 201);
+      }
+
       if (path.match(/^\/api\/rides\/[^/]+$/) && method === "GET") {
         const rideId = path.split("/")[3];
         const ride = await env.DB.prepare("SELECT * FROM rides WHERE id = ?").bind(rideId).first();
@@ -2546,6 +2597,7 @@ async function respond(request, env, strict = false) {
           env.DB.prepare("UPDATE income_entries SET ride_id = NULL WHERE ride_id = ?").bind(rideId),
           env.DB.prepare("UPDATE fuel_logs SET ride_id = NULL WHERE ride_id = ?").bind(rideId),
           ...endingOf(env.DB, rideId, nowIso()),
+          ...(ride.close_method === "added_later" && await countsNow(env, ride) ? [moveFills(env, ride.bike_id, ride.start_at, -(ride.distance_m || 0))] : []),
           env.DB.prepare("DELETE FROM rides WHERE id = ?").bind(rideId),
         ]);
         await logAudit(env, "ride", rideId, "delete", { ...ride, track_polyline: undefined, planned_polyline: undefined }, null, "Deleted in app");
@@ -3445,6 +3497,37 @@ async function respond(request, env, strict = false) {
           ...(more ? { open_now: p.currentOpeningHours?.openNow ?? null, rating: p.rating ?? null, phone: p.nationalPhoneNumber ?? null } : {}),
         }));
         return jsonRes({ ok: true, places });
+      }
+
+      // While someone types: names that begin like it, the closest first. Then where the picked one is.
+      // One session is the typing and its pick, which Google counts together.
+      if ((path === "/api/places/suggest" || path === "/api/places/pick") && method === "GET") {
+        const p = url.searchParams, pick = path.endsWith("pick"), session = /^[\w-]{8,60}$/.test(p.get("session") || "") ? p.get("session") : null;
+        const q = String(p.get("q") || "").trim().slice(0, 120), id = p.get("id") || "";
+        if (pick ? !/^[\w-]{5,300}$/.test(id) : q.length < 2) return errRes("Enter a search query.");
+        const rl = await checkRateLimit(env, "places_typing", 90, 60);
+        if (!rl.allowed) return errRes("Too many place searches. Please wait a minute.", 429);
+        const { key, enabled } = await getIntegrationSecret(env, "google_places");
+        if (!key || !enabled) return jsonRes({ ok: false, needs_places_key: true, error: "Configure Google Places API in Settings > API & Integrations." }, 503);
+        const lat = parseNum(p.get("lat")), lng = parseNum(p.get("lng")), here = lat === null || lng === null ? null : { latitude: lat, longitude: lng };
+        const lang = ["mr", "hi", "ur"].includes(p.get("lang")) ? p.get("lang") : "en-IN";
+        const resp = pick
+          ? await fetch(`https://places.googleapis.com/v1/places/${id}?languageCode=${lang}${session ? `&sessionToken=${session}` : ""}`, { headers: { "X-Goog-Api-Key": key, "X-Goog-FieldMask": "id,location,formattedAddress" } })
+          : await fetch("https://places.googleapis.com/v1/places:autocomplete", {
+            method: "POST", headers: { "Content-Type": "application/json", "X-Goog-Api-Key": key },
+            body: JSON.stringify({ input: q, languageCode: lang, regionCode: "IN", ...(session ? { sessionToken: session } : {}), ...(here ? { origin: here, locationBias: { circle: { center: here, radius: 40000 } } } : {}) }),
+          });
+        if (!resp.ok) return errRes(`Places search failed (HTTP ${resp.status}).`, 502);
+        env.meter?.add(pick ? "google.places_pick" : "google.places_type");
+        const d = await resp.json();
+        if (pick) return d.location ? jsonRes({ ok: true, place: { place_id: id, lat: d.location.latitude, lng: d.location.longitude, address: d.formattedAddress || "" } }) : errRes("Location not found.", 404);
+        return jsonRes({
+          ok: true,
+          places: (d.suggestions || []).map((s) => s.placePrediction).filter((x) => x?.placeId).map((x) => ({
+            place_id: x.placeId, label: x.structuredFormat?.mainText?.text || x.text?.text || "", address: x.structuredFormat?.secondaryText?.text || "",
+            distance_m: x.distanceMeters ?? null, sort: placeSort(x.types || []),
+          })),
+        });
       }
 
       if (path === "/api/geocode" && method === "GET") {

@@ -13,6 +13,7 @@ import '../state/bike_store.dart';
 import '../theme.dart';
 import '../utils.dart';
 import '../widgets/ios_ui.dart';
+import 'forgot_trip.dart';
 import 'garage_sheets.dart';
 import 'lend.dart';
 import 'modals.dart';
@@ -295,11 +296,19 @@ class RideActions {
     }
   }
 
-  void whereTo(BuildContext context, {String? near}) => _if(
-      context,
-      'routes',
-      () => pushPage(
-          context, 'Where to?', WhereToScreen(actions: this, near: near)));
+  void whereTo(BuildContext context,
+          {String? near, bool typing = false, bool listening = false}) =>
+      _if(
+          context,
+          'routes',
+          () => pushPage(
+              context,
+              'Where to?',
+              WhereToScreen(
+                  actions: this,
+                  near: near,
+                  typing: typing,
+                  listening: listening)));
 
   // ---------- Money ----------
   void addFuel(BuildContext context, {Map<String, dynamic>? voice}) =>
@@ -374,6 +383,10 @@ class RideActions {
               row(CupertinoIcons.doc_text_fill, 'Other expense',
                   'Parking, toll, washing', addExpense),
             ]),
+            Section(header: 'Trip', children: [
+              row(CupertinoIcons.clock_fill, 'Forgot to start the trip?',
+                  'Enter the km, petrol is worked out', forgotTrip),
+            ]),
             if (rideInProgress)
               Section(header: 'This trip', children: [
                 row(CupertinoIcons.location_solid, 'Stop', 'Mark where you are',
@@ -404,6 +417,10 @@ class RideActions {
     );
     if (pick != null && context.mounted) pick(context);
   }
+
+  /// A trip that was ridden without the app.
+  void forgotTrip(BuildContext context) =>
+      _if(context, 'gps', () => openForgotTrip(context, store));
 
   void lend(BuildContext context) =>
       _if(context, 'gps', () => lendVehicle(context, store));

@@ -1,5 +1,6 @@
 import 'package:geolocator/geolocator.dart';
 import '../api_client.dart';
+import '../l10n/tongue.dart';
 import 'gps_warmup.dart';
 import 'updater_service.dart';
 
@@ -68,6 +69,32 @@ class Place {
   }
 }
 
+/// A name that begins like what is being typed. Where it is, is asked for only
+/// when it is picked.
+class Suggestion {
+  final String id, label, address;
+
+  /// What it is, such as station or garage; `place` when it has no picture.
+  final String sort;
+  final int? distanceM;
+  const Suggestion(
+      {required this.id,
+      required this.label,
+      this.address = '',
+      this.sort = 'place',
+      this.distanceM});
+
+  static Suggestion? of(Object? j) =>
+      j is! Map || j['place_id'] == null || '${j['label'] ?? ''}'.isEmpty
+          ? null
+          : Suggestion(
+              id: '${j['place_id']}',
+              label: '${j['label']}',
+              address: '${j['address'] ?? ''}',
+              sort: '${j['sort'] ?? 'place'}',
+              distanceM: (j['distance_m'] as num?)?.toInt());
+}
+
 typedef PlaceResult = ({List<Place> places, String? error});
 
 class RouteOption {
@@ -120,6 +147,38 @@ class MapsService {
     final r = await api.get(
         '/api/places/search?q=${Uri.encodeQueryComponent(q.trim())}${_here(at)}');
     return (places: _list(r, 'found'), error: r.ok ? null : _why(r));
+  }
+
+  /// Names that begin like [q], the closest first. [session] is one for the
+  /// typing and the pick that ends it, which Google counts together.
+  static Future<({List<Suggestion> found, String? error})> suggest(
+      BikeApi api, String q, Position? at, String session) async {
+    final r = await api.get(
+        '/api/places/suggest?q=${Uri.encodeQueryComponent(q.trim())}&session=$session&lang=${Tongue.code.value}${_here(at)}');
+    return (
+      found: [
+        for (final j in (r.data['places'] as List?) ?? const [])
+          if (Suggestion.of(j) case final s?) s
+      ],
+      error: r.ok ? null : _why(r)
+    );
+  }
+
+  static Future<({Place? place, String? error})> pick(
+      BikeApi api, Suggestion s, String session) async {
+    final r = await api.get(
+        '/api/places/pick?id=${Uri.encodeQueryComponent(s.id)}&session=$session&lang=${Tongue.code.value}');
+    final j = r.data['place'];
+    return (
+      place: j is Map
+          ? Place.of({
+              ...j,
+              'label': s.label,
+              if (s.address.isNotEmpty) 'address': s.address
+            })
+          : null,
+      error: r.ok ? null : _why(r)
+    );
   }
 
   static Future<PlaceResult> nearby(

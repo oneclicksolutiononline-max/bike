@@ -106,7 +106,43 @@ class _LendState extends State<_Lend> {
   }
 }
 
-/// Under the slider on Home: lends the vehicle, or says that a link is out.
+/// Beside the slider on Home: lends the vehicle.
+class ShareVehicleButton extends StatelessWidget {
+  final VoidCallback onTap;
+  const ShareVehicleButton({super.key, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return Pressable(
+      label: 'Share vehicle',
+      onTap: onTap,
+      child: Container(
+        width: 84,
+        height: 58,
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        decoration: BoxDecoration(
+            color: p.surface, borderRadius: BorderRadius.circular(29)),
+        child: MediaQuery.withClampedTextScaling(
+          maxScaleFactor: 1.2,
+          child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+            Icon(Icons.key_rounded, size: 21, color: p.text),
+            const SizedBox(height: 1),
+            FittedBox(
+                child: Text('Share',
+                    style: TextStyle(
+                        fontSize: Type.small,
+                        letterSpacing: -.2,
+                        fontWeight: FontWeight.w600,
+                        color: p.text))),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+/// Under the slider on Home while a link to the vehicle is out.
 class LendRow extends StatelessWidget {
   final BikeStore store;
   const LendRow({super.key, required this.store});
@@ -128,21 +164,7 @@ class LendRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.palette;
     final s = store.share;
-    if (s == null) {
-      return Padding(
-        padding: const EdgeInsets.only(top: 6),
-        child: TextButton.icon(
-          style: TextButton.styleFrom(
-              foregroundColor: p.text,
-              minimumSize: const Size(64, Touch.second),
-              textStyle: const TextStyle(
-                  fontSize: Type.body, fontWeight: FontWeight.w600)),
-          onPressed: () => lendVehicle(context, store),
-          icon: const Icon(CupertinoIcons.person_badge_plus, size: 21),
-          label: const Text('Share vehicle'),
-        ),
-      );
-    }
+    if (s == null) return const SizedBox.shrink();
     final who = '${s['rider_name'] ?? ''}';
     return Padding(
       padding: const EdgeInsets.only(top: 10),

@@ -334,6 +334,27 @@ class FakeApi extends BikeApi {
         ],
       };
     }
+    if (path.startsWith('/api/places/suggest')) {
+      return {
+        'places': path.contains('q=zz')
+            ? []
+            : [
+                {
+                  'place_id': 'g1',
+                  'label': 'Thane Railway Station',
+                  'address': 'Thane West',
+                  'distance_m': 6200,
+                  'sort': 'station',
+                },
+                {'place_id': 'g2', 'label': 'Thane West', 'sort': 'area'},
+              ],
+      };
+    }
+    if (path.startsWith('/api/places/pick')) {
+      return {
+        'place': {'place_id': 'g1', 'lat': 18.56, 'lng': 73.78},
+      };
+    }
     if (path.startsWith('/api/places')) {
       return {
         'places': path.contains('search')

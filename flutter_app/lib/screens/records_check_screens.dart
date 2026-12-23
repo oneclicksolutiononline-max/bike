@@ -22,6 +22,7 @@ const _names = {
   'job': 'Paid job',
   'stop': 'Stop',
   'ride_start': 'Start trip',
+  'trip_add': 'Trip',
   'ride_close': 'End trip',
   'trip_end': 'End trip',
   'money': 'Expense',

@@ -272,7 +272,8 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
         HeroFigure(
             label: [
               Fmt.dayTitle(ride['business_date']?.toString()),
-              Fmt.timeSpan(ride['start_at'], ride['end_at']),
+              if (ride['close_method'] != 'added_later')
+                Fmt.timeSpan(ride['start_at'], ride['end_at']),
             ].where((x) => x.isNotEmpty).join(', '),
             value: Fmt.km2(m),
             unit: 'km',
@@ -284,12 +285,23 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
         ],
         Panel(
           child: FigureRow([
-            (value: Fmt.duration(sec), label: 'Total time', color: null),
-            (
-              value: moving > 0 ? Fmt.duration(moving) : '—',
-              label: 'Moving',
-              color: null
-            ),
+            // Entered by hand: there is no time, only what it took.
+            if (ride['close_method'] == 'added_later')
+              (
+                value: ride['est_fuel_ml'] == null
+                    ? '—'
+                    : '${Fmt.litres(ride['est_fuel_ml'] as num?)} L',
+                label: 'Petrol used',
+                color: null
+              )
+            else ...[
+              (value: Fmt.duration(sec), label: 'Total time', color: null),
+              (
+                value: moving > 0 ? Fmt.duration(moving) : '—',
+                label: 'Moving',
+                color: null
+              ),
+            ],
             (
               value: Fmt.rsWhole(ride['est_fuel_cost_paise'] as num?),
               label: 'Petrol cost',
@@ -311,7 +323,11 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
           ),
         Section(
           header: 'Details',
-          footer: route.isEmpty ? 'No route was recorded for this trip.' : null,
+          footer: ride['close_method'] == 'added_later'
+              ? 'Entered by hand, because the trip was not started in the app.'
+              : route.isEmpty
+                  ? 'No route was recorded for this trip.'
+                  : null,
           children: [
             RowTile(title: 'Purpose', value: Fmt.purpose(ride['ride_purpose'])),
             if ('${ride['start_place'] ?? ''}'.isNotEmpty)
@@ -352,7 +368,10 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
             if (((ride['gap_count'] as num?) ?? 0) > 0)
               RowTile(title: 'GPS signal lost', value: '${ride['gap_count']}×'),
             if ('${ride['note'] ?? ''}'.isNotEmpty)
-              RowTile(title: 'Note', subtitle: own('${ride['note']}')),
+              RowTile(
+                  title:
+                      ride['close_method'] == 'added_later' ? 'Remark' : 'Note',
+                  subtitle: own('${ride['note']}')),
           ],
         ),
         if (stops.isNotEmpty)

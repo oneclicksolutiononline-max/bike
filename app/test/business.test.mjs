@@ -663,7 +663,7 @@ test("at night the hub has the payment keys itself and finds a payment that nobo
 });
 
 test("someone who pays again after a month that was not paid has that whole month", () => {
-  const sub = { months: 1, amount_paise: 10000, trial_days: 0, credit_days: 0, extra_days: 0, next_charge_at: null };
+  const sub = { months: 1, amount_paise: 10000, trial_days: 0, credit_days: 0, next_charge_at: null };
   const pay = (day, status = "paid", back = 0) => ({ kind: "charge", amount_paise: 10000, status, paid_at: status === "paid" ? `${day}T06:00:00.000Z` : null, due_at: `${day}T06:00:00.000Z`, refunded_paise: back });
   const at = (payments, now, more = {}) => stateOf({ ...sub, ...more }, { status: "ACTIVE" }, payments, `${now}T00:00:00.000Z`);
   const missed = [pay("2026-01-01"), pay("2026-02-01", "failed"), pay("2026-03-01")];
@@ -671,7 +671,9 @@ test("someone who pays again after a month that was not paid has that whole mont
   assert.equal(at([pay("2026-01-01"), pay("2026-02-01", "paid", 10000), pay("2026-03-01")], "2026-03-06").period_end.slice(0, 10), "2026-04-01", "one given back leaves no hole behind it");
   assert.equal(at([pay("2026-01-01"), pay("2026-02-03"), pay("2026-03-01")], "2026-03-06").period_end.slice(0, 10), "2026-04-01", "two days late is still the same term");
   assert.equal(at(missed, "2026-03-06", { credit_days: 10 }).period_end.slice(0, 10), "2026-04-01", "extra days of the first term are used once");
-  assert.equal(at(missed, "2026-03-06", { extra_days: 7 }).period_end.slice(0, 10), "2026-04-08", "days given by the admin count now");
+  assert.equal(at(missed, "2026-03-06", { extra_json: '[{"at":"2026-03-05T00:00:00.000Z","days":7}]' }).period_end.slice(0, 10), "2026-04-08", "days given by the admin");
+  assert.equal(at(missed, "2026-03-06", { extra_json: '[{"at":"2026-01-05T00:00:00.000Z","days":7}]' }).period_end.slice(0, 10), "2026-04-01", "are used once");
+  assert.equal(at([pay("2026-01-01"), pay("2026-02-20")], "2026-02-21", { extra_json: '[{"at":"2026-01-05T00:00:00.000Z","days":30}]' }).period_end.slice(0, 10), "2026-03-31", "and keep the term going");
 });
 
 test("two payment pages, approved in the other order: only the last one approved goes on", async () => {
@@ -679,14 +681,88 @@ test("two payment pages, approved in the other order: only the last one approved
   await sellAll(s);
   const p = await s.person("asha@example.com"), a = await buy(p, "basic", 1), b = await buy(p, "plus", 1);
   const approve = async (id) => { s.cf.of(id).status = "ACTIVE"; s.cf.pay(id, "AUTH", s.cf.of(id).body.plan_details.plan_amount, "SUCCESS", new Date().toISOString()); await s.hook(id); await wait(5); };
-  // Pages that were never approved cannot be cancelled there.
-  s.cf.answer = (m, path, body, json) => (body?.action === "CANCEL" && s.cf.of(path.split("/")[1]).status === "INITIALIZED" ? json(400, { message: "not allowed" }) : null);
   await approve(b.id);
   await approve(a.id);
   assert.deepEqual([s.cf.of(a.id).status, s.cf.of(b.id).status], ["ACTIVE", "CANCELLED"]);
   assert.equal((await plan(p)).current.plan_id, "plus", "what was paid for stays");
   await s.hook(b.id);
   assert.equal(s.cf.of(a.id).status, "ACTIVE");
+});
+
+test("a payment page that is still open is left alone, and one that never came to be is no obstacle", async () => {
+  const s = await setup();
+  await sellAll(s);
+  const p = await s.person("asha@example.com"), basic = await paidFor(s, p, "basic", 1);
+  // The question to make it got lost.
+  s.cf.answer = (m, path) => { if (m === "POST" && !path) throw new Error("no connection"); return null; };
+  const q = (await p.call("POST", "/api/plan/quote", { plan_id: "plus", months: 1 })).json;
+  assert.equal((await p.call("POST", "/api/plan/subscribe", { plan_id: "plus", months: 1, agree: q.agree, agreed: true })).status, 502);
+  s.accounts.exec("UPDATE subscriptions SET status = 'pending', autopay = 'waiting' WHERE plan_id = 'plus'");
+  s.cf.answer = null;
+  const open = await buy(p, "premium", 1);
+  s.cf.of(open.id).status = "BANK_APPROVAL_PENDING";
+  await s.hook(basic.id);
+  assert.equal(s.cf.of(open.id).status, "BANK_APPROVAL_PENDING");
+  await wait(5);
+  s.cf.of(open.id).status = "ACTIVE";
+  s.cf.pay(open.id, "AUTH", s.cf.of(open.id).body.plan_details.plan_amount, "SUCCESS", new Date().toISOString());
+  assert.equal((await s.hook(open.id)).status, 200);
+  assert.deepEqual([s.cf.of(open.id).status, s.cf.of(basic.id).status], ["ACTIVE", "CANCELLED"]);
+  const { daily } = await import("../admin.js");
+  await daily({ ...s.env, ownerKeys: async () => s.db.prepare("SELECT * FROM integrations").all() });
+  assert.equal(s.accounts.prepare("SELECT status FROM subscriptions WHERE plan_id = 'plus'").get().status, "failed");
+});
+
+test("which one was approved last is the bank's time, whatever order we hear it in, and one always stays", async () => {
+  const s = await setup();
+  await sellAll(s);
+  const p = await s.person("asha@example.com"), a = await buy(p, "basic", 1), b = await buy(p, "premium", 1);
+  const yes = (id, min) => { s.cf.of(id).status = "ACTIVE"; s.cf.pay(id, "AUTH", s.cf.of(id).body.plan_details.plan_amount, "SUCCESS", new Date(Date.now() - min * 60000).toISOString()); };
+  yes(a.id, 5);
+  yes(b.id, 1);
+  await s.hook(b.id);
+  await s.hook(a.id);
+  assert.deepEqual([s.cf.of(a.id).status, s.cf.of(b.id).status], ["CANCELLED", "ACTIVE"]);
+  for (let i = 0; i < 12; i++) {
+    const q = await s.person(`race${i}@example.com`), x = await buy(q, "basic", 1), y = await buy(q, "plus", 1);
+    s.cf.answer = async () => { await wait(Math.random() * 4); return null; };
+    yes(x.id, 2);
+    yes(y.id, 1);
+    await Promise.all([s.hook(x.id), s.hook(y.id), s.hook(x.id), s.hook(y.id)]);
+    s.cf.answer = null;
+    assert.deepEqual([s.cf.of(x.id).status, s.cf.of(y.id).status], ["CANCELLED", "ACTIVE"], `${i}`);
+  }
+});
+
+test("many messages at once are all answered", async () => {
+  const s = await setup();
+  await sellAll(s);
+  const p = await s.person("asha@example.com"), { id } = await buy(p, "plus", 1);
+  s.cf.of(id).status = "ACTIVE";
+  s.cf.pay(id, "AUTH", s.cf.of(id).body.plan_details.plan_amount, "SUCCESS", new Date().toISOString());
+  s.cf.answer = async () => { await wait(Math.random() * 3); return null; };
+  assert.deepEqual((await Promise.all(Array.from({ length: 10 }, () => s.hook(id)))).map((r) => r.status), Array(10).fill(200));
+});
+
+test("a cancel that takes a while is not called done", async () => {
+  const s = await setup();
+  await sellAll(s);
+  const p = await s.person("asha@example.com"), { id } = await paidFor(s, p, "plus", 1);
+  s.cf.answer = (m, path, body, json) => (body?.action === "CANCEL" ? json(200, { subscription_status: "ACTIVE" }) : null);
+  assert.equal((await p.call("POST", "/api/plan/cancel", { id })).json.autopay, "active");
+  assert.ok(!s.cf.calls.some((c) => c.body?.action === "CANCEL" && c.headers["x-idempotency-key"]), "asked anew each time");
+});
+
+test("a refund that is there already is waited for, not sent as a second one", async () => {
+  const s = await setup();
+  await sellAll(s);
+  const p = await s.person("asha@example.com"), { id, pay, rs } = await paidFor(s, p, "plus", 1), full = Math.round(rs * 100), path = `/api/admin/payments/${pay.cf_payment_id}/refund`;
+  s.cf.answer = (m, x) => { if (m === "POST" && x.endsWith("/refunds")) throw new Error("timeout"); return null; };
+  assert.equal((await s.boss("POST", path, { amount_paise: full, reason: "x" })).status, 200);
+  s.cf.answer = (m, x, body, json) => (x.includes("/refunds") ? json(m === "GET" ? 404 : 409, { message: "x" }) : null);
+  assert.equal((await s.hook(id, "SUBSCRIPTION_REFUND_STATUS")).status, 200);
+  assert.equal(s.accounts.prepare("SELECT status FROM refunds").get().status, "waiting");
+  assert.equal((await s.boss("POST", path, { amount_paise: full, reason: "x" })).status, 409);
 });
 
 test("an AutoPay that could not be cancelled is never called cancelled", async () => {
@@ -866,6 +942,8 @@ test("a paused account can stop paying but not start", async () => {
   const p = await s.person("asha@example.com"), { id } = await paidFor(s, p, "plus", 1);
   await s.boss("POST", `/api/admin/users/${p.id}/suspend`, { reason: "x" });
   assert.equal((await p.call("POST", "/api/plan/quote", { plan_id: "plus", months: 1 })).status, 403);
+  assert.equal((await p.call("GET", "/api/bikes")).status, 403);
+  assert.equal((await plan(p)).autopays.length, 1, "they see what they can stop");
   assert.equal((await p.call("POST", "/api/plan/cancel", { id })).json.autopay, "cancelled");
 });
 

@@ -713,7 +713,7 @@ export async function handleAdmin(request, env, admin, path, method, proven) {
     } else if (p[2] === "extend") {
       const days = int(body.days, 1, 3660), sub = await DB.prepare("SELECT * FROM subscriptions WHERE id = ? AND user_id = ?").bind(String(body.subscription_id || ""), user.id).first();
       if (days === null || !sub?.period_end) return errRes("Choose the days.");
-      const c = sub.provider === "cashfree" ? "extra_days = extra_days + ?1, v = v + 1," : "";
+      const c = sub.provider === "cashfree" ? "extra_json = json_insert(extra_json, '$[#]', json_object('at', ?2, 'days', ?1)), v = v + 1," : "";
       await DB.batch([DB.prepare(`UPDATE subscriptions SET ${c} period_end = strftime('%Y-%m-%dT%H:%M:%fZ', period_end, '+' || ?1 || ' days'), status = CASE WHEN status = 'ended' THEN 'active' ELSE status END, updated_at = ?2 WHERE id = ?3`).bind(days, ts, sub.id), audit(DB, admin, "extend", user.id, { period_end: sub.period_end }, { days, subscription: sub.id }, reason)]);
     } else if (p[2] === "trial") {
       await DB.batch([DB.prepare("UPDATE trials SET allowed_again_at = ? WHERE user_id = ?").bind(body.allow === false ? null : ts, user.id), audit(DB, admin, "trial_again", user.id, undefined, { allow: body.allow !== false }, reason)]);

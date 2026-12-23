@@ -230,8 +230,10 @@ export function stateOf(sub, provider, payments, now) {
     // Each payment is for one more term. After a term that nobody paid for, a new one begins
     // on the day of the next payment.
     let from = null, terms = 0, credit = sub.credit_days || 0;
+    // Days given by the admin count in the term they were given for, not again after a gap.
+    const extra = (till) => safeJsonParse(sub.extra_json, []).filter((e) => e.at >= from && e.at <= till).reduce((n, e) => n + e.days, 0);
     for (const p of paid) {
-      if (out.period_end && p.paid_at <= later(out.period_end, LATE_DAYS)) terms++;
+      if (out.period_end && p.paid_at <= later(out.period_end, LATE_DAYS + extra(p.paid_at))) terms++;
       else {
         if (out.period_end) credit = 0;
         from = p.paid_at;
@@ -240,7 +242,7 @@ export function stateOf(sub, provider, payments, now) {
       out.period_start = addMonths(from, sub.months * (terms - 1));
       out.period_end = later(addMonths(from, sub.months * terms), credit);
     }
-    out.period_end = later(out.period_end, sub.extra_days || 0);
+    out.period_end = later(out.period_end, extra(now));
     const last = payments.filter((p) => p.kind === "charge").sort((a, b) => (a.due_at || a.paid_at || "").localeCompare(b.due_at || b.paid_at || "")).at(-1);
     const owes = last?.status === "failed" && now > out.period_end;
     out.status = autopay === "cancelled" ? (now < out.period_end ? "cancelled" : "ended") : owes || autopay === "on_hold" ? "past_due" : "active";
@@ -266,21 +268,36 @@ const toIso = (v) => {
   return Number.isNaN(t) ? null : new Date(t).toISOString();
 };
 
-/** Ends the AutoPay of subscription [id]. Fails unless the payment company says that it has ended. */
+/**
+ * Asks to end the AutoPay of subscription [id]. Returns whether the payment company says that
+ * it has ended; being asked again does no harm, so there is no number on the question.
+ */
 async function endAutoPay(c, id) {
   const at = `/subscriptions/${encodeURIComponent(id)}`;
+  let said = null;
   try {
-    await cashfree(c, "POST", `${at}/manage`, { subscription_id: id, action: "CANCEL" }, `${id}-cancel`);
+    await cashfree(c, "POST", `${at}/manage`, { subscription_id: id, action: "CANCEL" });
   } catch (e) {
-    // Refused: fine if it had ended already, or was never approved.
-    if (!(e instanceof GatewayError) || e.status < 400 || e.status >= 500 || RUNNING.includes((await cashfree(c, "GET", at)).subscription_status)) throw e;
+    // Refused: fine if it had ended already.
+    if (!(e instanceof GatewayError) || e.status < 400 || e.status >= 500) throw e;
+    said = e;
   }
+  const running = RUNNING.includes((await cashfree(c, "GET", at)).subscription_status);
+  if (running && said) throw said;
+  return !running;
 }
+const STILL = "An earlier AutoPay is still running.";
 
 /** The answer of the payment company about [sub], saved; null when someone else saved one meanwhile. */
 async function look(env, c, sub) {
   const at = encodeURIComponent(sub.id);
-  const [s, list] = [await cashfree(c, "GET", `/subscriptions/${at}`), await cashfree(c, "GET", `/subscriptions/${at}/payments`)];
+  const none = (e) => {
+    // The question to make it never arrived there, so there is nothing to wait for.
+    if (e instanceof GatewayError && e.status === 404 && !sub.approved_at) return null;
+    throw e;
+  };
+  const s = (await cashfree(c, "GET", `/subscriptions/${at}`).catch(none)) ?? { subscription_status: "LINK_EXPIRED" };
+  const list = s.subscription_status === "LINK_EXPIRED" ? [] : await cashfree(c, "GET", `/subscriptions/${at}/payments`);
   const DB = env.DB, ts = nowIso(), rows = Array.isArray(list) ? list : list.payments || [];
   const stmts = [];
   let numbers = 0;
@@ -306,7 +323,8 @@ async function look(env, c, sub) {
   if (stmts.length) await DB.batch(stmts);
   const mine = (await DB.prepare("SELECT * FROM payments WHERE subscription_id = ?").bind(sub.id).all()).results || [];
   const next = stateOf(sub, { status: s.subscription_status, next_charge_at: toIso(s.next_schedule_date) }, mine, ts);
-  next.approved_at = sub.approved_at ?? (RUNNING.includes(s.subscription_status) ? ts : mine.filter((p) => p.kind === "auth" && p.status === "paid").map((p) => p.paid_at).sort()[0] ?? null);
+  // The time of the bank's own yes, not of when we heard of it.
+  next.approved_at = sub.approved_at ?? mine.filter((p) => p.kind === "auth" && p.status === "paid").map((p) => p.paid_at).sort()[0] ?? (RUNNING.includes(s.subscription_status) ? ts : null);
   if (next.status === "trial" && sub.status !== "trial") {
     // Only the first one of a person counts, however many are agreed to at once.
     await DB.prepare(`INSERT INTO trials (user_id, subscription_id, started_at) VALUES (?1, ?2, ?3)
@@ -315,9 +333,13 @@ async function look(env, c, sub) {
     const t = await DB.prepare("SELECT subscription_id FROM trials WHERE user_id = ?").bind(sub.user_id).first();
     if (t?.subscription_id !== sub.id) {
       // Only called ended when it has: otherwise it would be charged after days that nobody had.
-      await endAutoPay(c, sub.id);
+      if (!(await endAutoPay(c, sub.id))) throw new GatewayError(0, STILL);
       Object.assign(next, { status: "failed", autopay: "cancelled", next_charge_at: null });
     }
+  }
+  if (["status", "autopay", "period_start", "period_end", "next_charge_at", "approved_at"].every((k) => (next[k] ?? null) === (sub[k] ?? null))) {
+    const same = await DB.prepare("UPDATE subscriptions SET checked_at = ? WHERE id = ? AND v = ?").bind(ts, sub.id, sub.v).run();
+    return same.meta.changes ? sub : null;
   }
   const saved = await DB.prepare(`UPDATE subscriptions SET status = ?, autopay = ?, period_start = ?, period_end = ?, next_charge_at = ?, approved_at = ?, updated_at = ?, checked_at = ?, v = v + 1
     WHERE id = ? AND v = ?`).bind(next.status, next.autopay, next.period_start, next.period_end, next.next_charge_at, next.approved_at, ts, ts, sub.id, sub.v).run();
@@ -335,7 +357,7 @@ export async function reconcile(env, sub, { quiet = false, alone = false } = {})
   let now = null;
   for (let tries = 0; !now; tries++) {
     if (tries) sub = await env.DB.prepare("SELECT * FROM subscriptions WHERE id = ?").bind(sub.id).first();
-    if (tries > 4) throw new GatewayError(0, "Asked by many at once.");
+    if (tries > 9) throw new GatewayError(0, "Asked by many at once.");
     now = await look(env, c, sub);
   }
   if (now.autopay !== "active" || alone) return now;
@@ -350,22 +372,20 @@ export async function reconcile(env, sub, { quiet = false, alone = false } = {})
 
 /**
  * A person is charged for one plan only: the one their bank approved last. What was paid for an
- * earlier one stays usable. Pages that were opened and never approved are closed as well.
+ * earlier one stays usable. Payment pages that are only open are left alone: when one of them is
+ * approved, that is the last one. Both sides of a race read the same times and so agree.
  */
 async function oneAutoPay(env, c, sub) {
   const { results } = await env.DB.prepare(`SELECT * FROM subscriptions WHERE user_id = ? AND id <> ? AND provider = 'cashfree' AND mode = ?
-    AND autopay IN ('active', 'paused', 'on_hold', 'waiting') ORDER BY created_at DESC LIMIT 20`).bind(sub.user_id, sub.id, sub.mode).all();
+    AND autopay IN ('active', 'paused', 'on_hold') ORDER BY created_at DESC LIMIT 20`).bind(sub.user_id, sub.id, sub.mode).all();
   if (!results?.length) return sub;
-  const all = [sub];
-  // A page still waiting here may have been approved at the bank a moment ago.
-  for (const s of results) all.push(s.autopay === "waiting" ? await reconcile(env, s, { alone: true }) : s);
-  const when = (s) => `${s.approved_at || ""}|${s.created_at}|${s.id}`, live = (s) => ["active", "paused", "on_hold"].includes(s.autopay);
-  const stays = all.filter(live).sort((a, b) => when(a).localeCompare(when(b))).at(-1);
-  for (const old of all) {
-    if (old.id === stays?.id || ["cancelled", "none"].includes(old.autopay)) continue;
-    await endAutoPay(c, old.id);
+  const when = (s) => `${s.approved_at || ""}|${s.created_at}|${s.id}`;
+  const [stays, ...others] = [sub, ...results].sort((a, b) => when(b).localeCompare(when(a)));
+  // Known as running, and it may have ended since.
+  if (stays.id !== sub.id && !["active", "paused", "on_hold"].includes((await reconcile(env, stays, { alone: true })).autopay)) return oneAutoPay(env, c, sub);
+  for (const old of others) {
+    if (!(await endAutoPay(c, old.id))) throw new GatewayError(0, STILL);
     const now = await reconcile(env, old, { alone: true });
-    if (live(now)) throw new GatewayError(0, "An earlier AutoPay is still running.");
     if (old.id === sub.id) sub = now;
   }
   return sub;
@@ -474,7 +494,7 @@ export async function subscribe(env, user, body, origin, isAdmin) {
 export async function stopAutoPay(env, sub) {
   const c = await gatewayOf(env, sub.mode);
   if (!c) throw new GatewayError(0, "No keys for this payment.");
-  await endAutoPay(c, sub.id);
+  return endAutoPay(c, sub.id);
 }
 
 export async function handlePlan(request, env, user, path, method, isAdmin) {
@@ -565,7 +585,7 @@ async function countRefunds(DB, paymentId) {
 }
 const sendRefund = (c, subId, r) => cashfree(c, "POST", `/subscriptions/${encodeURIComponent(subId)}/refunds`,
   { subscription_id: subId, cf_payment_id: r.payment_id, refund_id: r.id, refund_amount: rupees(r.amount_paise), refund_note: r.note || "Refund", refund_speed: "STANDARD" }, r.id);
-const refused = (e) => e instanceof GatewayError && e.status >= 400 && e.status < 500 && ![401, 403, 408, 429].includes(e.status);
+const refused = (e) => e instanceof GatewayError && e.status >= 400 && e.status < 500 && ![401, 403, 408, 409, 429].includes(e.status);
 
 export async function checkRefunds(env, sub) {
   const open = (await env.DB.prepare("SELECT r.* FROM refunds r JOIN payments p ON p.id = r.payment_id WHERE p.subscription_id = ? AND r.status = 'waiting'").bind(sub.id).all()).results || [];
@@ -581,6 +601,8 @@ export async function checkRefunds(env, sub) {
       });
       status = refundStatus(now.refund_status);
     } catch (e) {
+      // It is there already under this id, only not to be seen yet.
+      if (e instanceof GatewayError && e.status === 409) continue;
       if (!refused(e)) throw e;
       status = "failed";
     }

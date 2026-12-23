@@ -500,7 +500,8 @@ export class UserData {
     this.meter.add("cf.worker.requests");
     this.meter.add("cf.do.requests");
     const policy = await this.policy(userId);
-    if (policy.suspended) return errRes("This account is paused. Write to My Bike to open it again.", 403, { suspended: true });
+    // Someone whose account is paused still sees what they pay for, and can stop it.
+    if (policy.suspended && !(path === "/api/plan" && request.method === "GET")) return errRes("This account is paused. Write to My Bike to open it again.", 403, { suspended: true });
     try {
       return await this.serve(request, url, path, userId, legacy, admin, policy);
     } finally {

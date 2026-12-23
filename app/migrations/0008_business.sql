@@ -90,7 +90,7 @@ CREATE TABLE IF NOT EXISTS subscriptions (
   trial_days INTEGER NOT NULL DEFAULT 0, trial_ends_at TEXT, period_start TEXT, period_end TEXT, next_charge_at TEXT,
   credit_days INTEGER NOT NULL DEFAULT 0, starts_after TEXT, replaces TEXT, consent_at TEXT, consent_text TEXT, reminded_for TEXT, note TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, checked_at TEXT,
   -- When the bank said yes; days given by the admin; and a number that rises with every change, so that an old answer never replaces a newer one.
-  approved_at TEXT, extra_days INTEGER NOT NULL DEFAULT 0, v INTEGER NOT NULL DEFAULT 0
+  approved_at TEXT, extra_json TEXT NOT NULL DEFAULT '[]', v INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_subscriptions_user ON subscriptions(user_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_subscriptions_status ON subscriptions(status, next_charge_at);

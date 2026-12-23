@@ -129,7 +129,16 @@ class _MyPlanScreenState extends State<MyPlanScreen> {
     await plans.load();
     if (!mounted) return;
     setState(() => _busy = false);
-    showSnack(context, r.ok ? 'AutoPay is stopped.' : r.error, error: !r.ok);
+    // The bank can take a moment; it is called stopped when it is.
+    final done = !['active', 'paused', 'on_hold'].contains(r.data['autopay']);
+    showSnack(
+        context,
+        !r.ok
+            ? r.error
+            : done
+                ? 'AutoPay is stopped.'
+                : 'Asked to stop. Look again in a few minutes.',
+        error: !r.ok);
   }
 
   Widget _currentCard(BuildContext context, Map sub) {

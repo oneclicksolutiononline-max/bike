@@ -17,6 +17,7 @@ class WhatsNew {
     'Share your vehicle with a link: see on the map where it is, and only you end the trip',
     'The petrol that is left goes down during the trip and after every trip',
     'Petrol filled into a nearly full tank is now counted correctly',
+    'The app opens with a short ride through the town to your pin',
   ];
   static const adminLines = ['Admin: also on the computer, as My Bike Studio'];
 

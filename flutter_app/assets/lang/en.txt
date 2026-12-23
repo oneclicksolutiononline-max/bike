@@ -1618,3 +1618,4 @@ Looking for GPS
 since the start
 You can lock the phone
 The trip goes on in the background. {} ends it when you bring the vehicle back.
+The app opens with a short ride through the town to your pin

@@ -21,6 +21,7 @@ import 'services/google_auth.dart';
 import 'theme.dart';
 import 'widgets/ride_map.dart';
 import 'widgets/ios_ui.dart';
+import 'widgets/opening.dart';
 import 'widgets/words.dart';
 
 void main() async {
@@ -46,6 +47,7 @@ class _MyBikeNativeAppState extends State<MyBikeNativeApp> {
 
   ThemeMode _themeMode = ThemeMode.dark;
   _Stage _stage = _Stage.starting;
+  final _opening = Opening();
 
   final _pages = GlobalKey<NavigatorState>();
   int _lents = 0;
@@ -73,9 +75,25 @@ class _MyBikeNativeAppState extends State<MyBikeNativeApp> {
 
   static String _setupKey(String userId) => 'mb_setup_done_$userId';
 
+  /// Goes on to [stage], and the opening with it.
+  void _to(_Stage stage) {
+    if (stage == _Stage.signedOut) {
+      _opening.signIn();
+    } else if (_gps.localRideId != null) {
+      // Whoever is riding looks for the trip, not for a picture.
+      _opening.drop();
+    } else {
+      _opening.through();
+    }
+    setState(() => _stage = stage);
+  }
+
   @override
   void initState() {
     super.initState();
+    _opening.begin(
+        still: WidgetsBinding.instance.platformDispatcher.accessibilityFeatures
+            .disableAnimations);
     LentTrip.channel.setMethodCallHandler((c) async {
       if (c.method == 'opened') await _lent();
     });
@@ -84,6 +102,7 @@ class _MyBikeNativeAppState extends State<MyBikeNativeApp> {
 
   @override
   void dispose() {
+    _opening.dispose();
     _gps.dispose();
     _updater.dispose();
     super.dispose();
@@ -115,12 +134,12 @@ class _MyBikeNativeAppState extends State<MyBikeNativeApp> {
     if (!mounted) return;
     googleClientId = res.data['google_client_id']?.toString() ?? googleClientId;
     if (res.isOffline) {
-      setState(() => _stage = _Stage.noConnection);
+      _to(_Stage.noConnection);
     } else if (res.ok && res.data['authenticated'] == true) {
       await _signedIn(Map<String, dynamic>.from(res.data['user'] as Map),
           existing: true);
     } else {
-      setState(() => _stage = _Stage.signedOut);
+      _to(_Stage.signedOut);
     }
   }
 
@@ -156,7 +175,7 @@ class _MyBikeNativeAppState extends State<MyBikeNativeApp> {
     _sync = SyncEngine(_api);
     unawaited(LocalDb.tidyTrips());
     unawaited(BackupService.tidy());
-    setState(() => _stage = prefs.getBool(_setupKey(_account.id)) == true
+    _to(prefs.getBool(_setupKey(_account.id)) == true
         ? _Stage.ready
         : _Stage.setup);
     unawaited(_sync.flush());
@@ -177,7 +196,7 @@ class _MyBikeNativeAppState extends State<MyBikeNativeApp> {
 
   void _sessionExpired() {
     if (!mounted || _gps.localRideId != null) return;
-    setState(() => _stage = _Stage.signedOut);
+    _to(_Stage.signedOut);
   }
 
   Future<void> _signOut() async {
@@ -185,7 +204,7 @@ class _MyBikeNativeAppState extends State<MyBikeNativeApp> {
     await _api.clearSession();
     await _account.clear();
     await AppLock.reset();
-    if (mounted) setState(() => _stage = _Stage.signedOut);
+    if (mounted) _to(_Stage.signedOut);
   }
 
   @override
@@ -202,9 +221,12 @@ class _MyBikeNativeAppState extends State<MyBikeNativeApp> {
               theme: BikeTheme.light(),
               darkTheme: BikeTheme.dark(),
               themeMode: _themeMode,
-              builder: (_, child) => _stage == _Stage.starting
-                  ? child!
-                  : AppLockGate(active: _stage == _Stage.ready, child: child!),
+              builder: (_, child) => OpeningLayer(
+                  clock: _opening,
+                  child: _stage == _Stage.starting
+                      ? child!
+                      : AppLockGate(
+                          active: _stage == _Stage.ready, child: child!)),
               home: switch (_stage) {
                 _Stage.starting => const Scaffold(
                     body:
@@ -212,6 +234,7 @@ class _MyBikeNativeAppState extends State<MyBikeNativeApp> {
                 _Stage.noConnection => _NoConnection(onRetry: _boot),
                 _Stage.signedOut => LoginScreen(
                     api: _api,
+                    town: _opening,
                     onSignedIn: _signedIn,
                   ),
                 _Stage.setup => SetupGuide(api: _api, onDone: _setupDone),

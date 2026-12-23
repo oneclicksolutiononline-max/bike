@@ -10,7 +10,9 @@ export async function askGoogle(at, done, look) {
     await script();
     google.accounts.id.initialize({ client_id: app.google, callback: (r) => done(r.credential), ux_mode: "popup", itp_support: true });
     at.replaceChildren();
-    google.accounts.id.renderButton(at, { theme: look || (document.documentElement.dataset.theme === "dark" ? "filled_black" : "outline"), size: "large", shape: "pill", width: Math.min(360, at.clientWidth || 320), text: "continue_with", locale: lang });
+    // The empty place is not drawn yet, so the room is that of the column it stands in.
+    const col = getComputedStyle(at.parentElement), room = at.clientWidth || at.parentElement.clientWidth - parseFloat(col.paddingLeft) - parseFloat(col.paddingRight);
+    google.accounts.id.renderButton(at, { theme: look || (document.documentElement.dataset.theme === "dark" ? "filled_black" : "outline"), size: "large", shape: "pill", width: Math.min(400, Math.floor(room)), text: "continue_with", locale: lang });
     return true;
   } catch { return false; }
 }

@@ -1,7 +1,7 @@
 // My Bike Studio: where the one who runs My Bike sees and steers all of it. The server lets only
 // the Super Admin at these addresses; this file only decides what is drawn.
 import { app, ApiError, call, forget, go, h, html, hush, Icon, LANGUAGES, lang, listen, media, news, own, paint, render, setLang, useApp, useEffect, useGet, useState } from "./core.js";
-import { Button, Chips, Empty, IconButton, Wait } from "./ui.js";
+import { Button, Empty, IconButton, Wait } from "./ui.js";
 import Login from "./p-login.js";
 
 const PAGES = [
@@ -56,7 +56,8 @@ export async function signOut() {
 }
 const signedIn = (user) => { forget(); app.set({ user }); listen(); };
 const Not = () => html`<div class="login"><div class="art" /><div class="box"><img src="/w/icon.webp" alt="" width="64" height="64" /><h1>Studio is only for the owner of My Bike</h1><p class="muted">${`You are signed in as ${own(app.user.email)}. This account has no access here.`}</p><div class="acts"><${Button} kind="main" onClick=${signOut}>Use another account<//></div></div></div>`;
-export const LanguagePick = () => html`<${Chips} of=${LANGUAGES.map(([c, n]) => [c, own(n)])} at=${lang} pick=${async (c) => { await setLang(c); app.set({}); }} />`;
+export const LanguagePick = () => html`<label class="lang"><${Icon} n="globe" s=${18} /><select aria-label="Language" value=${lang} onChange=${async (e) => { await setLang(e.target.value); app.set({}); }}>
+  ${LANGUAGES.map(([c, n]) => html`<option key=${c} value=${c} lang=${c} selected=${c === lang}>${own(n)}</option>`)}</select><${Icon} n="down" s=${16} /></label>`;
 
 function Root() {
   const a = useApp();

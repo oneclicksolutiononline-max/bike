@@ -11,6 +11,7 @@ import { made } from "./make-app-samples.mjs";
 const { chromium } = createRequire(import.meta.url)("playwright");
 const PAGES = ["", "people", "PERSON", "plans", "opens", "payments", "money", "bills", "limits", "storage", "keys", "app", "health", "record", "you"];
 const { url, env, close } = await serve(), person = made.people[0], db = made.accounts;
+env.GOOGLE_CLIENT_ID = "test.apps.googleusercontent.com";
 console.log = () => {};
 const say = (t) => process.stdout.write(`${t}\n`), browser = await chromium.launch();
 const open = async ({ lang = "en", width = 1280, theme = "light", who = "" } = {}) => {
@@ -140,12 +141,14 @@ const acts = async () => {
 };
 
 /** The sign-in page: the film first, the form in its light, and never a form that stays away. */
+// What Google's own script does here: a button in the place it is given.
+const google = (r) => r.fulfill({ contentType: "text/javascript", body: `window.google={accounts:{id:{initialize(o){this.o=o},renderButton(at,o){const b=document.createElement("button");b.type="button";b.textContent="Continue with Google";b.style.cssText="display:flex;align-items:center;justify-content:center;gap:10px;width:"+o.width+"px;max-width:100%;height:44px;border-radius:22px;border:1px solid #dadce0;background:#fff;color:#3c4043;font:500 14px Roboto,Arial,sans-serif;cursor:pointer";b.insertAdjacentHTML("afterbegin",'<svg width="18" height="18" viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.5 0 6.7 1.2 9.2 3.6l6.9-6.9C35.9 2.4 30.5 0 24 0 14.6 0 6.5 5.4 2.6 13.2l8 6.2C12.4 13.7 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M47 24.6c0-1.6-.2-3.1-.4-4.6H24v9h12.9c-.6 3-2.2 5.5-4.8 7.2l7.7 6C44.4 38 47 32 47 24.6z"/><path fill="#FBBC05" d="M10.5 28.6a14.500 14.500 0 0 1 0-9.200l-8-6.200a24 24 0 0 0 0 21.600z"/><path fill="#34A853" d="M24 48c6.500 0 11.900-2.100 15.900-5.800l-7.700-6c-2.200 1.500-4.900 2.300-8.200 2.300-6.300 0-11.600-4.200-13.500-9.900l-8 6.200C6.500 42.600 14.600 48 24 48z"/></svg>');b.onclick=()=>this.o.callback({credential:"proof"});at.append(b)}}}}` });
 const door = async () => {
   const at = async (o, more) => {
     const c = await browser.newContext({ viewport: { width: 1280, height: 720 }, ...o }), p = await c.newPage(), wrong = [];
     p.setDefaultTimeout(12000);
     p.on("pageerror", (e) => wrong.push(e.message));
-    await c.route(/accounts\.google\.com/, (r) => r.abort());
+    await c.route(/accounts\.google\.com/, google);
     if (more) await more(c);
     await p.goto(`${url}/studio`);
     await p.locator(".login").waitFor();
@@ -161,8 +164,12 @@ const door = async () => {
   await lit(p);
   assert.ok(await p.evaluate(() => { const v = document.querySelector("video"); return v.currentTime > 5 && !v.ended; }));
   await email(p).fill("asha@example.com");
+  // Google stands above the address, and its proof goes to the server.
+  const asked = p.waitForRequest(/api\/auth\/google/);
+  await p.getByRole("button", { name: "Continue with Google" }).click();
+  assert.deepEqual((await asked).postDataJSON(), { id_token: "proof" });
   // Not again for another language.
-  await p.getByRole("button", { name: "मराठी" }).click();
+  await p.getByRole("combobox", { name: "Language" }).selectOption("mr");
   await p.getByRole("button", { name: "ईमेलवर कोड पाठवा" }).waitFor();
   assert.equal(await p.locator("video").count(), 0);
   assert.deepEqual(wrong, []);

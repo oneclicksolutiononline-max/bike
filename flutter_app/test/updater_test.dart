@@ -45,22 +45,30 @@ void main() {
     }));
     expect(sent, '"x"');
     expect(second.availableUpdate?.versionCode, 90000);
-    expect(second.showBanner, isTrue);
+    expect(second.canOffer, isTrue);
   });
 
-  test('"Later" hides that version until a manual check', () async {
-    MockClient client() =>
-        MockClient((_) async => http.Response(_manifest(90000), 200));
+  test('"Later" is until the app is opened again', () async {
+    var asked = 0;
+    MockClient client() => MockClient((_) async {
+          asked++;
+          return http.Response(_manifest(90000), 200);
+        });
     final u = _service();
     await u.checkForUpdate(client: client());
-    await u.dismissUpdate();
+    expect(u.canOffer, isTrue);
+    // Nothing covers the pages before the person has said yes.
     expect(u.showBanner, isFalse);
+    await u.dismissUpdate();
+    expect(u.canOffer, isFalse);
 
+    // Opening the app always looks, however short ago the last time was.
     final restarted = _service();
+    await restarted.init();
     await restarted.checkForUpdate(client: client());
-    expect(restarted.showBanner, isFalse);
-    await restarted.checkForUpdate(manual: true, client: client());
-    expect(restarted.showBanner, isTrue);
+    expect([asked, restarted.canOffer], [1, false]);
+    await restarted.checkForUpdate(opening: true, client: client());
+    expect([asked, restarted.canOffer], [2, true]);
   });
 
   test('a failed background check stays silent', () async {

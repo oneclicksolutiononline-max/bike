@@ -17,10 +17,21 @@ import '../widgets/update_banner.dart';
 import 'ride_actions.dart';
 import 'tabs/transactions_tab.dart';
 import 'tabs/home_tab.dart';
-import 'profile_screen.dart' show Avatar;
+import 'profile_screen.dart';
 import 'tabs/profile_tab.dart';
 import 'tabs/reports_tab.dart';
 import 'tabs/trips_tab.dart';
+import '../state/sufi_chat.dart';
+import '../widgets/shell_actions.dart';
+import '../widgets/update_sheet.dart';
+import '../widgets/ios_ui.dart';
+import 'app_lock_screen.dart';
+import 'garage_screens.dart';
+import 'garage_sheets.dart';
+import 'route_screen.dart';
+import 'search_screen.dart';
+import 'sufi_screen.dart';
+import 'updates_screen.dart';
 
 /// Five tabs, each with its own navigation stack.
 ///
@@ -73,6 +84,97 @@ class _HomeShellState extends State<HomeShell>
   late final RideActions _actions = RideActions(_store, widget.gps,
       begin: _beginTo, showTrip: () => _goTo(0));
 
+  // ---------- Sufi ----------
+  late final _sufi = SufiChat(store: _store, account: widget.account);
+
+  void _askSufi() => unawaited(
+      Navigator.of(context, rootNavigator: true).push(CupertinoPageRoute<void>(
+          fullscreenDialog: true,
+          title: 'Sufi',
+          builder: (c) => SufiScreen(
+              chat: _sufi,
+              goTo: (b) {
+                Navigator.pop(c);
+                _follow(b);
+              }))));
+
+  /// Opens what one of Sufi's buttons stands for.
+  void _follow(SufiButtonTo b) {
+    const tabs = ['home', 'trips', 'transactions', 'reports', 'profile'];
+    final page = b.page;
+    final tab = tabs.indexOf(page ?? 'home');
+    final within = switch (page) {
+      'details' ||
+      'vehicles' ||
+      'documents' ||
+      'service' ||
+      'alerts' ||
+      'app_lock' ||
+      'updates' =>
+        4,
+      _ => tab < 0 ? _tab : tab,
+    };
+    _goTo(within);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final c = _navKeys[within].currentContext;
+      if (c == null) return;
+      void push(String title, Widget w) => unawaited(
+          pushPage(_navKeys[within].currentState!.overlay!.context, title, w));
+      if (b.place case final to?) {
+        return push(
+            'Where to?',
+            RouteScreen(
+                actions: _actions,
+                to: Place(label: to.name, lat: to.lat, lng: to.lng),
+                from: GpsWarmup.fresh));
+      }
+      switch (page) {
+        case 'details':
+          push('My details',
+              ProfileScreen(account: widget.account, store: _store));
+        case 'vehicles':
+          push('Vehicles', VehiclesScreen(store: _store));
+        case 'documents':
+          push('Documents', DocumentsScreen(store: _store));
+        case 'service':
+          push('Service', ServicesScreen(store: _store));
+        case 'alerts':
+          push('Alerts', AlertsScreen(store: _store));
+        case 'app_lock':
+          push('App lock', const AppLockScreen());
+        case 'updates':
+          push('Updates',
+              UpdatesScreen(updater: widget.updater, actions: _actions));
+        case 'scan_bill':
+          _actions.scanBill(c);
+        case 'voice_entry':
+          _actions.voiceEntry(c);
+        case 'add_petrol':
+          _actions.addFuel(c);
+        case 'add_maintenance':
+          _actions.addMaintenance(c);
+        case 'add_income':
+          _actions.addIncome(c);
+        case 'add_expense':
+          _actions.addExpense(c);
+        case 'add_document':
+          openDocumentSheet(c, _store);
+      }
+    });
+  }
+
+  // ---------- Updates ----------
+  bool _offering = false;
+
+  /// Once each time the app is opened, never during a trip.
+  Future<void> _offerUpdate() async {
+    if (_offering || !widget.updater.canOffer || _actions.recordingHere) return;
+    _offering = true;
+    await WidgetsBinding.instance.endOfFrame;
+    if (mounted) await showUpdateSheet(context, widget.updater);
+    _offering = false;
+  }
+
   void _beginTo(Place to, RouteOption? way) {
     _goTo(0);
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -98,6 +200,8 @@ class _HomeShellState extends State<HomeShell>
     _startUpdateTimer();
     _warmUp();
     widget.gps.addListener(_warmUp);
+    widget.updater.addListener(_offerUpdate);
+    unawaited(_offerUpdate());
     widget.gps.endRequested.addListener(_endFromNotification);
     WidgetsBinding.instance
         .addPostFrameCallback((_) => widget.gps.checkEndRequest());
@@ -132,6 +236,8 @@ class _HomeShellState extends State<HomeShell>
     _updateTimer?.cancel();
     widget.gps.endRequested.removeListener(_endFromNotification);
     widget.gps.removeListener(_warmUp);
+    widget.updater.removeListener(_offerUpdate);
+    _sufi.dispose();
     GpsWarmup.stop();
     _store.dispose();
     _theme.dispose();
@@ -146,6 +252,7 @@ class _HomeShellState extends State<HomeShell>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _store.startLive();
+      widget.updater.backInApp();
       _away = _warm = false;
       _warmUp();
       _startUpdateTimer();
@@ -155,6 +262,8 @@ class _HomeShellState extends State<HomeShell>
       unawaited(widget.gps.checkEndRequest());
     } else if (state == AppLifecycleState.paused) {
       _store.stopLive();
+      unawaited(widget.updater
+          .installWhileAway(isRideActive: _actions.recordingHere));
       _away = true;
       _warmUp();
       _updateTimer?.cancel();
@@ -255,57 +364,65 @@ class _HomeShellState extends State<HomeShell>
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _onBack();
       },
-      child: Scaffold(
-        extendBody: true,
-        body: AnimatedBuilder(
-            animation: _arrive,
-            builder: (_, child) {
-              final v = Curves.easeOutCubic.transform(_arrive.value);
-              return Opacity(
-                  opacity: .3 + .7 * v,
-                  child: Transform.translate(
-                      offset: Offset(0, 14 * (1 - v)), child: child));
-            },
-            child: IndexedStack(
-              index: _tab,
-              children: [
-                for (int i = 0; i < _count; i++)
-                  TickerMode(
-                    enabled: i == _tab,
-                    child: !_built.contains(i)
-                        ? const SizedBox.shrink()
-                        : Navigator(
-                            key: _navKeys[i],
-                            observers: [_heroes[i]],
-                            onGenerateInitialRoutes: (_, __) => [
-                              CupertinoPageRoute(
-                                  title: titles[i], builder: (_) => _root(i)),
-                            ],
-                          ),
-                  ),
-              ],
-            )),
-        bottomNavigationBar: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListenableBuilder(
-              listenable: widget.gps,
-              builder: (_, __) => UpdateBanner(
-                  updater: widget.updater,
-                  isRideActive: _actions.recordingHere),
-            ),
-            ListenableBuilder(
-              listenable: Listenable.merge([widget.updater, widget.account]),
-              builder: (_, __) => _TabBar(
-                account: widget.account,
+      child: ShellActions(
+        askSufi: _askSufi,
+        search: (c) => openSearch(c,
+            store: _store,
+            actions: _actions,
+            account: widget.account,
+            goTo: _goTo),
+        child: Scaffold(
+          extendBody: true,
+          body: AnimatedBuilder(
+              animation: _arrive,
+              builder: (_, child) {
+                final v = Curves.easeOutCubic.transform(_arrive.value);
+                return Opacity(
+                    opacity: .3 + .7 * v,
+                    child: Transform.translate(
+                        offset: Offset(0, 14 * (1 - v)), child: child));
+              },
+              child: IndexedStack(
                 index: _tab,
-                labels: titles,
-                badgeOnLast: widget.updater.availableUpdate != null,
-                onTap: _select,
-                onAdd: _add,
+                children: [
+                  for (int i = 0; i < _count; i++)
+                    TickerMode(
+                      enabled: i == _tab,
+                      child: !_built.contains(i)
+                          ? const SizedBox.shrink()
+                          : Navigator(
+                              key: _navKeys[i],
+                              observers: [_heroes[i]],
+                              onGenerateInitialRoutes: (_, __) => [
+                                CupertinoPageRoute(
+                                    title: titles[i], builder: (_) => _root(i)),
+                              ],
+                            ),
+                    ),
+                ],
+              )),
+          bottomNavigationBar: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListenableBuilder(
+                listenable: widget.gps,
+                builder: (_, __) => UpdateBanner(
+                    updater: widget.updater,
+                    isRideActive: _actions.recordingHere),
               ),
-            ),
-          ],
+              ListenableBuilder(
+                listenable: Listenable.merge([widget.updater, widget.account]),
+                builder: (_, __) => _TabBar(
+                  account: widget.account,
+                  index: _tab,
+                  labels: titles,
+                  badgeOnLast: widget.updater.availableUpdate != null,
+                  onTap: _select,
+                  onAdd: _add,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

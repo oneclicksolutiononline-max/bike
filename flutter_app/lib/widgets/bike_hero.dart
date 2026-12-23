@@ -3,6 +3,7 @@ import '../api_client.dart';
 import '../theme.dart';
 import '../utils.dart';
 import 'motion.dart';
+import 'media_image.dart';
 
 /// The bike and how far its petrol lasts: a bright showroom in light mode, a
 /// dark studio with the headlight on in dark mode, or the owner's own photo.
@@ -272,8 +273,9 @@ class BikeHero extends StatelessWidget {
             duration: const Duration(milliseconds: 2600),
             curve: Curves.easeOutCubic,
             builder: (_, v, child) => Transform.scale(scale: v, child: child),
-            child: _tap(Image.network(api.mediaUrl(photoKey!),
-                headers: api.mediaHeaders(),
+            child: _tap(Image(
+                image: MediaImage(api, photoKey!),
+                gaplessPlayback: true,
                 fit: BoxFit.cover,
                 errorBuilder: (_, __, ___) => Container(
                     color: BikeColors.darkSurface,

@@ -10,6 +10,7 @@ import 'camera_screen.dart';
 import 'crop_screen.dart';
 import 'modals.dart' show showBikeSheet;
 import 'profile_fields.dart';
+import '../widgets/media_image.dart';
 
 class Avatar extends StatelessWidget {
   final Account account;
@@ -38,8 +39,9 @@ class Avatar extends StatelessWidget {
                 colors: [Color(0xFF5B7488), Color(0xFF1A2732)])),
         child: key == null
             ? letters
-            : Image.network(account.api.mediaUrl(key),
-                headers: account.api.mediaHeaders(),
+            : Image(
+                image: MediaImage(account.api, key),
+                gaplessPlayback: true,
                 fit: BoxFit.cover,
                 errorBuilder: (_, __, ___) => letters),
       ),

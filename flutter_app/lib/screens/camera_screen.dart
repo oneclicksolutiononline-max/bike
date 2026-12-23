@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import '../theme.dart';
 import '../widgets/ios_ui.dart';
+import '../services/app_lock.dart';
 
 /// Takes a photo inside the app and returns it, or null after Back.
 ///
@@ -101,6 +102,7 @@ class _CameraScreenState extends State<CameraScreen>
   }
 
   Future<void> _gallery() async {
+    AppLock.excuseOnce();
     final x = await ImagePicker().pickImage(
         source: ImageSource.gallery, maxWidth: 2000, imageQuality: 85);
     if (x != null && mounted) Navigator.pop(context, File(x.path));

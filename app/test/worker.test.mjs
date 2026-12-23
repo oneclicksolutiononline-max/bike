@@ -1376,6 +1376,7 @@ test("signing out everywhere works at once without asking the accounts database 
   const a = await newPerson(ctx, "a@example.com");
   const phone = new Phone(env, a.cookie);
   await phone.get("/api/items");
+  await phone.get("/api/dashboard");
   let asked = 0;
   const prepare = env.DB.prepare;
   env.DB.prepare = (q) => { asked++; return prepare(q); };
@@ -1425,4 +1426,139 @@ test("months, newest readings and newest trips are found by an index", async () 
   assert.match(plan("SELECT SUM(distance_m) FROM rides WHERE bike_id = ? AND business_date >= ? AND business_date < ?", "b", "2026-12", "2026-12~"), /SEARCH rides USING INDEX idx_rides_bike_date \(bike_id=\? AND business_date>\? AND business_date<\?\)/);
   assert.match(plan("SELECT * FROM readings WHERE bike_id = ? ORDER BY odo_m DESC, reading_at DESC LIMIT 1", "b"), /USING INDEX idx_readings_bike_odo \(bike_id=\?\)$/);
   assert.match(plan("SELECT id FROM rides WHERE bike_id = ? ORDER BY start_at DESC LIMIT 5", "b"), /USING (COVERING )?INDEX idx_rides_bike_start \(bike_id=\?\)$/);
+});
+
+// ---------- Sufi and the owner's keys ----------
+/** Answers as Claude would, one after another, and keeps what was asked. */
+async function withClaude(answers, run) {
+  const asked = [], orig = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    assert.match(String(url), /^https:\/\/api\.anthropic\.com\//);
+    asked.push({ key: init.headers["x-api-key"], ...JSON.parse(init.body) });
+    const next = answers.shift();
+    const a = typeof next === "function" ? next(asked.at(-1)) : next;
+    if (a?.http) return new Response(JSON.stringify({ error: { message: a.message || "no" } }), { status: a.http });
+    return new Response(JSON.stringify(Array.isArray(a)
+      ? { stop_reason: "tool_use", content: a.map(([name, input], i) => ({ type: "tool_use", id: `t${asked.length}_${i}`, name, input })) }
+      : { stop_reason: a?.stop || "end_turn", content: [{ type: "text", text: a?.text ?? a ?? "OK" }] }));
+  };
+  try { await run(asked); } finally { globalThis.fetch = orig; }
+}
+const resultsOf = (req) => req.messages.at(-1).content.map((r) => (r.is_error ? `error: ${r.content}` : r.content));
+
+async function ownerWithKey(ctx) {
+  const cookie = await authCookie(ctx.env);
+  const step = (await callApi(ctx.env, "POST", "/api/auth/verify-pin", { cookie, body: { pin: "1234" } })).json.step_up_token;
+  const r = await callApi(ctx.env, "PUT", "/api/integrations/anthropic", { cookie, headers: { "X-Step-Up-Token": step }, body: { api_key: "sk-ant-owner-key-1234567890", skip_probe: true } });
+  assert.equal(r.status, 200, r.text);
+  return cookie;
+}
+
+test("everyone uses the owner's key, but only the owner sees or changes keys", async () => {
+  const ctx = await setupEnv();
+  const { env } = ctx;
+  const owner = await ownerWithKey(ctx);
+  const guest = await newPerson(ctx, "guest@example.com");
+  assert.equal((await callApi(env, "GET", "/api/auth/status", { cookie: owner })).json.user.admin, true);
+  assert.equal((await callApi(env, "GET", "/api/auth/status", { cookie: guest.cookie })).json.user.admin, false);
+  for (const [m, p, body] of [["GET", "/api/integrations"], ["PUT", "/api/integrations/anthropic", { api_key: "sk-ant-other-key-123456789" }], ["POST", "/api/integrations/anthropic/test", {}], ["POST", "/api/integrations/anthropic/toggle", { enabled: false }], ["DELETE", "/api/integrations/anthropic"], ["PUT", "/api/ai/settings", { enabled: false }]]) {
+    assert.equal((await callApi(env, m, p, { cookie: guest.cookie, body })).status, 403, `${m} ${p}`);
+  }
+  // The way keys travel inside the server cannot be reached from outside.
+  assert.equal((await callApi(env, "GET", "/internal/keys", { cookie: guest.cookie, headers: { "X-Internal-User": "usr_owner" } })).status, 404);
+  const status = await callApi(env, "GET", "/api/ai/status", { cookie: guest.cookie });
+  assert.deepEqual([status.json.claude_configured, status.json.limit, status.json.masked_key, status.json.key_source], [true, 30, undefined, undefined]);
+  await withClaude(["Hi"], async (asked) => {
+    const r = await callApi(env, "POST", "/api/sufi/ask", { cookie: guest.cookie, body: { text: "hello" } });
+    assert.equal(r.json.message.text, "Hi", r.text);
+    assert.equal(asked[0].key, "sk-ant-owner-key-1234567890");
+    assert.ok(!r.text.includes("sk-ant"));
+    assert.equal(r.json.left_today, 29);
+  });
+  ctx.dbOf(guest.id).prepare("UPDATE app_config SET value = '30' WHERE key = 'ai_used_today'").run();
+  await withClaude([], async () => {
+    assert.equal((await callApi(env, "POST", "/api/sufi/ask", { cookie: guest.cookie, body: { text: "again" } })).status, 429);
+  });
+  // A refused key is the owner's matter; nobody else is told about it.
+  await withClaude([{ http: 401 }, { http: 401 }], async () => {
+    ctx.dbOf(guest.id).prepare("UPDATE app_config SET value = '0' WHERE key = 'ai_used_today'").run();
+    assert.doesNotMatch((await callApi(env, "POST", "/api/sufi/ask", { cookie: guest.cookie, body: { text: "x" } })).json.error, /key/i);
+    assert.match((await callApi(env, "POST", "/api/sufi/ask", { cookie: owner, body: { text: "x" } })).json.error, /key/i);
+  });
+});
+
+test("Sufi reads the records, prepares entries without saving, and remembers", async () => {
+  const ctx = await setupEnv();
+  const { env, db } = ctx;
+  const cookie = await ownerWithKey(ctx);
+  const bike = (await callApi(env, "POST", "/api/bikes", { cookie, body: { name: "Shine", distance_mode: "gps_only", default_fuel_price: 105.4, expected_mileage_kmpl: 50 } })).json.id;
+  await callApi(env, "POST", "/api/income", { cookie, body: { bike_id: bike, source: "Rapido", amount: 614, business_date: dayOf(0) } });
+  await callApi(env, "POST", "/api/documents", { cookie, body: { bike_id: bike, doc_type: "PUC", title: "PUC", doc_number: "SECRET-77", expiry_date: dayOf(-21) } });
+  const ask = (text, more = {}) => callApi(env, "POST", "/api/sufi/ask", { cookie, body: { text, bike_id: bike, name: "Asha", ...more } });
+  let chat, entry, message;
+  await withClaude([
+    [["records", { what: "overview" }], ["records", { what: "money" }], ["records", { what: "documents" }], ["records", { what: "report", from: dayOf(6), to: dayOf(0) }], ["records", { what: "trips" }], ["records", { what: "service" }], ["records", { what: "names" }], ["records", { what: "places" }], ["search_records", { words: "rapido" }]],
+    [["prepare_entry", { kind: "petrol", amount: 500 }], ["prepare_entry", { kind: "income", amount: 90 }], ["show_figures", { rows: [{ label: "Income", value: "₹614" }] }], ["remember", { fact: "Goes to Pune on Saturdays" }], ["find_places", { kind: "gas_station" }], ["offer_page", { page: "trips", label: "Trips" }], ["offer_page", { page: "nowhere", label: "x" }], ["drop_tables", {}]],
+    "₹614 came in.",
+  ], async (asked) => {
+    const r = await ask("How much came in? Add 500 petrol");
+    assert.equal(r.status, 200, r.text);
+    const [seen, made] = [resultsOf(asked[1]), resultsOf(asked[2])];
+    const over = JSON.parse(seen[0]);
+    assert.deepEqual([over.this_month.income, over.petrol_price, over.bikes[0].name], [614, 105.4, "Shine"]);
+    assert.equal(JSON.parse(seen[1]).entries[0].title, "Rapido");
+    assert.ok(!seen.join().includes("SECRET-77") && seen[2].includes("PUC"));
+    assert.ok(seen.every((x) => !x.startsWith("error")), seen.join("\n"));
+    assert.equal(JSON.parse(seen[8]).found[0].title, "Rapido");
+    assert.deepEqual(made.map((x) => x.startsWith("error")), [false, true, false, false, true, false, true, true]);
+    ({ message, chat } = r.json);
+    [entry] = message.entries;
+    assert.deepEqual([message.entries.length, message.cards.length, message.buttons, message.remembered], [1, 1, [{ page: "trips", label: "Trips" }], ["Goes to Pune on Saturdays"]]);
+    assert.deepEqual([entry.path, entry.body.amount, entry.body.qty_l, entry.saved], ["/api/fuel", 500, 4.744, false]);
+    // The same tools and instructions each time, so they can be reused by the API.
+    assert.deepEqual(asked[0].tools, asked[2].tools);
+    assert.equal(asked[0].system[0].text, asked[2].system[0].text);
+  });
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM fuel_logs").get().n, 0);
+  const saved = await callApi(env, "POST", entry.path, { cookie, body: entry.body });
+  assert.equal(saved.status, 201, saved.text);
+  assert.equal((await callApi(env, "POST", "/api/sufi/saved", { cookie, body: { message_id: message.id, entry_id: entry.id } })).status, 200);
+
+  await withClaude(["Yes.", "New."], async (asked) => {
+    assert.equal((await ask("Is it saved?", { chat_id: chat.id })).json.chat.id, chat.id);
+    assert.equal(asked[0].messages.length, 3);
+    assert.match(asked[0].messages[1].content, /prepared entry: Petrol.*saved by the rider/);
+    // A new chat starts empty, but what she remembers stays.
+    const other = await ask("Hello");
+    assert.notEqual(other.json.chat.id, chat.id);
+    assert.equal(asked[1].messages.length, 1);
+    assert.match(asked[1].system[1].text, /Goes to Pune on Saturdays/);
+  });
+  const all = (await callApi(env, "GET", "/api/sufi", { cookie })).json;
+  assert.deepEqual([all.chats.length, all.memory.length, all.ready, all.left_today], [2, 1, true, null]);
+  assert.equal((await callApi(env, "GET", `/api/sufi/chats/${chat.id}`, { cookie })).json.messages[1].entries[0].saved, true);
+
+  // Nobody else sees any of it.
+  const guest = await newPerson(ctx, "guest@example.com");
+  assert.deepEqual((await callApi(env, "GET", "/api/sufi", { cookie: guest.cookie })).json.chats, []);
+  assert.deepEqual((await callApi(env, "GET", `/api/sufi/chats/${chat.id}`, { cookie: guest.cookie })).json.messages, []);
+
+  await callApi(env, "DELETE", `/api/sufi/memory/${all.memory[0].id}`, { cookie });
+  await callApi(env, "DELETE", `/api/sufi/chats/${chat.id}`, { cookie });
+  const left = (await callApi(env, "GET", "/api/sufi", { cookie })).json;
+  assert.deepEqual([left.chats.length, left.memory.length], [1, 0]);
+});
+
+test("Sufi never runs in circles and says so when there is no answer", async () => {
+  const ctx = await setupEnv();
+  const cookie = await ownerWithKey(ctx);
+  const ask = (text) => callApi(ctx.env, "POST", "/api/sufi/ask", { cookie, body: { text } });
+  await withClaude(Array(8).fill((req) => (req.tool_choice?.type === "none" ? "Enough." : [["records", { what: "names" }]])), async (asked) => {
+    assert.equal((await ask("loop")).json.message.text, "Enough.");
+    assert.equal(asked.length, 8);
+  });
+  await withClaude([{ stop: "refusal", text: "" }], async () => assert.equal((await ask("bad")).status, 502));
+  // What failed leaves nothing behind.
+  assert.equal((await callApi(ctx.env, "GET", "/api/sufi", { cookie })).json.chats.length, 1);
+  assert.equal((await ask("   ")).status, 400);
 });

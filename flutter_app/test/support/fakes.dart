@@ -160,7 +160,9 @@ class FakeApi extends BikeApi {
 
   @override
   Future<ApiResult> send(String method, String path,
-      {Map<String, dynamic>? body, String? idemKey}) async {
+      {Map<String, dynamic>? body,
+      String? idemKey,
+      Duration timeout = const Duration(seconds: 25)}) async {
     writes.add('$method $path');
     bodies[path] = body ?? const {};
     if (offline) {

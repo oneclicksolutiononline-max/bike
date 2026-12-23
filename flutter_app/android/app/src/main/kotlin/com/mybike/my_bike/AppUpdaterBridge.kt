@@ -145,7 +145,8 @@ object AppUpdaterBridge {
             setAppPackageName(context.packageName)
             setSize(file.length())
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED)
+                // Android still asks when it wants to; the app only says it need not.
+                setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
             }
         }
 

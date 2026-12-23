@@ -16,7 +16,12 @@ class Reveal extends StatefulWidget {
   State<Reveal> createState() => _RevealState();
 }
 
-class _RevealState extends State<Reveal> with SingleTickerProviderStateMixin {
+class _RevealState extends State<Reveal>
+    with SingleTickerProviderStateMixin, AutomaticKeepAliveClientMixin {
+  // Scrolled away and back it stays as it was, instead of arriving again.
+  @override
+  bool get wantKeepAlive => true;
+
   late final int _wait = widget.index.clamp(0, 7) * 55;
   late final _c = AnimationController(
       vsync: this, duration: Duration(milliseconds: 460 + _wait));
@@ -42,15 +47,18 @@ class _RevealState extends State<Reveal> with SingleTickerProviderStateMixin {
   }
 
   @override
-  Widget build(BuildContext context) => FadeTransition(
-        opacity: _t,
-        child: AnimatedBuilder(
-          animation: _t,
-          builder: (_, child) => Transform.translate(
-              offset: Offset(0, 26 * (1 - _t.value)), child: child),
-          child: widget.child,
-        ),
-      );
+  Widget build(BuildContext context) {
+    super.build(context);
+    return FadeTransition(
+      opacity: _t,
+      child: AnimatedBuilder(
+        animation: _t,
+        builder: (_, child) => Transform.translate(
+            offset: Offset(0, 26 * (1 - _t.value)), child: child),
+        child: widget.child,
+      ),
+    );
+  }
 }
 
 /// A figure that counts up to its value, and on to a new one when it changes.

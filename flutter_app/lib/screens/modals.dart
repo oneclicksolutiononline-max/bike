@@ -12,6 +12,7 @@ import '../utils.dart';
 import '../widgets/ios_ui.dart';
 import 'crop_screen.dart';
 import 'camera_screen.dart';
+import '../widgets/media_image.dart';
 
 export '../widgets/ios_ui.dart' show showSnack;
 
@@ -796,8 +797,8 @@ class _BikePhotoState extends State<_BikePhoto> {
                     ? Padding(
                         padding: const EdgeInsets.all(6),
                         child: Image.asset('assets/bike/bike.webp'))
-                    : Image.network(widget.api.mediaUrl(_key!),
-                        headers: widget.api.mediaHeaders(),
+                    : Image(
+                        image: MediaImage(widget.api, _key!),
                         fit: BoxFit.cover,
                         errorBuilder: (_, __, ___) =>
                             Image.asset('assets/bike/bike.webp')),

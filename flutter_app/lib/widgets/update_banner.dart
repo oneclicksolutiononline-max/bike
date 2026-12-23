@@ -2,7 +2,6 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import '../services/updater_service.dart';
 import '../theme.dart';
-import 'ios_ui.dart';
 
 /// Card above the tab bar that takes an update from "available" to
 /// "installed" without leaving the current page.
@@ -21,8 +20,31 @@ class UpdateBanner extends StatelessWidget {
         final news = updater.whatsNewBanner;
         // Never cover the ride controls.
         final show = !isRideActive && (news != null || updater.showBanner);
-        final ready = updater.state == UpdaterState.available ||
-            updater.state == UpdaterState.error;
+        final name = updater.availableUpdate?.versionName;
+        final (title, detail) = switch (updater.state) {
+          UpdaterState.downloading => (
+              'Updating to $name',
+              '${(updater.downloadProgress * 100).round()}% downloaded, carry on'
+            ),
+          UpdaterState.verifying => (
+              'Updating to $name',
+              'Checking the download'
+            ),
+          UpdaterState.readyToInstall => (
+              '$name is ready',
+              'My Bike closes for a moment'
+            ),
+          _ => ('Update $name', updater.statusMessage ?? 'One moment'),
+        };
+        final closes = news != null ||
+            switch (updater.state) {
+              UpdaterState.downloading ||
+              UpdaterState.verifying ||
+              UpdaterState.available ||
+              UpdaterState.error =>
+                true,
+              _ => false,
+            };
         return AnimatedSize(
           duration: const Duration(milliseconds: 250),
           curve: Curves.easeOutCubic,
@@ -32,16 +54,32 @@ class UpdateBanner extends StatelessWidget {
               : Padding(
                   padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
                   child: Material(
-                    color: p.isDark ? const Color(0xFF2C2C2E) : Colors.white,
+                    color: p.isDark
+                        ? const Color(0xFF22303C)
+                        : const Color(0xFF14202B),
                     elevation: 8,
                     shadowColor: Colors.black38,
-                    borderRadius: BorderRadius.circular(18),
+                    borderRadius: BorderRadius.circular(28),
                     child: Padding(
                       padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
                       child: Row(
                         children: [
-                          const IconTile(CupertinoIcons.arrow_down_circle_fill,
-                              color: BikeColors.primary, size: 34),
+                          SizedBox(
+                            width: 40,
+                            height: 40,
+                            child: updater.state == UpdaterState.downloading &&
+                                    news == null
+                                ? CircularProgressIndicator(
+                                    value: updater.downloadProgress,
+                                    strokeWidth: 4,
+                                    strokeCap: StrokeCap.round,
+                                    color: BikeColors.primary,
+                                    backgroundColor: const Color(0xFF3A4650))
+                                : const Icon(
+                                    CupertinoIcons.arrow_down_circle_fill,
+                                    color: BikeColors.primary,
+                                    size: 36),
+                          ),
                           const SizedBox(width: 12),
                           Expanded(
                             child: Column(
@@ -50,37 +88,37 @@ class UpdateBanner extends StatelessWidget {
                                 Text(
                                     news != null
                                         ? 'My Bike is up to date'
-                                        : 'Update ${updater.availableUpdate!.versionName}',
+                                        : title,
                                     style: const TextStyle(
-                                        fontSize: 15,
+                                        color: Colors.white,
+                                        fontSize: 16,
                                         letterSpacing: -0.3,
                                         fontWeight: FontWeight.w600)),
-                                Text(
-                                    news ??
-                                        updater.statusMessage ??
-                                        'A new version is available',
+                                Text(news ?? detail,
                                     maxLines: 2,
                                     overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                        fontSize: 13, color: p.muted)),
+                                    style: const TextStyle(
+                                        fontSize: 13.5,
+                                        color: Color(0xFFB9C6D0))),
                               ],
                             ),
                           ),
                           const SizedBox(width: 8),
-                          if (news == null)
+                          if (news == null &&
+                              updater.state != UpdaterState.downloading)
                             UpdateAction(
                                 updater: updater,
                                 isRideActive: isRideActive,
                                 compact: true),
-                          if (news != null || ready)
+                          if (closes)
                             IconButton(
-                              tooltip: news != null ? 'Close' : 'Later',
+                              tooltip: 'Close',
                               visualDensity: VisualDensity.compact,
                               onPressed: news != null
                                   ? updater.dismissWhatsNew
-                                  : updater.dismissUpdate,
-                              icon: Icon(CupertinoIcons.xmark,
-                                  size: 17, color: p.muted),
+                                  : updater.hideBanner,
+                              icon: const Icon(CupertinoIcons.xmark,
+                                  size: 17, color: Color(0xFFB9C6D0)),
                             ),
                         ],
                       ),

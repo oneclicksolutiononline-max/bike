@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
+import 'app_lock.dart';
 
 /// User-initiated GPX export for a rider's own recorded GPS segments.
 class GpxService {
@@ -48,6 +49,7 @@ class GpxService {
     final safeId = rideId.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
     final file = File('${dir.path}/my-bike-$safeId.gpx');
     await file.writeAsString(gpx, flush: true);
+    AppLock.excuseOnce();
     await Share.shareXFiles([XFile(file.path)], text: 'My Bike GPX — $title');
   }
 

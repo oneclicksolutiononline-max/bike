@@ -5,6 +5,7 @@ import '../theme.dart';
 import '../utils.dart';
 import '../widgets/cockpit.dart';
 import '../widgets/ios_ui.dart';
+import '../widgets/media_image.dart';
 
 IconData transactionIcon(Object? kind) => switch (kind) {
       'fuel' => Icons.local_gas_station_rounded,
@@ -179,9 +180,8 @@ class _Photo extends StatelessWidget {
   const _Photo({required this.store, required this.id, required this.fit});
 
   @override
-  Widget build(BuildContext context) => Image.network(
-        store.api.mediaUrl(id),
-        headers: store.api.mediaHeaders(),
+  Widget build(BuildContext context) => Image(
+        image: MediaImage(store.api, id),
         fit: fit,
         loadingBuilder: (_, child, progress) => progress == null
             ? child

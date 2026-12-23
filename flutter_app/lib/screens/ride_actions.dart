@@ -17,6 +17,7 @@ import 'modals.dart';
 import 'money_forms.dart';
 import 'trip_detail_screen.dart';
 import 'where_to_screen.dart';
+import '../widgets/motion.dart';
 
 /// Trip, money and planning flows shared by the tabs.
 class RideActions {
@@ -333,10 +334,29 @@ class RideActions {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            FilledButton.icon(
-                onPressed: () => Navigator.pop(ctx, scanBill),
-                icon: const Icon(CupertinoIcons.doc_text_viewfinder, size: 23),
-                label: const Text('Scan any bill')),
+            IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                    child: _BigAdd(
+                        icon: CupertinoIcons.doc_text_viewfinder,
+                        title: 'Scan any bill',
+                        subtitle: 'A photo fills it in',
+                        bright: true,
+                        onTap: () => Navigator.pop(ctx, scanBill)),
+                  ),
+                  const SizedBox(width: 11),
+                  Expanded(
+                    child: _BigAdd(
+                        icon: CupertinoIcons.mic_fill,
+                        title: 'Voice entry',
+                        subtitle: 'Say it, that is all',
+                        onTap: () => Navigator.pop(ctx, voiceEntry)),
+                  ),
+                ],
+              ),
+            ),
             const SizedBox(height: 26),
             Section(header: 'Money', children: [
               row(Icons.local_gas_station_rounded, 'Petrol',
@@ -368,8 +388,6 @@ class RideActions {
                   'Closest first', (c) => whereTo(c, near: 'gas_station')),
               row(Icons.currency_rupee_rounded, 'Offer calculator',
                   'Check if a paid trip is worth taking', offerCalculator),
-              row(CupertinoIcons.mic_fill, 'Voice entry',
-                  'Say it and the form fills itself', voiceEntry),
             ]),
           ],
         );
@@ -404,4 +422,58 @@ class RideActions {
                 error: true);
         }
       });
+}
+
+/// One of the two quickest ways to add something.
+class _BigAdd extends StatelessWidget {
+  final IconData icon;
+  final String title, subtitle;
+  final bool bright;
+  final VoidCallback onTap;
+  const _BigAdd(
+      {required this.icon,
+      required this.title,
+      required this.subtitle,
+      this.bright = false,
+      required this.onTap});
+
+  @override
+  Widget build(BuildContext context) => Pressable(
+        label: title,
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(16, 17, 12, 16),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(26),
+            color: bright ? BikeColors.primary : null,
+            gradient: bright
+                ? null
+                : const LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [Color(0xFF22394B), Color(0xFF0C141B)]),
+          ),
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Icon(icon,
+                size: 32,
+                color: bright ? Colors.white : const Color(0xFFFF8A45)),
+            const SizedBox(height: 16),
+            Text(title,
+                style: const TextStyle(
+                    fontSize: 17,
+                    letterSpacing: -.4,
+                    fontWeight: FontWeight.w700,
+                    color: Colors.white)),
+            const SizedBox(height: 2),
+            Text(subtitle,
+                style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w500,
+                    color: bright
+                        ? const Color(0xFF3A1002)
+                        : const Color(0xFFB9C6D0))),
+          ]),
+        ),
+      );
 }

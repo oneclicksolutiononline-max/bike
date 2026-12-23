@@ -7,13 +7,30 @@ import '../theme.dart';
 /// Optional lock that uses whatever the phone uses: fingerprint, face, or its
 /// own PIN or pattern.
 class AppLock {
-  static const _key = 'mb_app_lock';
+  static const _key = 'mb_app_lock', _afterKey = 'mb_app_lock_after';
+
+  /// Minutes away before it locks again; 0 is at once.
+  static const choices = [0, 1, 3, 5, 30];
   static final enabled = ValueNotifier(false);
+  static final after = ValueNotifier(1);
+  static DateTime? _excused;
+
+  /// Call before the app itself opens something outside, such as the photo
+  /// gallery: coming back from there does not ask again.
+  static void excuseOnce() => _excused = DateTime.now();
+  static bool _takeExcuse(DateTime leftAt) {
+    final e = _excused;
+    _excused = null;
+    return e != null && leftAt.difference(e).inSeconds.abs() < 8;
+  }
+
   static final _auth = LocalAuthentication();
 
   static Future<void> init() async {
-    enabled.value =
-        (await SharedPreferences.getInstance()).getBool(_key) ?? false;
+    final prefs = await SharedPreferences.getInstance();
+    enabled.value = prefs.getBool(_key) ?? false;
+    final m = prefs.getInt(_afterKey);
+    after.value = choices.contains(m) ? m! : 1;
   }
 
   static Future<bool> available() async {
@@ -45,9 +62,17 @@ class AppLock {
     return enabled.value = on;
   }
 
+  static Future<void> setAfter(int minutes) async {
+    after.value = minutes;
+    await (await SharedPreferences.getInstance()).setInt(_afterKey, minutes);
+  }
+
   static Future<void> reset() async {
-    await (await SharedPreferences.getInstance()).remove(_key);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_key);
+    await prefs.remove(_afterKey);
     enabled.value = false;
+    after.value = 1;
   }
 }
 
@@ -62,11 +87,10 @@ class AppLockGate extends StatefulWidget {
 }
 
 class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
-  // Long enough for a permission dialog or a quick look at another app.
-  static const _grace = Duration(seconds: 30);
   late bool _locked = widget.active && AppLock.enabled.value;
   bool _asking = false;
   DateTime? _leftAt;
+  bool _excused = false;
 
   @override
   void initState() {
@@ -92,12 +116,23 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused) {
       _leftAt ??= DateTime.now();
+      if (_asking || !widget.active || !AppLock.enabled.value) return;
+      // Closed before the phone takes its picture for the list of open apps.
+      _excused = AppLock._takeExcuse(_leftAt!);
+      if (AppLock.after.value == 0 && !_excused) {
+        setState(() => _locked = true);
+      }
     } else if (state == AppLifecycleState.resumed) {
       final away =
           _leftAt == null ? Duration.zero : DateTime.now().difference(_leftAt!);
       _leftAt = null;
       if (_asking || !widget.active || !AppLock.enabled.value) return;
-      if (away >= _grace && !_locked) setState(() => _locked = true);
+      if (!_excused &&
+          !_locked &&
+          away >= Duration(minutes: AppLock.after.value)) {
+        setState(() => _locked = true);
+      }
+      _excused = false;
       if (_locked) _unlock();
     }
   }

@@ -6,6 +6,7 @@ import '../state/bike_store.dart';
 import '../theme.dart';
 import '../utils.dart';
 import 'motion.dart';
+import 'shell_actions.dart';
 
 /// Runs once from 0 to 1; stands at 1 when the phone removes animations.
 Widget _arriving(BuildContext context, int ms, Curve curve,
@@ -67,7 +68,11 @@ class ProfileHeader extends StatelessWidget {
           Positioned(
               top: top + 8,
               right: 16,
-              child: _button(CupertinoIcons.search, 'Search', onSearch)),
+              child: Row(children: [
+                const SufiButton(),
+                const SizedBox(width: 9),
+                _button(CupertinoIcons.search, 'Search', onSearch),
+              ])),
           Positioned(
               top: top + 74,
               left: 0,
@@ -162,11 +167,9 @@ class ProfileHeader extends StatelessWidget {
                       letterSpacing: -.9,
                       fontWeight: FontWeight.w700)),
               const SizedBox(height: 2),
-              _fit(
-                  Text(label,
-                      style: TextStyle(
-                          fontSize: 13.5, color: context.palette.muted)),
-                  Alignment.center),
+              _fit(Text(label,
+                  style:
+                      TextStyle(fontSize: 13.5, color: context.palette.muted))),
             ])),
       );
 
@@ -318,145 +321,9 @@ class _Waves extends CustomPainter {
 }
 
 /// Long words and large text shrink rather than being cut.
-Widget _fit(Widget text, [Alignment at = Alignment.centerLeft]) =>
-    FittedBox(fit: BoxFit.scaleDown, alignment: at, child: text);
+Widget _fit(Widget text) => FittedBox(fit: BoxFit.scaleDown, child: text);
 
-/// The bike, standing a little out of its own card.
-class VehicleCard extends StatelessWidget {
-  final BikeStore store;
-  final VoidCallback onTap;
-  const VehicleCard({super.key, required this.store, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    final bike = store.bike;
-    final key = bike?['photo_key']?.toString();
-    final plate = '${bike?['reg_number'] ?? ''}'.trim();
-    final more = store.bikes.length - 1;
-    final odo = store.currentOdoM;
-    const card = 148.0, rise = 26.0;
-    return Pressable(
-      label: 'Vehicles',
-      onTap: onTap,
-      child: LayoutBuilder(builder: (context, box) {
-        final w = box.maxWidth;
-        return SizedBox(
-          height: card + rise,
-          child: Stack(clipBehavior: Clip.none, children: [
-            Positioned.fill(
-              top: rise,
-              child: Container(
-                clipBehavior: Clip.antiAlias,
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(32),
-                  gradient: const LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: [Color(0xFF1E3040), Color(0xFF0B1116)]),
-                  border: context.palette.isDark
-                      ? Border.all(color: Colors.white12)
-                      : null,
-                ),
-                child: Stack(children: [
-                  const Positioned(
-                    right: -50,
-                    top: -40,
-                    child: SizedBox(
-                      width: 330,
-                      height: 240,
-                      child: DecoratedBox(
-                          decoration: BoxDecoration(
-                              gradient: RadialGradient(colors: [
-                        Color(0xB3FF6A2B),
-                        Color(0x00FF6A2B)
-                      ]))),
-                    ),
-                  ),
-                  if (key != null)
-                    Positioned.fill(
-                      left: 150,
-                      child: ShaderMask(
-                        blendMode: BlendMode.dstIn,
-                        shaderCallback: (r) => const LinearGradient(
-                            colors: [Colors.transparent, Colors.black],
-                            stops: [0, .45]).createShader(r),
-                        child: Image.network(store.api.mediaUrl(key),
-                            headers: store.api.mediaHeaders(),
-                            fit: BoxFit.cover,
-                            errorBuilder: (_, __, ___) => const SizedBox()),
-                      ),
-                    ),
-                ]),
-              ),
-            ),
-            if (key == null)
-              Positioned(
-                  right: -4,
-                  bottom: 20,
-                  width: w * .61,
-                  child: _arriving(
-                      context,
-                      900,
-                      Curves.easeOutCubic,
-                      (t) => Transform.translate(
-                          offset: Offset(70 * (1 - t), 0),
-                          child: Opacity(
-                              opacity: t,
-                              child: Image.asset('assets/bike/bike.webp'))))),
-            Positioned(
-              left: 20,
-              top: rise + 20,
-              bottom: 18,
-              width: w * .4,
-              child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _fit(Text('${bike?['name'] ?? 'Add your bike'}',
-                        maxLines: 1,
-                        style: const TextStyle(
-                            fontSize: 23,
-                            letterSpacing: -.9,
-                            fontWeight: FontWeight.w700,
-                            color: Colors.white))),
-                    const SizedBox(height: 3),
-                    _fit(Text(
-                        more > 0
-                            ? 'and $more more ${more == 1 ? 'bike' : 'bikes'}'
-                            : odo != null
-                                ? '${ProfileHeader._km(odo)} km run'
-                                : 'Tap to see everything',
-                        maxLines: 1,
-                        style: const TextStyle(
-                            fontSize: 14, color: Color(0xFFB9C6D0)))),
-                    const Spacer(),
-                    if (plate.isNotEmpty)
-                      Container(
-                        constraints: const BoxConstraints(maxWidth: 132),
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 11, vertical: 6),
-                        decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(8)),
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Text(plate,
-                              maxLines: 1,
-                              style: const TextStyle(
-                                  fontSize: 13.5,
-                                  fontWeight: FontWeight.w700,
-                                  color: BikeColors.lightText)),
-                        ),
-                      ),
-                  ]),
-            ),
-          ]),
-        );
-      }),
-    );
-  }
-}
-
-/// A large square button with what matters most about it.
+/// A button with what matters most about it.
 class GarageTile extends StatelessWidget {
   final IconData icon;
   final String title;
@@ -472,24 +339,32 @@ class GarageTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    // The same height for all, also when a long word is made smaller.
+    Widget line(double size, Widget text) => SizedBox(
+        height: MediaQuery.textScalerOf(context).scale(size) * 1.32,
+        child: _fit(text));
     return Pressable(
       label: '$title, $value',
       onTap: onTap,
       child: Container(
-        padding: const EdgeInsets.fromLTRB(15, 16, 8, 15),
+        padding: const EdgeInsets.fromLTRB(7, 14, 7, 13),
         decoration: BoxDecoration(
             color: p.surface, borderRadius: BorderRadius.circular(28)),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Icon(icon, size: 29, color: p.accent),
-          const SizedBox(height: 17),
-          _fit(Text(title,
-              style: const TextStyle(
-                  fontSize: 15.5,
-                  letterSpacing: -.4,
-                  fontWeight: FontWeight.w700))),
+        child: Column(children: [
+          Icon(icon, size: 28, color: p.accent),
+          const SizedBox(height: 10),
+          line(
+              14,
+              Text(title,
+                  style: const TextStyle(
+                      fontSize: 14,
+                      letterSpacing: -.4,
+                      fontWeight: FontWeight.w700))),
           const SizedBox(height: 2),
-          _fit(Text(value,
-              maxLines: 1, style: TextStyle(fontSize: 13.5, color: p.muted))),
+          line(
+              13,
+              Text(value,
+                  maxLines: 1, style: TextStyle(fontSize: 13, color: p.muted))),
         ]),
       ),
     );

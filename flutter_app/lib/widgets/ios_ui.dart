@@ -3,6 +3,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import '../theme.dart';
 import 'motion.dart';
+import 'shell_actions.dart';
 
 /// Pushes [page] on the current tab's own stack with the iOS slide and
 /// edge-swipe-back transition. [title] labels the back button of whatever is
@@ -30,6 +31,22 @@ class AppPage extends StatelessWidget {
     required this.children,
   });
 
+  Widget? _actions(BuildContext context) {
+    final shell = ShellActions.maybeOf(context);
+    if (shell == null) return trailing;
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      if (trailing != null) trailing!,
+      if (ModalRoute.of(context)?.isFirst ?? false)
+        IconButton(
+            tooltip: 'Search',
+            onPressed: () => shell.search(context),
+            icon: Icon(CupertinoIcons.search,
+                size: 23, color: context.palette.text)),
+      const SizedBox(width: 2),
+      const SufiButton(size: 34),
+    ]);
+  }
+
   @override
   Widget build(BuildContext context) {
     final bottom = MediaQuery.paddingOf(context).bottom;
@@ -44,7 +61,7 @@ class AppPage extends StatelessWidget {
             largeTitle: largeTitle ?? Text(title),
             middle: largeTitle != null ? Text(title) : null,
             alwaysShowMiddle: false,
-            trailing: trailing,
+            trailing: _actions(context),
             border: null,
             backgroundColor: context.palette.bg.withValues(alpha: 0.85),
           ),

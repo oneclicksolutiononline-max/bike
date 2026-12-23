@@ -7,6 +7,7 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 import 'package:share_plus/share_plus.dart';
 import '../utils.dart';
+import 'app_lock.dart';
 
 /// Privacy-safe A4 PDF & numeric Excel (.xlsx) ledger exporters.
 /// Reconciles directly to the same Summary, Daily, Fuel, Paid Jobs, and Parts data.
@@ -199,12 +200,14 @@ class ExportService {
         '${dir.path}/my-bike-${report['from']}-to-${report['to']}.xlsx';
     final file = File(path);
     await file.writeAsBytes(bytes, flush: true);
+    AppLock.excuseOnce();
     await Share.shareXFiles([XFile(path)], text: 'My Bike Report — $bikeName');
   }
 
   static Future<void> printPdf(
       Map<String, dynamic> report, String bikeName) async {
     final doc = await buildPdf(report, bikeName);
+    AppLock.excuseOnce();
     await Printing.layoutPdf(onLayout: (_) async => doc.save());
   }
 

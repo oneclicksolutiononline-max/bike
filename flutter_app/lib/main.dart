@@ -119,7 +119,7 @@ class _MyBikeNativeAppState extends State<MyBikeNativeApp> {
         ? _Stage.ready
         : _Stage.setup);
     unawaited(_sync.flush());
-    unawaited(_updater.checkForUpdate());
+    unawaited(_updater.checkForUpdate(opening: true));
   }
 
   Future<void> _setupDone() async {

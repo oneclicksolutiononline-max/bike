@@ -1,6 +1,7 @@
 // One Durable Object per account. Its SQLite database holds only that person's data.
 import { handleUserRequest, errRes, jsonRes, logEvent, toIstDateStr } from "./user_api.js";
 import { USER_SCHEMA } from "./user_schema.js";
+import { SUFI_SCHEMA } from "./sufi.js";
 import { DAY, Lru, Revisions, SYNC_SCHEMA, depsOf, difference } from "./sync.js";
 
 /** The part of the D1 interface that user_api.js uses, on this object's own SQLite. */
@@ -44,7 +45,7 @@ function mediaOf(bucket, userId) {
 // Columns added after the first accounts were made.
 const ADDED_COLUMNS = [["rides", "stats_json", "TEXT"]];
 
-const SCHEMA_MARK = String([...JSON.stringify([USER_SCHEMA, ADDED_COLUMNS, SYNC_SCHEMA])].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) | 0, 7));
+const SCHEMA_MARK = String([...JSON.stringify([USER_SCHEMA, ADDED_COLUMNS, SYNC_SCHEMA, SUFI_SCHEMA])].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) | 0, 7));
 
 // Copied once for the account that owns the data from before accounts existed.
 const LEGACY_TABLES = [
@@ -56,6 +57,8 @@ const LEGACY_TABLES = [
 // How long a session is believed without asking the accounts database again. Signing out
 // everywhere tells this object at once; this is only the limit if that message is lost.
 const TRUST_MS = 10 * 60 * 1000;
+// A key the owner changes reaches everyone else within this time.
+const KEYS_MS = 5 * 60 * 1000;
 // Longer lists of changes are not worth a header: the phone checks everything instead.
 const HEADER_MAX = 3000;
 
@@ -97,7 +100,7 @@ export class UserData {
           if (!has) sql.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`).toArray();
         }
         for (const t of sql.exec("SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'sync_%'").toArray()) sql.exec(`DROP TRIGGER ${t.name}`);
-        for (const s of SYNC_SCHEMA) sql.exec(s);
+        for (const s of [...SYNC_SCHEMA, ...SUFI_SCHEMA]) sql.exec(s);
         sql.exec("INSERT OR REPLACE INTO app_config (key, value, updated_at) VALUES ('schema', ?, ?)", SCHEMA_MARK, new Date().toISOString()).toArray();
       });
       const done = sql.exec("SELECT value FROM app_config WHERE key = 'legacy_import'").toArray()[0];
@@ -212,6 +215,27 @@ export class UserData {
     return jsonRes({ ok: true });
   }
 
+  // ---------- The owner's API keys ----------
+  /** Still encrypted; only this server can open them. */
+  async handOutKeys() {
+    await this.prepare(true);
+    return jsonRes(this.state.storage.sql.exec("SELECT id, encrypted_key_b64, iv_b64, enabled, model_id, status FROM integrations").toArray());
+  }
+
+  async ownerKeys() {
+    if (this.keys && Date.now() < this.keys.until) return this.keys.rows;
+    const owner = await this.env.DB.prepare("SELECT id FROM users WHERE legacy = 1").first();
+    let rows = [];
+    if (owner) {
+      const res = await this.env.USERS.get(this.env.USERS.idFromName(owner.id)).fetch(
+        new Request("https://bike-api/internal/keys", { headers: { "X-Internal-User": owner.id } }));
+      if (!res.ok) throw new Error("The keys could not be read.");
+      rows = await res.json();
+    }
+    this.keys = { rows, until: Date.now() + KEYS_MS };
+    return rows;
+  }
+
   // ---------- Reading ----------
   /** One sum or list inside an answer, made again only after a change in [deps]. */
   async part(name, deps, make) {
@@ -279,6 +303,7 @@ export class UserData {
     const url = new URL(request.url);
     const path = url.pathname;
     if (path === "/internal/sign-out-everywhere") return this.signOutEverywhere();
+    if (path === "/internal/keys") return this.handOutKeys();
     if (!(await this.allows(userId, Number(request.headers.get("X-Internal-Session"))))) {
       return errRes("Please sign in.", 401, { needs_auth: true });
     }
@@ -296,6 +321,8 @@ export class UserData {
       MEDIA: media,
       CREDENTIALS_MASTER_KEY: this.env.CREDENTIALS_MASTER_KEY,
       part: (name, deps, run) => this.part(name, deps, run),
+      admin: legacy === true,
+      ...(legacy ? {} : { ownerKeys: () => this.ownerKeys() }),
     });
     if (request.method === "GET") {
       const deps = depsOf(url, toIstDateStr(null));

@@ -2,6 +2,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:my_bike/api_client.dart';
 import 'package:my_bike/services/gps_warmup.dart';
 import 'package:my_bike/services/updater_service.dart';
 import 'package:my_bike/state/bike_store.dart';
@@ -349,18 +350,192 @@ void main() {
     await t.pumpWidget(const SizedBox());
   });
 
-  testWidgets('an available update shows a card and can be dismissed',
+  testWidgets('an update is offered with its news and goes on behind the app',
       (t) async {
     final app = await _open(t);
-    app.updater.availableUpdate =
-        UpdateManifest.fromJson({'versionName': '2.2.0', 'versionCode': 20200});
+    app.updater.availableUpdate = UpdateManifest.fromJson({
+      'versionName': '9.2.0',
+      'versionCode': 90200,
+      'notes': {'en': 'First news\nSecond news'}
+    });
     app.updater.state = UpdaterState.available;
     await app.updater.setWifiOnly(true);
     await t.pumpAndSettle();
-    expect(find.text('Update 2.2.0'), findsOneWidget);
-    await t.tap(find.byTooltip('Later'));
+    expect(find.text('New update is ready'), findsOneWidget);
+    expect(find.text('Second news'), findsOneWidget);
+    await t.tap(find.text('Later'));
     await t.pumpAndSettle();
-    expect(find.text('Update 2.2.0'), findsNothing);
+    expect(find.text('New update is ready'), findsNothing);
+    // Not again until the app is opened anew.
+    await app.updater.setWifiOnly(true);
+    await t.pumpAndSettle();
+    expect(find.text('New update is ready'), findsNothing);
+
+    app.updater
+      ..state = UpdaterState.downloading
+      ..downloadProgress = .45;
+    await app.updater.setWifiOnly(true);
+    await t.pump(const Duration(seconds: 1));
+    expect(find.text('Updating to 9.2.0'), findsOneWidget);
+    expect(find.textContaining('45% downloaded'), findsOneWidget);
+    await _tapTab(t, 'Trips');
+    expect(
+        find.textContaining('Baner → Hinjawadi').hitTestable(), findsOneWidget);
+    // Closing the card leaves the download alone.
+    await t.tap(find.byTooltip('Close'));
+    await t.pumpAndSettle();
+    expect(find.text('Updating to 9.2.0'), findsNothing);
+    expect(app.updater.state, UpdaterState.downloading);
+    app.updater.state = UpdaterState.readyToInstall;
+    await app.updater.setWifiOnly(true);
+    await t.pumpAndSettle();
+    expect(find.text('9.2.0 is ready'), findsOneWidget);
+    expect(find.text('Install'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('the bike and the map open nothing, and nothing says Live',
+      (t) async {
+    await _open(t);
+    expect(find.text('Live'), findsNothing);
+    await t.tapAt(const Offset(200, 300));
+    await t.pumpAndSettle();
+    expect(find.text('Slide to start trip').hitTestable(), findsOneWidget);
+    await t.scrollUntilVisible(find.textContaining('km today').first, 200,
+        scrollable: find.byType(Scrollable).hitTestable().first);
+    await t.pumpAndSettle();
+    await t.tap(find.textContaining('km today').first, warnIfMissed: false);
+    await t.pumpAndSettle();
+    expect(find.text('Trip 2'), findsNothing);
+    // Only its arrow leads on, to the list of trips.
+    await t.drag(
+        find.byType(Scrollable).hitTestable().first, const Offset(0, -180));
+    await t.pumpAndSettle();
+    await t
+        .tap(find.byIcon(CupertinoIcons.chevron_forward).hitTestable().first);
+    await t.pumpAndSettle();
+    expect(find.text('Trip 2').hitTestable(), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('voice entry is under +, and keys show only to the owner',
+      (t) async {
+    final app = await _open(t);
+    await t.tap(find.bySemanticsLabel('Add'));
+    await t.pumpAndSettle();
+    expect(find.bySemanticsLabel('Voice entry'), findsOneWidget);
+    await _back(t);
+    await _tapTab(t, 'Profile');
+    expect(find.text('Voice entry', skipOffstage: false), findsNothing);
+    final list = find.byType(Scrollable).hitTestable().first;
+    await t.scrollUntilVisible(find.text('Sign out'), 200, scrollable: list);
+    expect(find.text('API keys', skipOffstage: false), findsNothing);
+    await app.account.set({...sampleUser, 'admin': true});
+    await t.pumpAndSettle();
+    expect(find.text('API keys', skipOffstage: false), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Sufi: questions only in a blank chat, entries only after Save',
+      (t) async {
+    final app = await _open(t);
+    app.api.replies['/api/sufi/ask'] = ApiResult(200, true, {
+      'chat': {'id': 'c1', 'title': 'x'},
+      'message': {
+        'id': 'm1',
+        'role': 'assistant',
+        'text': 'Shall I add it?',
+        'cards': [
+          {
+            'title': null,
+            'rows': [
+              {'label': 'Engine oil', 'value': '137 km left'}
+            ]
+          }
+        ],
+        'entries': [
+          {
+            'id': 'e1',
+            'title': 'Petrol',
+            'path': '/api/fuel',
+            'body': {'amount': 500},
+            'saved': false,
+            'rows': [
+              {'label': 'Amount', 'value': '₹500'}
+            ]
+          },
+          {
+            'id': 'e2',
+            'title': 'Odd',
+            'path': '/api/auth/logout',
+            'body': {},
+            'rows': []
+          }
+        ],
+        'buttons': [
+          {'page': 'documents', 'label': 'My papers'}
+        ],
+        'remembered': ['Likes tea'],
+      },
+    });
+    // On every page, next to search.
+    for (final tab in ['Trips', 'Transactions', 'Reports', 'Profile', 'Home']) {
+      await _tapTab(t, tab);
+      expect(find.bySemanticsLabel('Ask Sufi').hitTestable(), findsOneWidget,
+          reason: tab);
+      expect(find.byTooltip('Search').hitTestable(), findsOneWidget,
+          reason: tab);
+    }
+    await t.tap(find.bySemanticsLabel('Ask Sufi').hitTestable());
+    await t.pumpAndSettle();
+    expect(find.text('Hello Asha, I am Sufi'), findsOneWidget);
+    await t.tap(find.text('Add ₹500 petrol for today'));
+    await t.pumpAndSettle();
+    expect(
+        app.api.bodies['/api/sufi/ask']!['text'], 'Add ₹500 petrol for today');
+    expect(find.text('When is my next service?'), findsNothing);
+    expect(find.text('Shall I add it?'), findsOneWidget);
+    expect(find.text('137 km left'), findsWidgets);
+    expect(find.text('Remembered: Likes tea'), findsOneWidget);
+    expect(app.api.writes, isNot(contains('POST /api/fuel')));
+    await t.tap(find.text('Save').first);
+    await t.pumpAndSettle();
+    expect(app.api.writes, contains('POST /api/fuel'));
+    expect(app.api.writes, contains('POST /api/sufi/saved'));
+    expect(find.text('Saved'), findsOneWidget);
+    // An address that is not an entry is never written to.
+    await t.ensureVisible(find.text('Save'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Save'));
+    await t.pump(const Duration(seconds: 1));
+    expect(app.api.writes, isNot(contains('POST /api/auth/logout')));
+    await t.pumpAndSettle(const Duration(seconds: 1));
+
+    // The talk goes on in the same chat, and a new one is blank again.
+    await t.enterText(find.byType(TextField), 'And now?');
+    await t.tap(find.byTooltip('Send'));
+    await t.pumpAndSettle();
+    expect(app.api.bodies['/api/sufi/ask']!['chat_id'], 'c1');
+    await t.tap(find.byTooltip('New chat'));
+    await t.pumpAndSettle();
+    expect(find.text('When is my next service?'), findsOneWidget);
+    expect(find.text('Shall I add it?'), findsNothing);
+
+    // Without internet the question stays and can be asked again.
+    app.api.offline = true;
+    await t.tap(find.text('When is my next service?'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('No internet connection'), findsOneWidget);
+    app.api.offline = false;
+    await t.tap(find.text('Ask again'));
+    await t.pumpAndSettle();
+    expect(find.text('When is my next service?'), findsOneWidget);
+    // Her button opens the page it stands for.
+    await t.ensureVisible(find.text('My papers'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('My papers'));
+    await t.pumpAndSettle();
+    expect(find.text('Insurance policy').hitTestable(), findsOneWidget);
     await t.pumpWidget(const SizedBox());
   });
 }

@@ -84,7 +84,8 @@ const EXTRA_FIELDS = ["city", "blood_group", "emergency_name", "emergency_phone"
 
 function publicUser(user) {
   const extra = safeJsonParse(user.extra_json, {});
-  const out = { id: user.id, email: user.email };
+  // The owner looks after the API keys that everyone's app uses.
+  const out = { id: user.id, email: user.email, admin: user.legacy === 1 };
   for (const f of PROFILE_FIELDS) out[f] = user[f] || null;
   for (const f of EXTRA_FIELDS) out[f] = extra[f] || null;
   const all = [...PROFILE_FIELDS, ...EXTRA_FIELDS];

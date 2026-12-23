@@ -2,6 +2,7 @@
 // Runs inside that person's own database (see user_data.js).
 
 import { ALERT_DEPS, DAY, monthsBetween, reportDates } from "./sync.js";
+import { handleSufi } from "./sufi.js";
 
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
 const MAX_MEDIA_BYTES = 10 * 1024 * 1024; // 10 MB
@@ -39,7 +40,7 @@ export function toAsciiDigits(str) {
     .replace(/[٠-٩]/g, (c) => String(c.charCodeAt(0) - 0x0660));
 }
 
-function parseNum(v) {
+export function parseNum(v) {
   if (v === null || v === undefined || v === "") return null;
   const cleaned = toAsciiDigits(String(v)).replace(/,/g, "").trim();
   if (!cleaned) return null;
@@ -967,6 +968,8 @@ async function decryptSecret(env, encryptedB64, ivB64) {
 }
 
 async function getIntegrationRow(env, id) {
+  // Everyone else uses the owner's keys, without ever seeing them.
+  if (env.ownerKeys) return (await env.ownerKeys()).find((r) => r.id === id) ?? null;
   try {
     return await env.DB.prepare("SELECT * FROM integrations WHERE id = ?").bind(id).first();
   } catch {
@@ -1068,7 +1071,10 @@ async function probeIntegrationKey(id, apiKey, modelId) {
 }
 
 // ---------- AI Helpers (Claude API + Local Fallback) ----------
-async function getAiQuota(env) {
+/** Questions, bills and voice notes a day for each person who uses the owner's key. */
+const GUEST_DAILY_AI = 30;
+
+export async function getAiQuota(env) {
   const today = todayIst();
   const month = today.slice(0, 7);
   const resolved = await getIntegrationSecret(env, "anthropic");
@@ -1076,10 +1082,13 @@ async function getAiQuota(env) {
   const limitRow = await env.DB.prepare("SELECT value FROM app_config WHERE key = 'ai_daily_limit'").first();
   const dateRow = await env.DB.prepare("SELECT value FROM app_config WHERE key = 'ai_used_date'").first();
   const usedRow = await env.DB.prepare("SELECT value FROM app_config WHERE key = 'ai_used_today'").first();
-  const limit = Number(limitRow?.value || 50);
+  // The owner pays, so the owner is not held back; every other person has a share per day.
+  const limit = env.ownerKeys ? GUEST_DAILY_AI : Number(limitRow?.value || 500);
   const used = dateRow?.value === today ? Number(usedRow?.value || 0) : 0;
-  const monthlyLimit = row?.monthly_limit ?? 500;
-  const monthlyUsed = (row?.usage_month === month) ? (row?.used_this_month ?? 0) : 0;
+  const monthlyLimit = env.ownerKeys ? GUEST_DAILY_AI * 31 : row?.monthly_limit ?? 500;
+  const monthlyUsed = env.ownerKeys
+    ? (await env.DB.prepare("SELECT COUNT(*) AS n FROM ai_usage_logs WHERE month = ?").bind(month).first()).n
+    : (row?.usage_month === month) ? (row?.used_this_month ?? 0) : 0;
   return {
     limit,
     used,
@@ -1091,12 +1100,14 @@ async function getAiQuota(env) {
     model_id: claudeModel(row?.model_id || env.CLAUDE_MODEL),
     available_models: CLAUDE_MODELS,
     claude_configured: !!(resolved.key && resolved.enabled),
-    key_source: resolved.source,
-    masked_key: row?.masked_key || (env.ANTHROPIC_API_KEY ? maskApiKey(env.ANTHROPIC_API_KEY) : null),
+    ...(env.ownerKeys ? {} : {
+      key_source: resolved.source,
+      masked_key: row?.masked_key || (env.ANTHROPIC_API_KEY ? maskApiKey(env.ANTHROPIC_API_KEY) : null),
+    }),
   };
 }
 
-async function bumpAiQuota(env, today, prevUsed, feature = "ocr", modelId = null, ok = true) {
+export async function bumpAiQuota(env, today, prevUsed, feature = "ocr", modelId = null, ok = true) {
   const ts = nowIso();
   const month = today.slice(0, 7);
   const stmts = [
@@ -1118,14 +1129,21 @@ async function bumpAiQuota(env, today, prevUsed, feature = "ocr", modelId = null
   await env.DB.batch(stmts);
 }
 
-async function callClaude(env, messages, systemPrompt, { schema = null, effort = "low", maxTokens = 6000 } = {}) {
+/** One request to Claude with the saved key. Returns the whole answer. */
+export async function askClaude(env, body) {
   const resolved = await getIntegrationSecret(env, "anthropic");
   if (!resolved.key || !resolved.enabled) {
     throw new Error("Claude API is disabled or not configured.");
   }
   const model = claudeModel(resolved.row?.model_id || env.CLAUDE_MODEL);
-  const res = await postClaude(resolved.key, {
-    model,
+  const res = await postClaude(resolved.key, { model, ...body });
+  const data = await res.json().catch(() => null);
+  if (!res.ok || !data) throw new ClaudeError(res.status, String(data?.error?.message || "").slice(0, 180));
+  return { ...data, model };
+}
+
+async function callClaude(env, messages, systemPrompt, { schema = null, effort = "low", maxTokens = 6000 } = {}) {
+  const data = await askClaude(env, {
     max_tokens: maxTokens,
     system: systemPrompt,
     messages,
@@ -1134,17 +1152,13 @@ async function callClaude(env, messages, systemPrompt, { schema = null, effort =
       ...(schema ? { format: { type: "json_schema", schema } } : {}),
     },
   });
-  const data = await res.json().catch(() => null);
-  if (!res.ok) {
-    throw new ClaudeError(res.status, String(data?.error?.message || "").slice(0, 180));
-  }
   // Only a normal end carries a complete, schema-valid answer.
-  if (data?.stop_reason !== "end_turn") return { text: "", model };
+  if (data.stop_reason !== "end_turn") return { text: "", model: data.model };
   const text = (data.content || []).filter((c) => c.type === "text").map((c) => c.text).join("\n").trim();
-  return { text, model };
+  return { text, model: data.model };
 }
 
-class ClaudeError extends Error {
+export class ClaudeError extends Error {
   constructor(status, detail) {
     super(`Claude API HTTP ${status}: ${detail}`);
     this.status = status;
@@ -1309,6 +1323,11 @@ export async function handleUserRequest(request, env) {
       if (["POST", "PUT", "PATCH"].includes(method) && idemKey) {
         const replay = await checkIdempotency(env, idemKey);
         if (replay) return replay;
+      }
+
+      if (path === "/api/sufi" || path.startsWith("/api/sufi/")) return await handleSufi(request, env, path, method);
+      if (env.ownerKeys && (path.startsWith("/api/integrations") || path === "/api/ai/settings")) {
+        return errRes("Only the owner of My Bike can see or change API keys.", 403);
       }
 
       // ---------- Search over everything recorded ----------

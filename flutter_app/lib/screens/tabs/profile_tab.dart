@@ -17,6 +17,7 @@ import '../../widgets/motion.dart';
 import '../../widgets/profile_header.dart';
 import '../ai_assistant_screen.dart';
 import '../api_integrations_screen.dart';
+import '../app_lock_screen.dart';
 import '../garage_screens.dart';
 import '../profile_screen.dart';
 import '../ride_actions.dart';
@@ -100,6 +101,7 @@ class _ProfileTabState extends State<ProfileTab> {
     final f = File('${dir.path}/my-bike-backup-${Fmt.todayYmd()}.json');
     await f.writeAsString(const JsonEncoder.withIndent('  ').convert(res.data),
         flush: true);
+    AppLock.excuseOnce();
     await Share.shareXFiles([XFile(f.path)], text: 'My Bike backup');
   }
 
@@ -117,18 +119,6 @@ class _ProfileTabState extends State<ProfileTab> {
                 ? 'Everything is synced'
                 : '$left still waiting to sync',
         error: offline || left > 0);
-  }
-
-  Future<void> _lock(BuildContext context, bool on) async {
-    if (on && !await AppLock.available()) {
-      if (context.mounted) {
-        showSnack(context,
-            'Set a PIN, pattern, fingerprint or face on your phone first.',
-            error: true);
-      }
-      return;
-    }
-    await AppLock.set(on);
   }
 
   Future<void> _signOut(BuildContext context) async {
@@ -173,6 +163,7 @@ class _ProfileTabState extends State<ProfileTab> {
           themeMode,
           widget.gps,
           AppLock.enabled,
+          AppLock.after,
         ]),
         builder: (context, _) {
           final p = context.palette;
@@ -210,7 +201,7 @@ class _ProfileTabState extends State<ProfileTab> {
                       ),
                     ),
                     SliverPadding(
-                      padding: EdgeInsets.fromLTRB(16, 24, 16, pad.bottom + 24),
+                      padding: EdgeInsets.fromLTRB(16, 11, 16, pad.bottom + 24),
                       sliver: SliverList.list(children: [
                         for (final (i, c) in _body(context).indexed)
                           Reveal(index: i + 2, child: c)
@@ -241,6 +232,7 @@ class _ProfileTabState extends State<ProfileTab> {
   List<Widget> _body(BuildContext context) {
     final p = context.palette;
     final known = store.isLoaded(DataSection.garage);
+    final bikes = store.bikes.length;
     final docs = store.docs.where((d) => d['is_current'] == 1).length;
     final services =
         store.services.where((x) => x['status'] != 'completed').length;
@@ -248,82 +240,46 @@ class _ProfileTabState extends State<ProfileTab> {
     final riding = actions.recordingHere;
     final update = updater.availableUpdate;
     return [
-      Padding(
-        padding: const EdgeInsets.only(left: 4),
-        child: Row(children: [
-          const Expanded(
-            child: Text('Vehicles',
-                style: TextStyle(
-                    fontSize: 21,
-                    letterSpacing: -.7,
-                    fontWeight: FontWeight.w700)),
+      Row(children: [
+        for (final (i, t) in [
+          (
+            icon: Icons.two_wheeler_rounded,
+            title: 'Vehicles',
+            value: '$bikes ${bikes == 1 ? 'bike' : 'bikes'}',
+            page: VehiclesScreen(store: store) as Widget
           ),
-          if (store.mileageKmpl != null)
-            Text('${store.mileageKmpl!.toStringAsFixed(1)} km per litre',
-                style: TextStyle(fontSize: 14.5, color: p.muted)),
-        ]),
-      ),
-      VehicleCard(
-          store: store,
-          onTap: () =>
-              pushPage(context, 'Vehicles', VehiclesScreen(store: store))),
-      const SizedBox(height: 10),
-      IntrinsicHeight(
-          child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Expanded(
-          child: GarageTile(
-              icon: CupertinoIcons.doc_text,
-              title: 'Documents',
-              value: _next('document') ?? (known ? '$docs saved' : ' '),
-              onTap: () => pushPage(
-                  context, 'Documents', DocumentsScreen(store: store))),
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: GarageTile(
-              icon: CupertinoIcons.wrench,
-              title: 'Service',
-              value: _next('service') ?? (known ? '$services planned' : ' '),
-              onTap: () =>
-                  pushPage(context, 'Service', ServicesScreen(store: store))),
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: GarageTile(
-              icon: CupertinoIcons.cube_box,
-              title: 'Saved',
-              value: known
-                  ? '${store.items.length + store.vendors.length} saved'
-                  : ' ',
-              onTap: () =>
-                  pushPage(context, 'Saved', SavedListsScreen(store: store))),
-        ),
-      ])),
-      const SizedBox(height: 14),
-      Section(children: [
-        RowTile(
-            icon: CupertinoIcons.mic,
-            title: 'Voice entry',
-            chevron: true,
-            onTap: () => actions.voiceEntry(context)),
-        RowTile(
-            icon: CupertinoIcons.sparkles,
-            title: 'AI Assistant',
-            chevron: true,
-            onTap: () => pushPage(
-                context,
-                'AI Assistant',
-                AiAssistantScreen(
-                    api: store.api,
-                    email: account.email,
-                    bikeId: store.bikeId))),
-        RowTile(
-            icon: Icons.key_outlined,
-            title: 'API keys',
-            chevron: true,
-            onTap: () => pushPage(context, 'API keys',
-                ApiIntegrationsScreen(api: store.api, email: account.email))),
+          (
+            icon: CupertinoIcons.doc_text,
+            title: 'Documents',
+            value: _next('document') ?? (known ? '$docs saved' : ' '),
+            page: DocumentsScreen(store: store)
+          ),
+          (
+            icon: CupertinoIcons.wrench,
+            title: 'Service',
+            value: _next('service') ?? (known ? '$services planned' : ' '),
+            page: ServicesScreen(store: store)
+          ),
+          (
+            icon: CupertinoIcons.cube_box,
+            title: 'Saved',
+            value: known
+                ? '${store.items.length + store.vendors.length} names'
+                : ' ',
+            page: SavedListsScreen(store: store)
+          ),
+        ].indexed) ...[
+          if (i > 0) const SizedBox(width: 9),
+          Expanded(
+            child: GarageTile(
+                icon: t.icon,
+                title: t.title,
+                value: t.value,
+                onTap: () => pushPage(context, t.title, t.page)),
+          ),
+        ],
       ]),
+      const SizedBox(height: 14),
       Section(children: [
         RowTile(
             icon: CupertinoIcons.moon,
@@ -341,11 +297,9 @@ class _ProfileTabState extends State<ProfileTab> {
         RowTile(
             icon: CupertinoIcons.lock,
             title: 'App lock',
-            subtitle: 'Fingerprint, face or phone PIN',
-            trailing: CupertinoSwitch(
-                value: AppLock.enabled.value,
-                activeTrackColor: BikeColors.activeGreen,
-                onChanged: (v) => _lock(context, v))),
+            value: AppLockScreen.summary,
+            chevron: true,
+            onTap: () => pushPage(context, 'App lock', const AppLockScreen())),
       ]),
       Section(children: [
         RowTile(
@@ -371,6 +325,33 @@ class _ProfileTabState extends State<ProfileTab> {
             chevron: true,
             onTap: () => _backup(context)),
       ]),
+      if (account.isOwner)
+        Section(
+          footer:
+              'Only you see this. Everyone who uses My Bike uses these keys.',
+          children: [
+            RowTile(
+                icon: Icons.key_outlined,
+                title: 'API keys',
+                chevron: true,
+                onTap: () => pushPage(
+                    context,
+                    'API keys',
+                    ApiIntegrationsScreen(
+                        api: store.api, email: account.email))),
+            RowTile(
+                icon: CupertinoIcons.sparkles,
+                title: 'Sufi: model and limit',
+                chevron: true,
+                onTap: () => pushPage(
+                    context,
+                    'Sufi settings',
+                    AiAssistantScreen(
+                        api: store.api,
+                        email: account.email,
+                        bikeId: store.bikeId))),
+          ],
+        ),
       Section(
         footer: riding ? 'End the trip before you sign out.' : null,
         children: [

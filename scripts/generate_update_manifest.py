@@ -114,7 +114,7 @@ def main() -> int:
     parser.add_argument("--repo", default="oneclicksolutiononline-max/bike", help="GitHub owner/repo")
     parser.add_argument("--channel", default="stable", choices=["stable", "beta", "migration"])
     parser.add_argument("--expected-app-id", default="com.mybike.my_bike")
-    parser.add_argument("--notes-en", default="Faster: pages open at once, and only what really changed is loaded. A new entry on one phone shows on your other phone within a moment. Home always shows today's trips, whatever month is open in Trips. New app icon.")
+    parser.add_argument("--notes-en", default="Profile: a page of your own, with your photo, totals and papers\nSufi: your assistant at the top of every page. She knows your records, remembers what you tell her and prepares entries for you\nApp lock: at once, or after 1, 3, 5 or 30 minutes\nVoice entry is now under the + button\nUpdates are offered when you open the app and load while you use it\nPhotos are kept on the phone and no longer load again each time")
     parser.add_argument("--out-dir", required=True, type=Path, help="Output directory for update.json and SHA256SUMS")
     parser.add_argument("--apk-url", default="", help="Override fixed download URL (defaults to tag-specific GitHub release asset)")
     parser.add_argument("--min-android-version-code", type=int, default=0, help="Fail if APK versionCode <= this value")

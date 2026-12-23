@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../api_client.dart';
 import '../data/local_db.dart';
+import '../data/photo_store.dart';
 
 /// Labels of the profile items that count towards completion.
 const profileLabels = {
@@ -45,6 +46,9 @@ class Account extends ChangeNotifier {
         ? (email.isEmpty ? '?' : email[0].toUpperCase())
         : n.join();
   }
+
+  /// The owner of My Bike, whose API keys everyone's app uses.
+  bool get isOwner => _user?['admin'] == true;
 
   int get completion => (_user?['completion'] as num?)?.toInt() ?? 0;
   List<String> get missing => [
@@ -92,6 +96,7 @@ class Account extends ChangeNotifier {
 
   static Future<void> _forgetPhoneData(SharedPreferences prefs) async {
     await LocalDb.wipe();
+    await PhotoStore.wipe();
     for (final k in [
       _key,
       'mb_selected_bike',

@@ -190,6 +190,15 @@ class BikeApi {
       '$baseUrl/api/media/${Uri.encodeComponent(key)}';
   Map<String, String> mediaHeaders() => _headers();
 
+  /// The bytes of a photo; see `MediaImage`, which keeps them on the phone.
+  Future<Uint8List> photo(String key) async {
+    final res = await http
+        .get(Uri.parse(mediaUrl(key)), headers: mediaHeaders())
+        .timeout(const Duration(seconds: 30));
+    if (res.statusCode != 200) throw HttpException('HTTP ${res.statusCode}');
+    return res.bodyBytes;
+  }
+
   /// Reads [path]. With a [cacheKey] the answer is kept on the phone and used
   /// again until something it was made from changes.
   Future<ApiResult> get(String path, {String? cacheKey}) {
@@ -303,7 +312,9 @@ class BikeApi {
   }
 
   Future<ApiResult> send(String method, String path,
-      {Map<String, dynamic>? body, String? idemKey}) async {
+      {Map<String, dynamic>? body,
+      String? idemKey,
+      Duration timeout = const Duration(seconds: 25)}) async {
     final session = _session;
     try {
       final uri = Uri.parse('$baseUrl$path');
@@ -313,7 +324,7 @@ class BikeApi {
       if (method == 'POST') {
         res = await http
             .post(uri, headers: headers, body: encoded)
-            .timeout(const Duration(seconds: 25));
+            .timeout(timeout);
       } else if (method == 'PUT') {
         res = await http
             .put(uri, headers: headers, body: encoded)

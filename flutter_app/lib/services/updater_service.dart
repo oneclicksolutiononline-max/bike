@@ -26,6 +26,12 @@ class UpdateManifest {
   final String signingCertificateSha256;
   final String notesEn;
 
+  /// The notes, one thing per line.
+  List<String> get news => [
+        for (final l in notesEn.split('\n'))
+          if (l.trim().isNotEmpty) l.trim()
+      ];
+
   UpdateManifest({
     required this.schemaVersion,
     required this.channel,
@@ -94,7 +100,6 @@ class UpdaterService extends ChangeNotifier {
   static const _kEtag = 'mb_upd_etag';
   static const _kManifest = 'mb_upd_manifest';
   static const _kWifiOnly = 'mb_upd_wifi_only';
-  static const _kDismissedCode = 'mb_upd_dismissed_code';
   static const _kLastSeenCode = 'mb_upd_last_seen_code';
 
   /// Background checks are cheap (ETag), so they may run this often.
@@ -118,16 +123,40 @@ class UpdaterService extends ChangeNotifier {
   /// Set when a download was held back because only mobile data is available.
   bool waitingForWifi = false;
 
-  /// The user chose "Later" for the current version.
+  /// The user chose "Later"; asked again when the app is opened next time.
   bool dismissed = false;
 
-  /// Whether the update card above the tab bar should be visible.
+  /// The card about a running download was closed; the download goes on.
+  bool _hidden = false;
+
+  /// A new version nobody was told about yet.
+  bool get canOffer =>
+      availableUpdate != null && !dismissed && state == UpdaterState.available;
+
+  /// Whether the card above the tab bar shows how the update is going.
   bool get showBanner =>
       availableUpdate != null &&
-      !dismissed &&
-      state != UpdaterState.idle &&
-      state != UpdaterState.checking &&
-      state != UpdaterState.upToDate;
+      switch (state) {
+        UpdaterState.downloading || UpdaterState.verifying => !_hidden,
+        UpdaterState.readyToInstall ||
+        UpdaterState.needsPermission ||
+        UpdaterState.installing =>
+          true,
+        // Only about an update that was asked for.
+        UpdaterState.available ||
+        UpdaterState.error =>
+          waitingForWifi || _asked,
+        _ => false,
+      };
+  bool _asked = false;
+
+  void hideBanner() {
+    _hidden = true;
+    if (state == UpdaterState.available || state == UpdaterState.error) {
+      _asked = waitingForWifi = false;
+    }
+    notifyListeners();
+  }
 
   bool get _busy =>
       state == UpdaterState.checking ||
@@ -210,10 +239,6 @@ class UpdaterService extends ChangeNotifier {
   }
 
   Future<void> dismissUpdate() async {
-    if (availableUpdate != null) {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setInt(_kDismissedCode, availableUpdate!.versionCode);
-    }
     dismissed = true;
     notifyListeners();
   }
@@ -225,10 +250,12 @@ class UpdaterService extends ChangeNotifier {
   /// "304 Not Modified" after an app restart still finds a pending update.
   Future<void> checkForUpdate(
       {bool manual = false,
+      bool opening = false,
       String overrideFeedUrl = feedUrl,
       http.Client? client}) async {
     if (_busy) return;
     if (!manual &&
+        !opening &&
         lastCheckedAt != null &&
         DateTime.now().difference(lastCheckedAt!) < backgroundInterval) {
       return;
@@ -302,8 +329,6 @@ class UpdaterService extends ChangeNotifier {
 
       final manifest = UpdateManifest.fromJson(decoded);
       availableUpdate = manifest;
-      dismissed =
-          !manual && prefs.getInt(_kDismissedCode) == manifest.versionCode;
       _finish(UpdaterState.available, null);
     } catch (_) {
       fail('Could not check for updates right now. Try again later.');
@@ -354,7 +379,8 @@ class UpdaterService extends ChangeNotifier {
       return;
     }
 
-    _cancelled = false;
+    _cancelled = _hidden = false;
+    _asked = true;
     state = UpdaterState.downloading;
     downloadProgress = 0;
     downloadedBytes = 0;
@@ -430,6 +456,33 @@ class UpdaterService extends ChangeNotifier {
       _activeClient?.close();
       _activeClient = null;
     }
+  }
+
+  bool _triedAway = false;
+
+  /// While nobody is looking a checked update may go in by itself, on phones
+  /// that allow it without a question.
+  Future<void> installWhileAway({required bool isRideActive}) async {
+    if (state != UpdaterState.readyToInstall ||
+        isRideActive ||
+        _triedAway ||
+        deviceSdk < 31) {
+      return;
+    }
+    _triedAway = true;
+    try {
+      if (await _method.invokeMethod<bool>('canRequestInstalls') != true)
+        return;
+    } catch (_) {
+      return;
+    }
+    await installVerifiedUpdate(isRideActive: isRideActive);
+  }
+
+  /// Back in the app and still the old version: it can be tried again.
+  void backInApp() {
+    if (state != UpdaterState.installing) return;
+    _finish(UpdaterState.readyToInstall, null);
   }
 
   void cancelDownload() {

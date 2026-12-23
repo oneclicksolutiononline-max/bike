@@ -17,6 +17,7 @@ import '../../widgets/cockpit.dart';
 import '../../widgets/ios_ui.dart';
 import '../../widgets/motion.dart';
 import '../../widgets/ride_map.dart';
+import '../../widgets/shell_actions.dart';
 import '../garage_screens.dart';
 import '../garage_sheets.dart';
 import '../modals.dart';
@@ -216,6 +217,8 @@ class _HomeTabState extends State<HomeTab> {
             ),
             _LiveStatus(store: store),
             const SizedBox(width: 4),
+            const SufiButton(),
+            const SizedBox(width: 8),
             _round(
                 context,
                 CupertinoIcons.search,
@@ -322,8 +325,6 @@ class _HomeTabState extends State<HomeTab> {
         odoM: store.currentOdoM,
         todayM: dash['today_completed_m'] as num?,
         header: _header(context),
-        onTapBike: () => openBikeSheet(context, store.api,
-            existing: bike, onSaved: store.refresh),
         action: Column(children: [
           SlideAction(
               label: 'Slide to start trip',
@@ -411,46 +412,42 @@ class _HomeTabState extends State<HomeTab> {
         ]),
       ),
       const SizedBox(width: 10),
-      Container(
-        width: 42,
-        height: 42,
-        decoration: BoxDecoration(color: p.text, shape: BoxShape.circle),
-        child: Icon(CupertinoIcons.chevron_forward, size: 18, color: p.bg),
+      Pressable(
+        label: 'All trips',
+        onTap: () => widget.goTo(1),
+        child: Container(
+          width: 42,
+          height: 42,
+          decoration: BoxDecoration(color: p.text, shape: BoxShape.circle),
+          child: Icon(CupertinoIcons.chevron_forward, size: 18, color: p.bg),
+        ),
       ),
     ]);
     final shown = _route.any((s) => s.length > 1);
-    void open() => shown && last != null && n > 0
-        ? widget.actions.openTrip(context, last)
-        : widget.goTo(1);
-    if (!shown && _here == null) {
-      return Pressable(onTap: open, child: Panel(child: info));
-    }
-    return Pressable(
-      onTap: open,
-      child: Panel(
-        padding: EdgeInsets.zero,
-        child: SizedBox(
-          height: 286,
-          child: Stack(fit: StackFit.expand, children: [
-            RideMap(
-                segments: shown ? _route : const [],
-                here: shown ? null : _here,
-                still: true,
-                padding: const EdgeInsets.only(bottom: 80)),
-            const Positioned(left: 12, top: 12, child: MapLookPicker()),
-            Positioned(
-              left: 10,
-              right: 10,
-              bottom: 10,
-              child: Container(
-                padding: const EdgeInsets.fromLTRB(14, 9, 9, 9),
-                decoration: BoxDecoration(
-                    color: p.glass, borderRadius: BorderRadius.circular(18)),
-                child: info,
-              ),
+    if (!shown && _here == null) return Panel(child: info);
+    return Panel(
+      padding: EdgeInsets.zero,
+      child: SizedBox(
+        height: 286,
+        child: Stack(fit: StackFit.expand, children: [
+          RideMap(
+              segments: shown ? _route : const [],
+              here: shown ? null : _here,
+              still: true,
+              padding: const EdgeInsets.only(bottom: 80)),
+          const Positioned(left: 12, top: 12, child: MapLookPicker()),
+          Positioned(
+            left: 10,
+            right: 10,
+            bottom: 10,
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(14, 9, 9, 9),
+              decoration: BoxDecoration(
+                  color: p.glass, borderRadius: BorderRadius.circular(18)),
+              child: info,
             ),
-          ]),
-        ),
+          ),
+        ]),
       ),
     );
   }
@@ -749,7 +746,9 @@ class _LiveStatus extends StatelessWidget {
                               'Syncing',
                               '${sync.pendingCount} waiting to sync'
                             )
-                          : (p.success, 'Live', at);
+                          : (p.success, '', at);
+          // Only worth a word when something is not as it should be.
+          if (text.isEmpty) return const SizedBox();
           return Semantics(
             button: true,
             label: '$text. $detail',

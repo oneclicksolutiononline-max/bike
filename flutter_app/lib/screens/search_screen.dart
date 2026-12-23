@@ -7,7 +7,6 @@ import '../state/bike_store.dart';
 import '../theme.dart';
 import '../utils.dart';
 import '../widgets/ios_ui.dart';
-import 'ai_assistant_screen.dart';
 import 'api_integrations_screen.dart';
 import 'garage_screens.dart';
 import 'profile_screen.dart';
@@ -172,25 +171,14 @@ class _SearchScreenState extends State<SearchScreen> {
       open: (c) => pushPage(
           c, 'My details', ProfileScreen(account: widget.account, store: store))
     ),
-    (
-      icon: CupertinoIcons.sparkles,
-      title: 'AI Assistant',
-      words: 'claude analysis advice',
-      open: (c) => pushPage(
-          c,
-          'AI Assistant',
-          AiAssistantScreen(
-              api: store.api,
-              email: widget.account.email,
-              bikeId: store.bikeId))
-    ),
-    (
-      icon: Icons.key_rounded,
-      title: 'API keys',
-      words: 'claude google maps connect',
-      open: (c) => pushPage(c, 'API keys',
-          ApiIntegrationsScreen(api: store.api, email: widget.account.email))
-    ),
+    if (widget.account.isOwner)
+      (
+        icon: Icons.key_rounded,
+        title: 'API keys',
+        words: 'claude google maps connect',
+        open: (c) => pushPage(c, 'API keys',
+            ApiIntegrationsScreen(api: store.api, email: widget.account.email))
+      ),
     (
       icon: CupertinoIcons.gear_solid,
       title: 'Settings',

@@ -5,6 +5,7 @@ import 'package:my_bike/core/calc.dart';
 import 'package:my_bike/screens/crop_screen.dart';
 import 'package:my_bike/screens/login_screen.dart';
 import 'package:my_bike/screens/setup_guide.dart';
+import 'package:my_bike/services/app_lock.dart';
 import 'package:my_bike/services/bill_reader.dart';
 import 'package:my_bike/services/google_auth.dart';
 import 'package:my_bike/state/account.dart';
@@ -150,5 +151,44 @@ void main() {
     expect(back.first.lat, closeTo(18.5, 1e-5));
     expect(back.last.lng, closeTo(73.8499, 1e-5));
     expect(back.length, short.length);
+  });
+
+  testWidgets('the lock closes at once, or after the chosen minutes',
+      (t) async {
+    mockPlugins();
+    await AppLock.init();
+    expect(AppLock.after.value, 1);
+    AppLock.enabled.value = true;
+    addTearDown(AppLock.reset);
+    // Signed in a moment ago: open.
+    Widget app(bool active) => MaterialApp(
+        home: AppLockGate(active: active, child: const Text('inside')));
+    await t.pumpWidget(app(false));
+    await t.pumpWidget(app(true));
+    Future<void> leaveAndReturn() async {
+      for (final s in [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed
+      ]) {
+        t.binding.handleAppLifecycleStateChanged(s);
+      }
+      await t.pumpAndSettle();
+    }
+
+    await leaveAndReturn();
+    expect(find.text('My Bike is locked'), findsNothing);
+    await AppLock.setAfter(0);
+    // The photo gallery the app opened itself is not leaving it.
+    AppLock.excuseOnce();
+    await leaveAndReturn();
+    expect(find.text('My Bike is locked'), findsNothing);
+    await leaveAndReturn();
+    expect(find.text('My Bike is locked'), findsOneWidget);
+    await AppLock.init();
+    expect(AppLock.after.value, 0);
   });
 }

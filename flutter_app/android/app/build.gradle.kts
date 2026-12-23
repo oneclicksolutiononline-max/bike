@@ -34,8 +34,11 @@ android {
     ndkVersion = flutter.ndkVersion
 
     lint {
-        checkReleaseBuilds = false
-        abortOnError = false
+        // Texts of plugins are not ours to translate.
+        disable += listOf("MissingTranslation", "ExtraTranslation")
+        checkReleaseBuilds = true
+        abortOnError = true
+        checkDependencies = false
     }
 
     compileOptions {
@@ -67,8 +70,8 @@ android {
 
     buildTypes {
         getByName("release") {
-            isMinifyEnabled = false
-            isShrinkResources = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
@@ -107,4 +110,5 @@ flutter {
 dependencies {
     // The Navigation SDK needs the nio edition.
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
+    testImplementation("junit:junit:4.13.2")
 }

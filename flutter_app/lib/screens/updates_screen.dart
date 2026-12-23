@@ -8,11 +8,35 @@ import '../widgets/update_banner.dart';
 import 'ride_actions.dart';
 import '../widgets/words.dart';
 
-class UpdatesScreen extends StatelessWidget {
+class UpdatesScreen extends StatefulWidget {
   final UpdaterService updater;
   final RideActions actions;
   const UpdatesScreen(
       {super.key, required this.updater, required this.actions});
+
+  @override
+  State<UpdatesScreen> createState() => _UpdatesScreenState();
+}
+
+class _UpdatesScreenState extends State<UpdatesScreen> {
+  UpdaterService get updater => widget.updater;
+  RideActions get actions => widget.actions;
+
+  /// Only while this page is really on the screen, not behind another tab.
+  void _watch(bool shown) =>
+      WidgetsBinding.instance.addPostFrameCallback((_) => updater.watch(shown));
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _watch(TickerMode.of(context));
+  }
+
+  @override
+  void dispose() {
+    _watch(false);
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {

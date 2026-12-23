@@ -110,6 +110,7 @@ def extract_signer_sha256(apk_path: Path) -> str:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Generate update.json and SHA256SUMS from signed APK")
     parser.add_argument("--apk", required=True, type=Path, help="Path to signed universal APK")
+    parser.add_argument("--variant", action="append", default=[], type=Path, help="Signed APK for one processor only; may be repeated")
     parser.add_argument("--tag", required=True, help="Immutable release tag (e.g. v2.0.0)")
     parser.add_argument("--repo", default="oneclicksolutiononline-max/bike", help="GitHub owner/repo")
     parser.add_argument("--channel", default="stable", choices=["stable", "beta", "migration"])
@@ -144,6 +145,29 @@ def main() -> int:
     if "/releases/latest/" in apk_url:
         raise RuntimeError("apkUrl must be fixed to a specific release tag, never /releases/latest/")
 
+    def url_of(file: Path) -> str:
+        return f"https://github.com/{args.repo}/releases/download/{args.tag}/{file.name}"
+
+    # Smaller files for one kind of processor. They have to be the very same app.
+    variants = []
+    for file in (v.resolve() for v in args.variant):
+        same = (
+            run([apkanalyzer, "manifest", "application-id", str(file)]) == app_id
+            and int(run([apkanalyzer, "manifest", "version-code", str(file)])) == version_code
+            and int(run([apkanalyzer, "manifest", "min-sdk", str(file)])) == min_sdk
+            and extract_signer_sha256(file) == signer_sha256
+        )
+        only = extract_abis(file)
+        if not same or len(only) != 1:
+            raise RuntimeError(f"{file.name} is not the same app for one processor: {only}")
+        variants.append({
+            "abi": only[0],
+            "apkFileName": file.name,
+            "apkUrl": url_of(file),
+            "sizeBytes": file.stat().st_size,
+            "sha256": sha256_file(file),
+        })
+
     manifest = {
         "schemaVersion": 1,
         "channel": args.channel,
@@ -159,6 +183,8 @@ def main() -> int:
         "sizeBytes": size_bytes,
         "sha256": digest,
         "signingCertificateSha256": signer_sha256,
+        # Read by app versions from 3.8 on; earlier ones take the file above.
+        "variants": variants,
         "notes": {
             "en": args.notes_en,
         },
@@ -169,7 +195,8 @@ def main() -> int:
     manifest_path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
     sums_path = args.out_dir / "SHA256SUMS"
-    sums_path.write_text(f"{digest}  {apk.name}\n", encoding="utf-8")
+    sums = [(digest, apk.name), *((v["sha256"], v["apkFileName"]) for v in variants)]
+    sums_path.write_text("".join(f"{d}  {n}\n" for d, n in sums), encoding="utf-8")
 
     print(f"Wrote {manifest_path} and {sums_path}")
     print(json.dumps(manifest, indent=2, ensure_ascii=False))

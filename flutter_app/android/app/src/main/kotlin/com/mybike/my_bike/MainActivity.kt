@@ -235,8 +235,10 @@ class MainActivity : FlutterFragmentActivity() {
                 }
                 "installApk" -> {
                     val path = call.argument<String>("path") ?: ""
-                    result.success(AppUpdaterBridge.installViaPackageInstaller(this, path))
+                    val quiet = call.argument<Boolean>("quiet") ?: false
+                    result.success(AppUpdaterBridge.installViaPackageInstaller(this, path, quiet))
                 }
+                "freeBytes" -> result.success(AppUpdaterBridge.freeBytes(this))
                 "openExternalUrl" -> {
                     val url = call.argument<String>("url") ?: ""
                     try {

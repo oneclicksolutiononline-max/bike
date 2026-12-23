@@ -900,3 +900,11 @@ Too many wrong tries. Try again in 15 minutes.
 Not updated
 The server had a problem. {}
 Waiting
+The installation was cancelled. The update is ready whenever you like.
+Google Play Protect or another security app stopped the update. Read its message, then try again.
+Android took too long to check the update. Try again.
+This phone does not allow installing the update. Check the phone settings for installing apps.
+This update does not run on this phone.
+This update does not match the My Bike on this phone, so Android refused it.
+The downloaded file is damaged. Download it again.
+The download stopped. Check the internet and try again.

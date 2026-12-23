@@ -17,7 +17,7 @@ on:
       - 'v*.*.*'
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: mybike-android-release
@@ -27,8 +27,12 @@ jobs:
   release-apk:
     name: Build, Verify & Publish Signed APK
     runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      # Only this job makes a release.
+      contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Verify signing secrets are configured
         env:
@@ -68,20 +72,20 @@ jobs:
           fi
 
       - name: Set up Node 22 and run Worker tests
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '22'
       - run: node --test app/test/*.test.mjs
 
       - name: Set up Java 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
         with:
           distribution: 'temurin'
           java-version: '17'
           cache: gradle
 
       - name: Set up Flutter 3.50.0
-        uses: subosito/flutter-action@v2
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           flutter-version: '3.50.0'
           channel: 'stable'
@@ -103,7 +107,7 @@ jobs:
           flutter analyze --no-fatal-infos
           flutter test
 
-      - name: Build single universal signed release APK
+      - name: Build the signed APKs, for every phone and for ARM64 alone
         working-directory: flutter_app
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -113,18 +117,26 @@ jobs:
           MAPS_API_KEY: ${{ secrets.MAPS_API_KEY }}
           GOOGLE_MAPS: ${{ secrets.MAPS_API_KEY != '' }}
         run: |
-          flutter build apk --release \
-            --dart-define="GOOGLE_MAPS=${GOOGLE_MAPS}" \
-            --build-name="${{ steps.ver.outputs.version_name }}" \
-            --build-number="${{ steps.ver.outputs.version_code }}" \
-            --no-shrink
           mkdir -p ../dist
+          build() {
+            flutter build apk --release \
+              --dart-define="GOOGLE_MAPS=${GOOGLE_MAPS}" \
+              --build-name="${{ steps.ver.outputs.version_name }}" \
+              --build-number="${{ steps.ver.outputs.version_code }}" "$@"
+          }
+          build
           cp build/app/outputs/flutter-apk/app-release.apk "../dist/${{ steps.ver.outputs.apk_name }}"
+          # The same version, so either file updates the other. Not --split-per-abi: that
+          # changes the version code of each file.
+          build --target-platform android-arm64
+          cp build/app/outputs/flutter-apk/app-release.apk "../dist/MyBike-${{ steps.ver.outputs.tag }}-arm64.apk"
+          cd ../dist && for f in *.apk; do unzip -l "$f" "lib/*" | awk '{print $4}' | grep -oE "lib/[^/]+" | sort -u | tr '\n' ' '; ls -l "$f" | awk '{printf "%.1f MB\n", $5/1048576}'; done
 
       - name: Verify APK signature, identity, version, and generate update.json + SHA256SUMS
         run: |
           python3 scripts/generate_update_manifest.py \
             --apk "dist/${{ steps.ver.outputs.apk_name }}" \
+            --variant "dist/MyBike-${{ steps.ver.outputs.tag }}-arm64.apk" \
             --tag "${{ steps.ver.outputs.tag }}" \
             --channel "${{ github.event.inputs.channel || 'stable' }}" \
             --min-android-version-code 1 \
@@ -142,16 +154,16 @@ jobs:
           TAG="${{ steps.ver.outputs.tag }}"
           APK_NAME="${{ steps.ver.outputs.apk_name }}"
           APK="dist/${APK_NAME}"
-          gh release create "$TAG" "$APK" dist/update.json dist/SHA256SUMS \
+          gh release create "$TAG" "$APK" "dist/MyBike-${TAG}-arm64.apk" dist/update.json dist/SHA256SUMS \
             --draft \
             --target "$GITHUB_SHA" \
             --title "My Bike ${TAG}" \
             --notes "Signed universal Android APK for My Bike ${TAG} (build ${{ steps.ver.outputs.version_code }}). Google sign-in with a private account for everyone, automatic trip tracking with the route on a map, day and month trip history, transactions with bill photos and automatic reading, income, search and app lock."
 
-          # Verify all 3 required assets exist and are non-empty before publishing
+          # Verify that every asset exists before publishing
           ASSET_COUNT=$(gh release view "$TAG" --json assets --jq '.assets | length')
-          if [ "$ASSET_COUNT" -lt 3 ]; then
-            echo "::error::Expected 3 release assets (${APK_NAME}, update.json, SHA256SUMS), found ${ASSET_COUNT}. Leaving as draft."
+          if [ "$ASSET_COUNT" -lt 4 ]; then
+            echo "::error::Expected 4 release assets (two APKs, update.json, SHA256SUMS), found ${ASSET_COUNT}. Leaving as draft."
             exit 1
           fi
           (cd dist && sha256sum -c SHA256SUMS)

@@ -51,7 +51,21 @@ class UpdateManifest {
     required this.notes,
   });
 
-  factory UpdateManifest.fromJson(Map<String, dynamic> j) {
+  /// With [abis] it is the smaller file made for this phone's processor, when
+  /// there is one; otherwise the file that runs on every phone.
+  factory UpdateManifest.fromJson(Map<String, dynamic> all,
+      {List<String> abis = const []}) {
+    final own = ((all['variants'] as List?) ?? const [])
+        .whereType<Map>()
+        .where((v) => v['abi'] == abis.firstOrNull)
+        .firstOrNull;
+    final j = {
+      ...all,
+      if (own != null)
+        for (final k in ['apkFileName', 'apkUrl', 'sizeBytes', 'sha256'])
+          k: own[k],
+      if (own != null) 'supportedAbis': [own['abi']],
+    };
     final texts = (j['notes'] as Map?) ?? {};
     return UpdateManifest(
       schemaVersion: (j['schemaVersion'] as num?)?.toInt() ?? 0,
@@ -136,6 +150,7 @@ class UpdaterService extends ChangeNotifier {
 
   /// Whether the card above the tab bar shows how the update is going.
   bool get showBanner =>
+      !_watched &&
       availableUpdate != null &&
       switch (state) {
         UpdaterState.downloading || UpdaterState.verifying => !_hidden,
@@ -205,26 +220,76 @@ class UpdaterService extends ChangeNotifier {
     _sub ??= _events.receiveBroadcastStream().listen((raw) {
       if (raw is! Map) return;
       final s = raw['status']?.toString();
-      if (s == 'pending_user_action') {
-        state = UpdaterState.installing;
-        statusMessage = 'Confirm installation in Android dialog.';
-      } else if (s == 'cancelled') {
-        state = UpdaterState.readyToInstall;
-        statusMessage = 'Install cancelled — verified APK is still ready.';
-      } else if (s == 'storage_error') {
-        state = UpdaterState.error;
-        statusMessage = 'Not enough storage space to install update.';
-      } else if (s == 'failed') {
-        state = UpdaterState.error;
-        statusMessage = raw['message']?.toString() ?? 'Installation failed.';
-      } else if (s == 'success') {
-        statusMessage = 'Installed — reopening new version...';
-      }
-      notifyListeners();
+      _heard('$s');
     }, onError: (_) {});
 
     notifyListeners();
   }
+
+  /// What Android said about the installation. The checked file stays good for
+  /// another try unless Android found something wrong with the file itself.
+  void _heard(String word) {
+    final (next, text) = switch (word) {
+      'pending_user_action' => (
+          UpdaterState.installing,
+          'Confirm installation in Android dialog.'
+        ),
+      'success' => (state, 'Installed — reopening new version...'),
+      'ask_later' => (UpdaterState.readyToInstall, null),
+      'cancelled' => (
+          UpdaterState.readyToInstall,
+          'The installation was cancelled. The update is ready whenever you like.'
+        ),
+      'protect' => (
+          UpdaterState.readyToInstall,
+          'Google Play Protect or another security app stopped the update. Read its message, then try again.'
+        ),
+      'timeout' => (
+          UpdaterState.readyToInstall,
+          'Android took too long to check the update. Try again.'
+        ),
+      'blocked' => (
+          UpdaterState.readyToInstall,
+          'This phone does not allow installing the update. Check the phone settings for installing apps.'
+        ),
+      'storage' => (
+          UpdaterState.readyToInstall,
+          'Not enough storage space to install update.'
+        ),
+      'incompatible' => (
+          UpdaterState.error,
+          'This update does not run on this phone.'
+        ),
+      'conflict' => (
+          UpdaterState.error,
+          'This update does not match the My Bike on this phone, so Android refused it.'
+        ),
+      'invalid' => (
+          UpdaterState.error,
+          'The downloaded file is damaged. Download it again.'
+        ),
+      _ => (UpdaterState.error, 'Installation failed.'),
+    };
+    state = next;
+    statusMessage = text;
+    if (word == 'invalid') {
+      verifiedApkPath = null;
+      unawaited(_cleanUpdateDir());
+    }
+    notifyListeners();
+  }
+
+  @visibleForTesting
+  void heard(String word) => _heard(word);
+
+  /// The Updates page shows all this itself, so there is no card on top.
+  void watch(bool shown) {
+    if (_watched == shown) return;
+    _watched = shown;
+    notifyListeners();
+  }
+
+  bool _watched = false;
 
   Future<void> setWifiOnly(bool val) async {
     wifiOnly = val;
@@ -328,7 +393,7 @@ class UpdaterService extends ChangeNotifier {
         return;
       }
 
-      final manifest = UpdateManifest.fromJson(decoded);
+      final manifest = UpdateManifest.fromJson(decoded, abis: deviceAbis);
       availableUpdate = manifest;
       _finish(UpdaterState.available, null);
     } catch (_) {
@@ -400,6 +465,20 @@ class UpdaterService extends ChangeNotifier {
         return;
       }
 
+      // Files of versions that were never installed only take up room.
+      await for (final old in dir.list()) {
+        if (old.path != targetFile.path) await old.delete();
+      }
+      final free = await _method
+          .invokeMethod<int>('freeBytes')
+          .catchError((Object _) => null);
+      // The file itself, its copy in the installer, and the unpacked app.
+      if (free != null && free < upd.sizeBytes * 3) {
+        _finish(
+            UpdaterState.error, 'Not enough storage space to install update.');
+        return;
+      }
+
       _activeClient = http.Client();
       final req = http.Request('GET', Uri.parse(upd.apkUrl));
       final streamed =
@@ -443,15 +522,14 @@ class UpdaterService extends ChangeNotifier {
       if (await targetFile.exists()) await targetFile.delete();
       await partialFile.rename(targetFile.path);
       await _verifyWithAndroid(targetFile, upd);
-    } catch (e) {
+    } catch (_) {
       if (await partialFile.exists()) {
         try {
           await partialFile.delete();
         } catch (_) {}
       }
       state = UpdaterState.error;
-      statusMessage =
-          'Download failed: ${e.toString().replaceAll("Exception: ", "")}';
+      statusMessage = 'The download stopped. Check the internet and try again.';
       notifyListeners();
     } finally {
       _activeClient?.close();
@@ -477,7 +555,7 @@ class UpdaterService extends ChangeNotifier {
     } catch (_) {
       return;
     }
-    await installVerifiedUpdate(isRideActive: isRideActive);
+    await installVerifiedUpdate(isRideActive: isRideActive, quiet: true);
   }
 
   /// Back in the app and still the old version: it can be tried again.
@@ -502,8 +580,7 @@ class UpdaterService extends ChangeNotifier {
       if (res?['valid'] != true) {
         if (await file.exists()) await file.delete();
         state = UpdaterState.error;
-        statusMessage =
-            res?['reason']?.toString() ?? 'APK verification failed.';
+        statusMessage = 'APK verification failed.';
         notifyListeners();
         return;
       }
@@ -511,14 +588,15 @@ class UpdaterService extends ChangeNotifier {
       state = UpdaterState.readyToInstall;
       statusMessage =
           'Verified v${upd.versionName} (${upd.versionCode}). Ready to install.';
-    } catch (e) {
+    } catch (_) {
       state = UpdaterState.error;
-      statusMessage = 'Android verification error: $e';
+      statusMessage = 'APK verification failed.';
     }
     notifyListeners();
   }
 
-  Future<void> installVerifiedUpdate({bool isRideActive = false}) async {
+  Future<void> installVerifiedUpdate(
+      {bool isRideActive = false, bool quiet = false}) async {
     if (isRideActive) {
       statusMessage = 'Finish your active ride before installing an update.';
       notifyListeners();
@@ -537,8 +615,8 @@ class UpdaterService extends ChangeNotifier {
         await _method.invokeMethod('openUnknownSourcesSettings');
         return;
       }
-      final res = await _method
-          .invokeMapMethod<String, dynamic>('installApk', {'path': path});
+      final res = await _method.invokeMapMethod<String, dynamic>(
+          'installApk', {'path': path, 'quiet': quiet});
       if (res?['needsPermission'] == true) {
         state = UpdaterState.needsPermission;
         await _method.invokeMethod('openUnknownSourcesSettings');
@@ -547,12 +625,11 @@ class UpdaterService extends ChangeNotifier {
         statusMessage = 'Confirm update in Android system prompt.';
       } else {
         state = UpdaterState.error;
-        statusMessage =
-            res?['error']?.toString() ?? 'Could not open Android installer.';
+        statusMessage = 'Could not open Android installer.';
       }
-    } catch (e) {
+    } catch (_) {
       state = UpdaterState.error;
-      statusMessage = 'Installer error: $e';
+      statusMessage = 'Could not open Android installer.';
     }
     notifyListeners();
   }

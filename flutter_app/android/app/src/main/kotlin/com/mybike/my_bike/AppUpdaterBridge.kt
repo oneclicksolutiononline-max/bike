@@ -131,7 +131,10 @@ object AppUpdaterBridge {
         )
     }
 
-    fun installViaPackageInstaller(context: Context, apkPath: String): Map<String, Any?> {
+    /** Room for the update, as the installer will need it. */
+    fun freeBytes(context: Context): Long = android.os.StatFs(context.filesDir.path).availableBytes
+
+    fun installViaPackageInstaller(context: Context, apkPath: String, quiet: Boolean): Map<String, Any?> {
         if (!canRequestInstalls(context)) {
             return mapOf("started" to false, "needsPermission" to true)
         }
@@ -161,6 +164,7 @@ object AppUpdaterBridge {
             }
 
             val callbackIntent = Intent(context, UpdateInstallReceiver::class.java)
+                .putExtra(UpdateInstallReceiver.EXTRA_QUIET, quiet)
             val pendingFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
             } else {

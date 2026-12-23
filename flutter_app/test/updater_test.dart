@@ -81,4 +81,72 @@ void main() {
         manual: true, client: MockClient((_) async => http.Response('', 500)));
     expect(u.state, UpdaterState.error);
   });
+
+  test('a phone gets the smaller file for its processor, others the full one',
+      () {
+    final all = jsonDecode(_manifest(90000)) as Map<String, dynamic>
+      ..['variants'] = [
+        {
+          'abi': 'arm64-v8a',
+          'apkFileName': 'MyBike-arm64.apk',
+          'apkUrl':
+              'https://github.com/oneclicksolutiononline-max/bike/releases/download/v9.0.0/MyBike-arm64.apk',
+          'sizeBytes': 400,
+          'sha256': 'c' * 64,
+        }
+      ];
+    final arm =
+        UpdateManifest.fromJson(all, abis: ['arm64-v8a', 'armeabi-v7a']);
+    expect((arm.apkFileName, arm.sizeBytes, arm.sha256),
+        ('MyBike-arm64.apk', 400, 'c' * 64));
+    expect(arm.versionCode, 90000);
+    for (final abis in [
+      ['armeabi-v7a'],
+      ['x86_64', 'arm64-v8a'],
+      <String>[]
+    ]) {
+      expect(UpdateManifest.fromJson(all, abis: abis).apkFileName, 'MyBike.apk',
+          reason: '$abis');
+    }
+  });
+
+  test('says what really happened to an installation', () {
+    final u = _service();
+    String? said(String word, UpdaterState after) {
+      u.heard(word);
+      expect(u.state, after, reason: word);
+      return u.statusMessage;
+    }
+
+    const again = UpdaterState.readyToInstall, over = UpdaterState.error;
+    final texts = [
+      said('cancelled', again),
+      said('protect', again),
+      said('timeout', again),
+      said('blocked', again),
+      said('storage', again),
+      said('incompatible', over),
+      said('conflict', over),
+      said('invalid', over),
+      said('failed', over),
+    ];
+    expect(texts.toSet().length, texts.length,
+        reason: 'each has its own words');
+    expect(texts[0], contains('cancelled'));
+    expect(texts.skip(1).where((x) => x!.contains('cancelled')), isEmpty);
+    // Asked again later, when the person is back; nothing went wrong.
+    expect(said('ask_later', again), isNull);
+  });
+
+  test('the Updates page is not doubled by the card', () async {
+    final u = _service();
+    await u.checkForUpdate(
+        client: MockClient((_) async => http.Response(_manifest(90000), 200)));
+    u.heard('cancelled');
+    expect(u.showBanner, isTrue);
+    u.watch(true);
+    expect(u.showBanner, isFalse);
+    u.watch(false);
+    expect(u.showBanner, isTrue);
+  });
 }

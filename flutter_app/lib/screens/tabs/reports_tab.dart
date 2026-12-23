@@ -13,6 +13,7 @@ import '../modals.dart';
 import '../../widgets/words.dart';
 import '../../l10n/tongue.dart';
 import '../../widgets/freshness.dart';
+import '../../layout.dart';
 
 /// Distance per bar for the chart, chosen to suit the period.
 ({List<double> values, List<String> labels}) reportBuckets(
@@ -119,6 +120,7 @@ class ReportsTab extends StatelessWidget {
                   : context.palette.accent,
               size: 23),
         ),
+        lead: 7,
         children: [
           FreshnessMark(store: store, section: DataSection.reports),
           AppSegmented<String>(
@@ -184,7 +186,7 @@ class ReportsTab extends StatelessWidget {
             note:
                 '${n('total_rides') ?? 0} trips · Personal ${Fmt.km(n('personal_distance_m'))} · Work ${Fmt.km(n('work_distance_m'))} km'),
         if (buckets != null) ...[
-          const SizedBox(height: 22),
+          const SizedBox(height: 16),
           DistanceChart(values: buckets.values, labels: buckets.labels),
         ],
       ])),
@@ -271,7 +273,8 @@ class ReportsTab extends StatelessWidget {
                 child: Text(l.exportPdf)),
             const SizedBox(height: 12),
             Text(l.privacyOmitNote,
-                style: TextStyle(fontSize: 13, color: ctx.palette.muted)),
+                style: TextStyle(
+                    fontSize: Type.caption, color: ctx.palette.muted)),
           ],
         ),
       ),

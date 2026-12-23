@@ -16,6 +16,7 @@ import 'transaction_screen.dart';
 import 'trip_detail_screen.dart';
 import '../widgets/words.dart';
 import '../l10n/tongue.dart';
+import '../layout.dart';
 
 Future<void> openSearch(BuildContext context,
         {required BikeStore store,
@@ -386,7 +387,7 @@ class _SearchScreenState extends State<SearchScreen> {
                     placeholder: tr('Trips, bills, places, settings'),
                     style: TextStyle(
                         fontFamily: BikeTheme.fontFamily,
-                        fontSize: 17,
+                        fontSize: Type.heading,
                         color: p.text),
                     padding:
                         const EdgeInsets.symmetric(vertical: 11, horizontal: 6),
@@ -421,7 +422,9 @@ class _SearchScreenState extends State<SearchScreen> {
                       child: Text(
                           'Nothing is recorded with "$q" yet. You may be looking for one of these.',
                           style: TextStyle(
-                              fontSize: 16, height: 1.4, color: p.muted)),
+                              fontSize: Type.body,
+                              height: 1.4,
+                              color: p.muted)),
                     ),
                   if (_records.isNotEmpty)
                     Section(

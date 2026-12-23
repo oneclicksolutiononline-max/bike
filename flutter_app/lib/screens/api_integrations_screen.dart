@@ -8,6 +8,7 @@ import '../widgets/ios_ui.dart';
 import 'modals.dart' show showBikeSheet;
 import '../widgets/words.dart';
 import '../l10n/tongue.dart';
+import '../layout.dart';
 
 /// Two keys: Claude for reading bills, Google for route planning. Each is
 /// tested as it is saved and works from then on. Only masked keys come back.
@@ -116,8 +117,10 @@ class _ApiIntegrationsScreenState extends State<ApiIntegrationsScreen> {
                     ? 'Create a key at console.cloud.google.com and switch on Routes, Places and Geocoding for it. One key is enough.'
                     : 'Create a key at platform.claude.com. Claude bills you for each photo it reads.',
                 style: TextStyle(
-                    fontSize: 16, height: 1.4, color: ctx.palette.muted)),
-            const SizedBox(height: 18),
+                    fontSize: Type.body,
+                    height: 1.4,
+                    color: ctx.palette.muted)),
+            const SizedBox(height: 14),
             TextField(
               controller: key,
               autofocus: true,
@@ -137,7 +140,7 @@ class _ApiIntegrationsScreenState extends State<ApiIntegrationsScreen> {
                 ),
               ),
             ),
-            const SizedBox(height: 22),
+            const SizedBox(height: 16),
             FilledButton(
               onPressed: busy
                   ? null
@@ -220,7 +223,7 @@ class _ApiIntegrationsScreenState extends State<ApiIntegrationsScreen> {
                       ? 'Working'
                       : 'Not working',
               style: TextStyle(
-                  fontSize: 15.5,
+                  fontSize: Type.label,
                   fontWeight: FontWeight.w500,
                   color: !on
                       ? p.muted

@@ -11,6 +11,7 @@ import 'ride_actions.dart';
 import 'route_screen.dart';
 import '../widgets/words.dart';
 import '../l10n/tongue.dart';
+import '../layout.dart';
 
 /// "8:40 AM" from minutes after midnight.
 String clockText(int minute) =>
@@ -176,7 +177,9 @@ class _WhereToScreenState extends State<WhereToScreen> {
             prefixInsets: const EdgeInsetsDirectional.only(start: 14),
             borderRadius: BorderRadius.circular(18),
             style: TextStyle(
-                fontFamily: BikeTheme.fontFamily, fontSize: 17, color: p.text),
+                fontFamily: BikeTheme.fontFamily,
+                fontSize: Type.heading,
+                color: p.text),
           ),
           const SizedBox(height: 12),
         ],
@@ -239,7 +242,9 @@ class _WhereToScreenState extends State<WhereToScreen> {
           child: Text(
               'After a few trips, the places you usually go at this time appear here by themselves.',
               style: TextStyle(
-                  fontSize: 15, height: 1.4, color: context.palette.muted)),
+                  fontSize: Type.label,
+                  height: 1.4,
+                  color: context.palette.muted)),
         ),
     ];
   }
@@ -266,7 +271,7 @@ class _WhereToScreenState extends State<WhereToScreen> {
             const SizedBox(height: 6),
             Text(note == null ? label : '$note ${label.toLowerCase()}',
                 style: TextStyle(
-                    fontSize: 14,
+                    fontSize: Type.small,
                     fontWeight: FontWeight.w600,
                     color: note == null ? p.text : p.muted)),
           ]),
@@ -324,7 +329,7 @@ class UsualCard extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
-                      fontSize: 19,
+                      fontSize: Type.section,
                       letterSpacing: -.4,
                       fontWeight: FontWeight.w700,
                       color: Colors.white)),
@@ -334,15 +339,15 @@ class UsualCard extends StatelessWidget {
                     if (x.usualMinute != null)
                       'You usually leave at ${clockText(x.usualMinute!)}'
                   ].join(),
-                  style:
-                      const TextStyle(fontSize: 14, color: Color(0xFFC3CCD6))),
+                  style: const TextStyle(
+                      fontSize: Type.small, color: Color(0xFFC3CCD6))),
             ]),
           ),
           if (x.usualSec != null) ...[
             const SizedBox(width: 8),
             Text(minutesText(x.usualSec!),
                 style: const TextStyle(
-                    fontSize: 18,
+                    fontSize: Type.heading,
                     fontWeight: FontWeight.w700,
                     color: Colors.white)),
           ],

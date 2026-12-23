@@ -5,6 +5,7 @@ import '../theme.dart';
 import '../utils.dart';
 import 'ios_ui.dart';
 import 'words.dart';
+import '../layout.dart';
 
 /// Dot and word: live, offline, syncing or needing attention. Tapping it says
 /// when the data was last read.
@@ -72,7 +73,8 @@ class FreshnessMark extends StatelessWidget {
                       decoration:
                           BoxDecoration(color: color, shape: BoxShape.circle)),
                   const SizedBox(width: 6),
-                  Text(text, style: TextStyle(fontSize: 14, color: p.muted)),
+                  Text(text,
+                      style: TextStyle(fontSize: Type.small, color: p.muted)),
                 ]),
               ),
             ),

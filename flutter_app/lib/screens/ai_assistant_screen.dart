@@ -7,6 +7,7 @@ import '../widgets/ios_ui.dart';
 import 'api_integrations_screen.dart';
 import '../widgets/words.dart';
 import '../l10n/tongue.dart';
+import '../layout.dart';
 
 /// Claude AI Settings & Smart Analysis screen (`Settings > AI Assistant`).
 class AiAssistantScreen extends StatefulWidget {
@@ -171,8 +172,8 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
                       Padding(
                         padding: const EdgeInsets.symmetric(vertical: 16),
                         child: SelectableText(_analysisText!,
-                            style:
-                                const TextStyle(fontSize: 15.5, height: 1.5)),
+                            style: const TextStyle(
+                                fontSize: Type.label, height: 1.5)),
                       ),
                     ]),
                   ],

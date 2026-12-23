@@ -13,6 +13,7 @@ import '../l10n/tongue.dart';
 import '../services/sync_engine.dart';
 import 'package:uuid/uuid.dart';
 import '../services/ai_consent.dart';
+import '../layout.dart';
 
 const _docTypes = {
   'RC': 'Registration (RC)',
@@ -130,7 +131,8 @@ Future<void> openDocumentSheet(BuildContext context, BikeStore store,
           if (scanMsg != null) ...[
             const SizedBox(height: 8),
             Text(scanMsg!,
-                style: TextStyle(fontSize: 13, color: ctx.palette.muted)),
+                style: TextStyle(
+                    fontSize: Type.caption, color: ctx.palette.muted)),
           ],
           const SizedBox(height: 12),
           DropdownButtonFormField<String>(
@@ -170,7 +172,7 @@ Future<void> openDocumentSheet(BuildContext context, BikeStore store,
                   decoration: InputDecoration(labelText: tr('Cost (₹)'))),
             ),
           ]),
-          const SizedBox(height: 18),
+          const SizedBox(height: 14),
           FilledButton(
               onPressed: busy ? null : save,
               child: Text(busy ? l.savingDots : l.saveDocument)),
@@ -263,7 +265,7 @@ Future<void> openServiceSheet(BuildContext context, BikeStore store) async {
             const SizedBox(width: 10),
             number(everyKm, 'Repeat (km)'),
           ]),
-          const SizedBox(height: 18),
+          const SizedBox(height: 14),
           FilledButton(
               onPressed: busy ? null : save,
               child: Text(busy ? l.savingDots : l.saveReminder)),

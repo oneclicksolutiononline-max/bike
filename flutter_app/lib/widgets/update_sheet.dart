@@ -4,6 +4,7 @@ import '../services/updater_service.dart';
 import '../theme.dart';
 import '../utils.dart';
 import 'words.dart';
+import '../layout.dart';
 
 /// Tells about a new version as soon as the app opens. The download then runs
 /// behind the pages.
@@ -55,13 +56,14 @@ class _UpdateSheet extends StatelessWidget {
                       children: [
                         const Text('New update is ready',
                             style: TextStyle(
-                                fontSize: 22,
+                                fontSize: Type.large,
                                 letterSpacing: -.8,
                                 fontWeight: FontWeight.w700)),
                         const SizedBox(height: 2),
                         Text(
                             'My Bike ${update.versionName}, ${Fmt.bytesHuman(update.sizeBytes)}',
-                            style: TextStyle(fontSize: 14.5, color: p.muted)),
+                            style: TextStyle(
+                                fontSize: Type.label, color: p.muted)),
                       ],
                     ),
                   ),
@@ -71,7 +73,7 @@ class _UpdateSheet extends StatelessWidget {
                     padding: EdgeInsets.fromLTRB(2, 18, 0, 8),
                     child: Text('What is new',
                         style: TextStyle(
-                            fontSize: 18,
+                            fontSize: Type.heading,
                             letterSpacing: -.5,
                             fontWeight: FontWeight.w700)),
                   ),
@@ -97,7 +99,7 @@ class _UpdateSheet extends StatelessWidget {
                               Expanded(
                                 child: Text(line,
                                     style: const TextStyle(
-                                        fontSize: 15.5,
+                                        fontSize: Type.label,
                                         height: 1.35,
                                         letterSpacing: -.2)),
                               ),
@@ -114,12 +116,12 @@ class _UpdateSheet extends StatelessWidget {
                 const SizedBox(height: 10),
                 Text('You can keep using the app while it updates.',
                     textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 14, color: p.muted)),
+                    style: TextStyle(fontSize: Type.small, color: p.muted)),
                 TextButton(
                     onPressed: () => Navigator.pop(context, false),
                     child: Text('Later',
                         style: TextStyle(
-                            fontSize: 16,
+                            fontSize: Type.body,
                             fontWeight: FontWeight.w600,
                             color: p.text))),
               ],

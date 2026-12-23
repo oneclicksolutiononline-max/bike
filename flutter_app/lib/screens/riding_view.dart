@@ -16,6 +16,7 @@ import 'ride_actions.dart';
 import 'where_to_screen.dart' show minutesText;
 import '../widgets/words.dart';
 import '../l10n/tongue.dart';
+import '../layout.dart';
 
 /// A trip in progress: the map fills the screen, the figures lie on it.
 class RidingView extends StatefulWidget {
@@ -48,6 +49,8 @@ class _RidingViewState extends State<RidingView> {
   @override
   Widget build(BuildContext context) {
     final pad = MediaQuery.paddingOf(context);
+    // Held sideways the figures go to the side of the map, not over all of it.
+    final beside = Room.of(context).low && Room.of(context).wide;
     final here = actions.recordingHere;
     final plan = gps.plannedLine;
     final at = gps.lastLat != null && gps.lastLng != null
@@ -61,7 +64,9 @@ class _RidingViewState extends State<RidingView> {
           to: Place(label: goal.label, lat: goal.lat, lng: goal.lng),
           token: goal.token,
           voice: _voice,
-          padding: EdgeInsets.only(top: pad.top, bottom: pad.bottom + 250),
+          padding: beside
+              ? const EdgeInsets.only(right: 370)
+              : EdgeInsets.only(top: pad.top, bottom: pad.bottom + 216),
           onAhead: (a) => setState(() => _ahead = a),
           onArrived: () => _endGuidance('You have arrived at ${goal.label}.'),
           onFailed: (why) => _endGuidance(why, error: true),
@@ -72,7 +77,9 @@ class _RidingViewState extends State<RidingView> {
           planned: plan.isEmpty ? const [] : BikeCalc.decodePolyline(plan),
           here: at,
           bearing: gps.lastBearing,
-          padding: EdgeInsets.only(top: pad.top + 60, bottom: pad.bottom + 226),
+          padding: beside
+              ? const EdgeInsets.only(right: 370)
+              : EdgeInsets.only(top: pad.top + 60, bottom: pad.bottom + 196),
         )
       else
         ColoredBox(color: context.palette.bg),
@@ -108,10 +115,11 @@ class _RidingViewState extends State<RidingView> {
           ]),
         ),
       Positioned(
-        left: 10,
+        left: beside ? null : 10,
+        width: beside ? 350 : null,
         right: 10,
         bottom: pad.bottom + 2,
-        child: Reveal(child: _panel(context, here)),
+        child: Reveal(child: Centred(most: 480, child: _panel(context, here))),
       ),
     ]);
   }
@@ -147,8 +155,8 @@ class _RidingViewState extends State<RidingView> {
               decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
           const SizedBox(width: 8),
           Text('Trip ${store.todaysTrips.length + 1}',
-              style:
-                  const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+              style: const TextStyle(
+                  fontSize: Type.label, fontWeight: FontWeight.w700)),
           const SizedBox(width: 8),
           Flexible(
             child: AnimatedSwitcher(
@@ -158,7 +166,7 @@ class _RidingViewState extends State<RidingView> {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                      fontSize: 13.5,
+                      fontSize: Type.small,
                       fontWeight: FontWeight.w600,
                       color: color)),
             ),
@@ -192,7 +200,7 @@ class _RidingViewState extends State<RidingView> {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                    fontSize: 18,
+                    fontSize: Type.heading,
                     letterSpacing: -.4,
                     fontWeight: FontWeight.w700,
                     color: p.success)),
@@ -202,7 +210,7 @@ class _RidingViewState extends State<RidingView> {
                     : '${gps.destination!.label} at ${Fmt.clock(arrive)}',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 14, color: p.muted)),
+                style: TextStyle(fontSize: Type.small, color: p.muted)),
           ]),
         ),
         button(
@@ -235,11 +243,13 @@ class _RidingViewState extends State<RidingView> {
           TextSpan(
               text: value,
               style: TextStyle(
-                  fontSize: 17, fontWeight: FontWeight.w700, color: p.text)),
+                  fontSize: Type.heading,
+                  fontWeight: FontWeight.w700,
+                  color: p.text)),
           TextSpan(text: ' $label'),
         ]),
         style: TextStyle(
-            fontSize: 15,
+            fontSize: Type.label,
             color: p.muted,
             fontFeatures: const [FontFeature.tabularFigures()]));
 
@@ -267,9 +277,9 @@ class _RidingViewState extends State<RidingView> {
                         curve: Curves.easeOut,
                         builder: (_, v, __) => Text('${v.round()}',
                             style: const TextStyle(
-                                fontSize: 80,
+                                fontSize: Type.ride,
                                 height: 1,
-                                letterSpacing: -4.4,
+                                letterSpacing: -3.4,
                                 fontWeight: FontWeight.w800,
                                 fontFeatures: [FontFeature.tabularFigures()])),
                       ),
@@ -277,20 +287,20 @@ class _RidingViewState extends State<RidingView> {
                     const SizedBox(width: 6),
                     Text('km/h',
                         style: TextStyle(
-                            fontSize: 16,
+                            fontSize: Type.body,
                             fontWeight: FontWeight.w600,
                             color: p.muted)),
                     const Spacer(),
                     Text(Fmt.km2(gps.distanceM),
                         style: const TextStyle(
-                            fontSize: 38,
-                            letterSpacing: -1.6,
+                            fontSize: Type.display,
+                            letterSpacing: -1,
                             fontWeight: FontWeight.w700,
                             fontFeatures: [FontFeature.tabularFigures()])),
                     const SizedBox(width: 5),
                     Text('km',
                         style: TextStyle(
-                            fontSize: 16,
+                            fontSize: Type.body,
                             fontWeight: FontWeight.w600,
                             color: p.muted)),
                   ]),
@@ -304,7 +314,10 @@ class _RidingViewState extends State<RidingView> {
                       'average'),
                 if (cost != null) pair(Fmt.rsWhole(cost), 'petrol'),
               ])
-                Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: x)),
+                Flexible(
+                    child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 3),
+                        child: FittedBox(fit: BoxFit.scaleDown, child: x))),
             ]),
             const SizedBox(height: 14),
           ] else
@@ -315,15 +328,15 @@ class _RidingViewState extends State<RidingView> {
                 icon: CupertinoIcons.exclamationmark_triangle_fill,
                 child: const Text(
                     'A trip is open, but this phone is not recording it. End it to start a new one.',
-                    style: TextStyle(fontSize: 14.5, height: 1.4)),
+                    style: TextStyle(fontSize: Type.label, height: 1.4)),
               ),
             ),
           Row(children: [
             if (here) ...[
               Expanded(
                 child: OutlinedButton.icon(
-                  style:
-                      OutlinedButton.styleFrom(minimumSize: const Size(64, 58)),
+                  style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(64, Touch.button)),
                   onPressed: stopped ? gps.resume : gps.pause,
                   icon: Icon(
                       stopped
@@ -341,7 +354,7 @@ class _RidingViewState extends State<RidingView> {
               child: FilledButton.icon(
                 style: FilledButton.styleFrom(
                     backgroundColor: BikeColors.danger,
-                    minimumSize: const Size(64, 58)),
+                    minimumSize: const Size(64, Touch.button)),
                 onPressed: () => actions.endTrip(context),
                 icon: const Icon(CupertinoIcons.stop_fill, size: 19),
                 label: const FittedBox(

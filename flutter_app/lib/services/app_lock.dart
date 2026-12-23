@@ -4,6 +4,7 @@ import 'package:local_auth/local_auth.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../theme.dart';
 import '../widgets/words.dart';
+import '../layout.dart';
 
 /// Optional lock that uses whatever the phone uses: fingerprint, face, or its
 /// own PIN or pattern.
@@ -169,7 +170,7 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
                         const SizedBox(height: 18),
                         const Text('My Bike is locked',
                             style: TextStyle(
-                                fontSize: 24,
+                                fontSize: Type.large,
                                 letterSpacing: -0.7,
                                 fontWeight: FontWeight.w700)),
                         const Spacer(),

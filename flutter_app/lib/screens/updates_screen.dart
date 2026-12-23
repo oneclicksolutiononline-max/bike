@@ -7,6 +7,7 @@ import '../widgets/ios_ui.dart';
 import '../widgets/update_banner.dart';
 import 'ride_actions.dart';
 import '../widgets/words.dart';
+import '../layout.dart';
 
 class UpdatesScreen extends StatefulWidget {
   final UpdaterService updater;
@@ -60,23 +61,25 @@ class _UpdatesScreenState extends State<UpdatesScreen> {
                     children: [
                       Text('My Bike ${upd.versionName}',
                           style: const TextStyle(
-                              fontSize: 21,
+                              fontSize: Type.section,
                               letterSpacing: -0.5,
                               fontWeight: FontWeight.w700)),
                       const SizedBox(height: 2),
                       Text(
                           '${Fmt.date(upd.publishedAt)} · ${Fmt.bytesHuman(upd.sizeBytes)}',
-                          style: TextStyle(fontSize: 14, color: p.muted)),
+                          style:
+                              TextStyle(fontSize: Type.small, color: p.muted)),
                       if (upd.notes.isNotEmpty) ...[
                         const SizedBox(height: 12),
                         Text(upd.notes,
-                            style: const TextStyle(fontSize: 15, height: 1.4)),
+                            style: const TextStyle(
+                                fontSize: Type.label, height: 1.4)),
                       ],
                       if (updater.statusMessage != null) ...[
                         const SizedBox(height: 12),
                         Text(updater.statusMessage!,
                             style: TextStyle(
-                                fontSize: 14,
+                                fontSize: Type.small,
                                 color: updater.state == UpdaterState.error
                                     ? p.danger
                                     : p.muted)),

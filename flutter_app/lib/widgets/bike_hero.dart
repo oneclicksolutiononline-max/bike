@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart' hide Text;
 import '../api_client.dart';
 import '../theme.dart';
@@ -6,6 +7,7 @@ import 'motion.dart';
 import 'media_image.dart';
 import 'words.dart';
 import '../l10n/tongue.dart';
+import '../layout.dart';
 
 /// The bike and how far its petrol lasts: a bright showroom in light mode, a
 /// dark studio with the headlight on in dark mode, or the owner's own photo.
@@ -45,8 +47,11 @@ class BikeHero extends StatelessWidget {
   Widget build(BuildContext context) {
     final dark = context.palette.isDark;
     return LayoutBuilder(builder: (context, box) {
-      // Drawn for a 390 point wide phone; tablets get the same picture.
-      final k = (box.maxWidth / 390).clamp(0.8, 1.35);
+      // Drawn for a 390 point wide phone. The picture takes about a third of
+      // the screen, so what comes under it can be seen too.
+      final k = math
+          .min(box.maxWidth / 390, (Room.of(context).height * .31 / 300))
+          .clamp(0.55, 1.25);
       return AnimatedSwitcher(
         duration: const Duration(milliseconds: 450),
         child: KeyedSubtree(
@@ -105,7 +110,7 @@ class BikeHero extends StatelessWidget {
                 color: p.track, borderRadius: BorderRadius.circular(2))),
       const SizedBox(height: 8),
       DefaultTextStyle.merge(
-        style: TextStyle(fontSize: 14.5, color: p.muted),
+        style: TextStyle(fontSize: Type.label, color: p.muted),
         child:
             Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
           Flexible(
@@ -155,6 +160,7 @@ class BikeHero extends StatelessWidget {
       child: Column(children: [
         header,
         SizedBox(
+          width: 372 * k,
           height: 300 * k,
           child: Stack(clipBehavior: Clip.none, children: [
             Positioned(
@@ -211,6 +217,7 @@ class BikeHero extends StatelessWidget {
       child: Column(children: [
         header,
         SizedBox(
+          width: 372 * k,
           height: 318 * k,
           child: Stack(clipBehavior: Clip.none, children: [
             Positioned(
@@ -254,7 +261,7 @@ class BikeHero extends StatelessWidget {
                       _number(84 * k, Colors.white),
                       Text(_caption,
                           style: const TextStyle(
-                              fontSize: 15, color: Color(0xFFD4D7DC))),
+                              fontSize: Type.label, color: Color(0xFFD4D7DC))),
                     ]),
               ),
             ),
@@ -276,7 +283,7 @@ class BikeHero extends StatelessWidget {
     return ClipRRect(
       borderRadius: const BorderRadius.vertical(bottom: Radius.circular(30)),
       child: SizedBox(
-        height: 488 * k + top,
+        height: 460 * k + top,
         child: Stack(fit: StackFit.expand, children: [
           TweenAnimationBuilder<double>(
             tween: Tween(begin: stillness(context) ? null : 1.1, end: 1),
@@ -336,14 +343,15 @@ class BikeHero extends StatelessWidget {
                                 _number(80 * k, Colors.white),
                                 Text(_caption,
                                     style: const TextStyle(
-                                        fontSize: 15, color: Colors.white)),
+                                        fontSize: Type.label,
+                                        color: Colors.white)),
                               ]),
                         ),
                         if (odoM != null)
                           Text(
                               '${Fmt.rsWhole(odoM! / 10).replaceFirst('₹', '')} km run',
                               style: const TextStyle(
-                                  fontSize: 15,
+                                  fontSize: Type.label,
                                   fontWeight: FontWeight.w600,
                                   color: Colors.white)),
                       ]),

@@ -13,6 +13,7 @@ import 'profile_fields.dart';
 import '../widgets/media_image.dart';
 import '../widgets/words.dart';
 import '../l10n/tongue.dart';
+import '../layout.dart';
 
 class Avatar extends StatelessWidget {
   final Account account;
@@ -128,7 +129,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             fields,
-            const SizedBox(height: 22),
+            const SizedBox(height: 16),
             FilledButton(
               onPressed: busy
                   ? null
@@ -198,22 +199,23 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     ]),
                     const SizedBox(height: 10),
                     Text(a['photo_key'] == null ? 'Add photo' : 'Change photo',
-                        style: TextStyle(fontSize: 15.5, color: p.accent)),
+                        style:
+                            TextStyle(fontSize: Type.label, color: p.accent)),
                   ]),
                 ),
               ),
             ),
-            const SizedBox(height: 18),
+            const SizedBox(height: 14),
             Text(own(a.name),
                 textAlign: TextAlign.center,
                 style: const TextStyle(
-                    fontSize: 26,
+                    fontSize: Type.large,
                     letterSpacing: -0.8,
                     fontWeight: FontWeight.w700)),
             Text(a.email,
                 textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 15, color: p.muted)),
-            const SizedBox(height: 24),
+                style: TextStyle(fontSize: Type.label, color: p.muted)),
+            const SizedBox(height: 18),
             if (done < 100)
               Section(
                 children: [

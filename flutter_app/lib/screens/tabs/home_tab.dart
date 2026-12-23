@@ -29,6 +29,7 @@ import '../where_to_screen.dart';
 import '../../widgets/words.dart';
 import '../../l10n/tongue.dart';
 import '../../widgets/freshness.dart';
+import '../../layout.dart';
 
 /// The bike while parked; the live map while riding.
 class HomeTab extends StatefulWidget {
@@ -181,7 +182,7 @@ class _HomeTabState extends State<HomeTab> {
         final p = context.palette;
         final name = store.bike?['name']?.toString() ?? 'My Bike';
         return SizedBox(
-          height: 56,
+          height: 52,
           child: Row(children: [
             Expanded(
               child: Align(
@@ -200,14 +201,16 @@ class _HomeTabState extends State<HomeTab> {
                       padding: const EdgeInsets.fromLTRB(4, 10, 0, 10),
                       child: Row(mainAxisSize: MainAxisSize.min, children: [
                         Flexible(
-                          child: Text(name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                  fontSize: 23,
-                                  letterSpacing: -0.7,
-                                  fontWeight: FontWeight.w700,
-                                  color: p.text)),
+                          child: MediaQuery.withClampedTextScaling(
+                              maxScaleFactor: 1.2,
+                              child: Text(name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                      fontSize: Type.large,
+                                      letterSpacing: -0.7,
+                                      fontWeight: FontWeight.w700,
+                                      color: p.text))),
                         ),
                         const SizedBox(width: 5),
                         Icon(CupertinoIcons.chevron_down,
@@ -304,7 +307,7 @@ class _HomeTabState extends State<HomeTab> {
           child: Panel(
               child: Text(l.addBikeSub,
                   style: TextStyle(
-                      fontSize: 16,
+                      fontSize: Type.body,
                       height: 1.4,
                       color: context.palette.muted))),
         ),
@@ -318,28 +321,52 @@ class _HomeTabState extends State<HomeTab> {
       _next(context, l),
       _money(context),
     ];
-    return [
-      BikeHero(
-        api: store.api,
-        photoKey: bike['photo_key']?.toString(),
-        rangeKm: store.rangeKm,
-        fuelMl: fa['estimated_fuel_ml'] as num?,
-        fuelFraction: pct == null ? null : pct / 100,
-        odoM: store.currentOdoM,
-        todayM: dash['today_completed_m'] as num?,
-        header: _header(context),
-        action: Column(children: [
-          SlideAction(
-              label: 'Slide to start trip',
-              onDone: () => widget.actions.startTrip(context)),
-          const _LocationOff(),
+    final hero = BikeHero(
+      api: store.api,
+      photoKey: bike['photo_key']?.toString(),
+      rangeKm: store.rangeKm,
+      fuelMl: fa['estimated_fuel_ml'] as num?,
+      fuelFraction: pct == null ? null : pct / 100,
+      odoM: store.currentOdoM,
+      todayM: dash['today_completed_m'] as num?,
+      header: _header(context),
+      action: Column(children: [
+        SlideAction(
+            label: 'Slide to start trip',
+            onDone: () => widget.actions.startTrip(context)),
+        const _LocationOff(),
+      ]),
+    );
+    final room = Room.of(context);
+    final rest = [
+      for (final (i, c) in cards.indexed) Reveal(index: i + 3, child: c)
+    ];
+    // Next to the bike where there is room for it, also on a phone held
+    // sideways.
+    if (room.two) {
+      return [
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(child: hero),
+          Expanded(
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(
+                  4, MediaQuery.paddingOf(context).top + 12, 12, 0),
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: rest),
+            ),
+          ),
         ]),
-      ),
+      ];
+    }
+    return [
+      hero,
       const SizedBox(height: 10),
-      for (final (i, c) in cards.indexed)
+      for (final c in rest)
         Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Reveal(index: i + 3, child: c)),
+            padding: EdgeInsets.symmetric(
+                horizontal: room.wide ? room.side(Room.page) : 12),
+            child: c),
     ];
   }
 
@@ -361,7 +388,7 @@ class _HomeTabState extends State<HomeTab> {
               const Expanded(
                 child: Text('Where to?',
                     style: TextStyle(
-                        fontSize: 19,
+                        fontSize: Type.section,
                         letterSpacing: -.4,
                         fontWeight: FontWeight.w600)),
               ),
@@ -394,7 +421,7 @@ class _HomeTabState extends State<HomeTab> {
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           CountText('${Fmt.km(m ?? 0)} km today',
               style: const TextStyle(
-                  fontSize: 18,
+                  fontSize: Type.heading,
                   letterSpacing: -.4,
                   fontWeight: FontWeight.w700)),
           const SizedBox(height: 2),
@@ -415,7 +442,7 @@ class _HomeTabState extends State<HomeTab> {
                   RegExp('^[a-z]'), (x) => x[0]!.toUpperCase()),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 13.5, color: p.muted)),
+              style: TextStyle(fontSize: Type.small, color: p.muted)),
         ]),
       ),
       const SizedBox(width: 10),
@@ -435,7 +462,8 @@ class _HomeTabState extends State<HomeTab> {
     return Panel(
       padding: EdgeInsets.zero,
       child: SizedBox(
-        height: 286,
+        // Never so high that a small or split screen shows only map.
+        height: (Room.of(context).height * .34).clamp(200, 340).toDouble(),
         child: Stack(fit: StackFit.expand, children: [
           RideMap(
               segments: shown ? _route : const [],
@@ -469,7 +497,7 @@ class _HomeTabState extends State<HomeTab> {
         header: true,
         child: const Text('Next for your bike',
             style: TextStyle(
-                fontSize: 18.5,
+                fontSize: Type.section,
                 letterSpacing: -.5,
                 fontWeight: FontWeight.w700)),
       ),
@@ -487,9 +515,9 @@ class _HomeTabState extends State<HomeTab> {
                   children: [
                     Text(l.allCaughtUp,
                         style: const TextStyle(
-                            fontSize: 16.5, fontWeight: FontWeight.w600)),
+                            fontSize: Type.body, fontWeight: FontWeight.w600)),
                     Text('No service or document is due',
-                        style: TextStyle(fontSize: 14, color: p.muted)),
+                        style: TextStyle(fontSize: Type.small, color: p.muted)),
                   ]),
             ),
           ]),
@@ -550,7 +578,7 @@ class _HomeTabState extends State<HomeTab> {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
-                      fontSize: 16,
+                      fontSize: Type.body,
                       letterSpacing: -.3,
                       fontWeight: FontWeight.w700)),
               const SizedBox(height: 1),
@@ -558,7 +586,7 @@ class _HomeTabState extends State<HomeTab> {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                      fontSize: 14,
+                      fontSize: Type.small,
                       fontWeight: late ? FontWeight.w600 : null,
                       color: late ? p.danger : p.muted)),
             ]),
@@ -616,14 +644,20 @@ class _HomeTabState extends State<HomeTab> {
             Row(children: [
               Expanded(
                 child: Text('Spent',
-                    style: TextStyle(fontSize: 16, color: p.muted)),
+                    style: TextStyle(fontSize: Type.body, color: p.muted)),
               ),
-              CountText(Fmt.rsWhole(spent),
-                  key: ValueKey(_soFar),
-                  style: const TextStyle(
-                      fontSize: 28,
-                      letterSpacing: -1.1,
-                      fontWeight: FontWeight.w700)),
+              Flexible(
+                flex: 2,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: CountText(Fmt.rsWhole(spent),
+                      key: ValueKey(_soFar),
+                      style: const TextStyle(
+                          fontSize: Type.title,
+                          letterSpacing: -1.1,
+                          fontWeight: FontWeight.w700)),
+                ),
+              ),
             ]),
             const SizedBox(height: 6),
             for (final (name, paise, color) in rows)
@@ -632,8 +666,12 @@ class _HomeTabState extends State<HomeTab> {
                 child: Row(children: [
                   SizedBox(
                       width: 66,
-                      child: Text(name,
-                          style: TextStyle(fontSize: 15, color: p.muted))),
+                      child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: AlignmentDirectional.centerStart,
+                          child: Text(name,
+                              style: TextStyle(
+                                  fontSize: Type.label, color: p.muted)))),
                   Expanded(
                     child: GrowBar(
                         fraction: paise / most,
@@ -643,12 +681,15 @@ class _HomeTabState extends State<HomeTab> {
                   ),
                   SizedBox(
                     width: 92,
-                    child: Text(Fmt.rsWhole(paise),
-                        textAlign: TextAlign.end,
-                        style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w600,
-                            fontFeatures: [FontFeature.tabularFigures()])),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: AlignmentDirectional.centerEnd,
+                      child: Text(Fmt.rsWhole(paise),
+                          style: const TextStyle(
+                              fontSize: Type.body,
+                              fontWeight: FontWeight.w600,
+                              fontFeatures: [FontFeature.tabularFigures()])),
+                    ),
                   ),
                 ]),
               ),
@@ -658,7 +699,7 @@ class _HomeTabState extends State<HomeTab> {
           const SizedBox(height: 12),
           Text(
               'Since ${Fmt.date('${all['since']}')}, over ${Fmt.km(all['distance_m'] as num?)} km',
-              style: TextStyle(fontSize: 13.5, color: p.muted)),
+              style: TextStyle(fontSize: Type.small, color: p.muted)),
         ],
       ]),
     );
@@ -703,14 +744,14 @@ class _LocationOff extends StatelessWidget {
                             ? 'Location is off'
                             : 'Location is not allowed for My Bike',
                         style: TextStyle(
-                            fontSize: 15.5,
+                            fontSize: Type.label,
                             fontWeight: FontWeight.w600,
                             color: p.text)),
                   ),
                   const SizedBox(width: 8),
                   Text(off ? 'Turn on' : 'Allow',
                       style: TextStyle(
-                          fontSize: 15.5,
+                          fontSize: Type.label,
                           fontWeight: FontWeight.w700,
                           color: p.accent)),
                 ]),

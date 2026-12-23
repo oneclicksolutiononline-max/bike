@@ -13,6 +13,7 @@ import '../widgets/words.dart';
 import '../l10n/tongue.dart';
 import '../widgets/ios_ui.dart';
 import 'language_screen.dart';
+import '../layout.dart';
 
 /// Sign in with Google. A new person then fills in their details once.
 class LoginScreen extends StatefulWidget {
@@ -146,7 +147,7 @@ class _LoginScreenState extends State<LoginScreen> {
             header: true,
             child: Text(title,
                 style: const TextStyle(
-                    fontSize: 32,
+                    fontSize: Type.title,
                     height: 1.12,
                     letterSpacing: -1.1,
                     fontWeight: FontWeight.w700)),
@@ -154,7 +155,9 @@ class _LoginScreenState extends State<LoginScreen> {
           const SizedBox(height: 8),
           Text(text,
               style: TextStyle(
-                  fontSize: 16, height: 1.4, color: context.palette.muted)),
+                  fontSize: Type.body,
+                  height: 1.4,
+                  color: context.palette.muted)),
         ],
       );
 
@@ -168,7 +171,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   liveRegion: true,
                   child: Text(_error!,
                       style: TextStyle(
-                          fontSize: 14.5, height: 1.35, color: p.danger)),
+                          fontSize: Type.label, height: 1.35, color: p.danger)),
                 ),
               ),
       );
@@ -194,17 +197,17 @@ class _LoginScreenState extends State<LoginScreen> {
                   pushPage(context, 'Language', const LanguageScreen()),
               icon: Icon(CupertinoIcons.globe, size: 19, color: p.muted),
               label: Text(own(Tongue.now.own),
-                  style: TextStyle(fontSize: 15.5, color: p.muted))),
+                  style: TextStyle(fontSize: Type.label, color: p.muted))),
         ),
         const SizedBox(height: 12),
         RollIn(child: Image.asset('assets/bike/bike.webp', semanticLabel: '')),
-        const SizedBox(height: 40),
+        const SizedBox(height: 26),
         Reveal(
           index: 2,
           child: _title('My Bike',
               'Trips, petrol, service and income of your bike in one place.'),
         ),
-        const SizedBox(height: 30),
+        const SizedBox(height: 22),
         Reveal(
           index: 4,
           child: FilledButton.icon(
@@ -220,24 +223,25 @@ class _LoginScreenState extends State<LoginScreen> {
           child: Text(
               'New here? The same button creates your account. Your records stay in your own private space.',
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 14, height: 1.4, color: p.muted)),
+              style:
+                  TextStyle(fontSize: Type.small, height: 1.4, color: p.muted)),
         ),
-        const SizedBox(height: 24),
+        const SizedBox(height: 18),
       ];
 
   List<Widget> _detailsForm(BikePalette p) => [
         _back(),
         _title('About you',
             'There is no account for ${_email.text} yet. Fill this in to create one.'),
-        const SizedBox(height: 24),
+        const SizedBox(height: 18),
         ProfileFormFields(form: _form, email: _email.text),
         _errorLine(p),
-        const SizedBox(height: 22),
+        const SizedBox(height: 16),
         FilledButton(
           onPressed: _busy ? null : _create,
           child: Text(_busy ? 'Creating' : 'Create account'),
         ),
-        const SizedBox(height: 28),
+        const SizedBox(height: 20),
       ];
 }
 

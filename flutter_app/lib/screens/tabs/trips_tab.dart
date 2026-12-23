@@ -11,6 +11,7 @@ import '../trip_detail_screen.dart';
 import '../../widgets/words.dart';
 import '../../l10n/tongue.dart';
 import '../../widgets/freshness.dart';
+import '../../layout.dart';
 
 /// A row for one trip, the same on Home and in Trips.
 Widget tripTile(BuildContext context, BikeStore store, Map<String, dynamic> r) {
@@ -37,14 +38,15 @@ Widget tripTile(BuildContext context, BikeStore store, Map<String, dynamic> r) {
                     ? '—'
                     : '${Fmt.km(r['distance_m'] as num)} km',
             style: TextStyle(
-                fontSize: 17,
+                fontSize: Type.heading,
                 letterSpacing: -0.4,
                 fontWeight: FontWeight.w700,
                 color: open ? context.palette.accent : context.palette.text,
                 fontFeatures: const [FontFeature.tabularFigures()])),
         if (cost != null && !open)
           Text('${Fmt.rsWhole(cost)} petrol',
-              style: TextStyle(fontSize: 13, color: context.palette.muted)),
+              style: TextStyle(
+                  fontSize: Type.caption, color: context.palette.muted)),
       ],
     ),
     chevron: !open,
@@ -83,6 +85,7 @@ class TripsTab extends StatelessWidget {
               onPressed: () => _pickMonth(context),
               icon: Icon(CupertinoIcons.calendar,
                   size: 24, color: context.palette.accent)),
+          lead: 5,
           children: [
             FreshnessMark(store: store, section: DataSection.trips),
             PeriodStepper(
@@ -152,11 +155,11 @@ class TripsTab extends StatelessWidget {
             label: 'Distance this month',
             value: Fmt.km(n('distance_m')),
             unit: 'km'),
-        const SizedBox(height: 18),
+        const SizedBox(height: 14),
         DayStrip(
             values: km,
             semanticLabel: 'Distance for each day of ${Fmt.monthTitle(month)}'),
-        const SizedBox(height: 22),
+        const SizedBox(height: 16),
         FigureRow([
           (value: '${n('trips')}', label: 'Trips', color: null),
           (value: '${n('days')}', label: 'Days ridden', color: null),
@@ -178,7 +181,7 @@ class TripsTab extends StatelessWidget {
       header: Fmt.dayTitle(d.date),
       headerAction: Text('$n ${n == 1 ? 'trip' : 'trips'} · ${Fmt.km(d.m)} km',
           style: TextStyle(
-              fontSize: 15,
+              fontSize: Type.label,
               fontWeight: FontWeight.w600,
               color: context.palette.muted)),
       children: [for (final t in d.trips) tripTile(context, store, t)],

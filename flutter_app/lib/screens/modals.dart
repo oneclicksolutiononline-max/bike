@@ -19,6 +19,7 @@ import '../services/sync_engine.dart';
 import '../services/ai_consent.dart';
 
 export '../widgets/ios_ui.dart' show showSnack;
+import '../layout.dart';
 
 const _uuid = Uuid();
 
@@ -29,46 +30,49 @@ Future<T?> showBikeSheet<T>(BuildContext context, String title, Widget child) {
     CupertinoPageRoute(
       fullscreenDialog: true,
       title: title,
-      builder: (ctx) => Scaffold(
-        backgroundColor: ctx.palette.bg,
-        body: SafeArea(
-          bottom: false,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: IconButton(
-                    tooltip: tr('Close'),
-                    padding: const EdgeInsets.all(14),
-                    onPressed: () => Navigator.pop(ctx),
-                    icon: Icon(CupertinoIcons.xmark,
-                        size: 22, color: ctx.palette.accent)),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 2, 20, 10),
-                child: Semantics(
-                  header: true,
-                  child: Text(title,
-                      style: const TextStyle(
-                          fontSize: 30,
-                          letterSpacing: -1,
-                          fontWeight: FontWeight.w700)),
+      builder: (ctx) {
+        final side = Room.of(ctx).side(Room.form);
+        return Scaffold(
+          backgroundColor: ctx.palette.bg,
+          body: SafeArea(
+            bottom: false,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: IconButton(
+                      tooltip: tr('Close'),
+                      padding: const EdgeInsets.all(14),
+                      onPressed: () => Navigator.pop(ctx),
+                      icon: Icon(CupertinoIcons.xmark,
+                          size: 22, color: ctx.palette.accent)),
                 ),
-              ),
-              Expanded(
-                child: SingleChildScrollView(
-                  keyboardDismissBehavior:
-                      ScrollViewKeyboardDismissBehavior.onDrag,
-                  padding: EdgeInsets.fromLTRB(
-                      20, 8, 20, 24 + MediaQuery.paddingOf(ctx).bottom),
-                  child: child,
+                Padding(
+                  padding: EdgeInsets.fromLTRB(side, 0, side, 8),
+                  child: Semantics(
+                    header: true,
+                    child: Text(title,
+                        style: const TextStyle(
+                            fontSize: Type.title,
+                            letterSpacing: -1,
+                            fontWeight: FontWeight.w700)),
+                  ),
                 ),
-              ),
-            ],
+                Expanded(
+                  child: SingleChildScrollView(
+                    keyboardDismissBehavior:
+                        ScrollViewKeyboardDismissBehavior.onDrag,
+                    padding: EdgeInsets.fromLTRB(
+                        side, 6, side, 20 + MediaQuery.paddingOf(ctx).bottom),
+                    child: child,
+                  ),
+                ),
+              ],
+            ),
           ),
-        ),
-      ),
+        );
+      },
     ),
   );
 }
@@ -126,8 +130,8 @@ Future<void> openBikeSheet(
               decoration: InputDecoration(labelText: tr(l.bikeNameLabel))),
           const SizedBox(height: 10),
           Text(l.distanceModeLabel,
-              style:
-                  const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+              style: const TextStyle(
+                  fontSize: Type.caption, fontWeight: FontWeight.w700)),
           const SizedBox(height: 6),
           AppSegmented<String>(
             options: {
@@ -143,7 +147,7 @@ Future<void> openBikeSheet(
               padding: const EdgeInsets.only(top: 6),
               child: Text(l.gpsOnlyHint,
                   style: TextStyle(
-                      fontSize: 12,
+                      fontSize: Type.caption,
                       color: ctx.palette.accent,
                       fontWeight: FontWeight.w600)),
             ),
@@ -304,7 +308,7 @@ Future<void> openJobSheet(
             contentPadding: EdgeInsets.zero,
             title: Text(l.netPayoutToggle,
                 style: const TextStyle(
-                    fontSize: 13.5, fontWeight: FontWeight.w700)),
+                    fontSize: Type.small, fontWeight: FontWeight.w700)),
             value: isNetPayout,
             onChanged: (v) => setS(() => isNetPayout = v),
           ),
@@ -397,11 +401,11 @@ Future<void> openJobSheet(
               children: [
                 Text(
                     '${l.liveKm}: ${Fmt.km(econ.workM)} km · ${l.estPetrol}: ${econ.estFuelCostPaise != null ? Fmt.rs(econ.estFuelCostPaise) : l.setMileage}',
-                    style: const TextStyle(fontSize: 12.5)),
+                    style: const TextStyle(fontSize: Type.caption)),
                 Text(
                     '${l.netEarnings}: ${Fmt.rs(econ.netEarningsPaise)}  (${econ.earnPerWorkKmPaise != null ? '${Fmt.rs(econ.earnPerWorkKmPaise)}/km' : '—'})',
                     style: TextStyle(
-                        fontSize: 15,
+                        fontSize: Type.label,
                         fontWeight: FontWeight.w700,
                         color: ctx.palette.success)),
               ],
@@ -586,12 +590,12 @@ Future<void> openOfferCalculatorSheet(
               children: [
                 Text(
                     '${l.liveKm}: ${Fmt.km(econ.workM)} km · ${l.estPetrol}: ${Fmt.litres(econ.estFuelMl)} L (${Fmt.rs(econ.estFuelCostPaise)})',
-                    style: const TextStyle(fontSize: 13)),
+                    style: const TextStyle(fontSize: Type.caption)),
                 const SizedBox(height: 4),
                 Text(
                   '${l.netEarnings}: ${Fmt.rs(econ.netEarningsPaise)}',
                   style: TextStyle(
-                      fontSize: 22,
+                      fontSize: Type.large,
                       fontWeight: FontWeight.w700,
                       color:
                           negative ? ctx.palette.danger : ctx.palette.success),
@@ -599,7 +603,7 @@ Future<void> openOfferCalculatorSheet(
                 Text(
                   '${econ.earnPerWorkKmPaise != null ? '${Fmt.rs(econ.earnPerWorkKmPaise)}/km' : '—'} · ${econ.earnPerPaidKmPaise != null ? 'Paid km: ${Fmt.rs(econ.earnPerPaidKmPaise)}/km' : '—'}',
                   style: const TextStyle(
-                      fontSize: 12.5, fontWeight: FontWeight.w700),
+                      fontSize: Type.caption, fontWeight: FontWeight.w700),
                 ),
               ],
             ),
@@ -665,7 +669,7 @@ Future<void> openVoiceSheet(BuildContext context, BikeApi api,
           const SizedBox(height: 10),
           Text(listening ? l.listeningTapStop : l.voiceHint,
               textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 13)),
+              style: const TextStyle(fontSize: Type.caption)),
           const SizedBox(height: 12),
           TextField(
               controller: textCtrl,

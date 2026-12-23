@@ -16,6 +16,7 @@ import 'money_forms.dart';
 import '../widgets/words.dart';
 import '../l10n/tongue.dart';
 import 'package:uuid/uuid.dart';
+import '../layout.dart';
 
 /// One finished trip: the route on a map, distance, time and what it cost.
 class TripDetailScreen extends StatefulWidget {
@@ -118,7 +119,7 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
             TextField(
                 controller: note,
                 decoration: InputDecoration(labelText: tr('Note (optional)'))),
-            const SizedBox(height: 22),
+            const SizedBox(height: 16),
             FilledButton(
               onPressed: busy
                   ? null
@@ -240,6 +241,7 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
                         Icon(CupertinoIcons.share, size: 22, color: p.accent)),
               TextButton(onPressed: _edit, child: const Text('Edit')),
             ]),
+      lead: (_error != null || _waiting ? 2 : 0) + (route.isEmpty ? 3 : 4),
       children: [
         if (_error != null || _waiting) ...[
           Callout(
@@ -286,7 +288,8 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
               const SizedBox(width: 12),
               Expanded(
                   child: Text(text,
-                      style: const TextStyle(fontSize: 15.5, height: 1.4))),
+                      style:
+                          const TextStyle(fontSize: Type.label, height: 1.4))),
             ]),
           ),
         Section(

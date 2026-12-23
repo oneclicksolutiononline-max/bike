@@ -10,6 +10,7 @@ import 'package:path_provider/path_provider.dart';
 import '../widgets/ios_ui.dart';
 import '../widgets/words.dart';
 import '../l10n/tongue.dart';
+import '../layout.dart';
 
 /// Lets the person move, zoom and turn [photo] inside a frame, and returns the
 /// framed part, or null after Back. [ratio] is width over height.
@@ -154,7 +155,7 @@ class _CropScreenState extends State<CropScreen> {
                       textAlign: TextAlign.center,
                       style: TextStyle(
                           color: Colors.white,
-                          fontSize: 17,
+                          fontSize: Type.heading,
                           fontWeight: FontWeight.w600)),
                 ),
                 _icon(CupertinoIcons.rotate_right, 'Turn the photo', () {
@@ -166,8 +167,8 @@ class _CropScreenState extends State<CropScreen> {
                 child: _failed
                     ? const Center(
                         child: Text('This photo cannot be opened.',
-                            style:
-                                TextStyle(color: Colors.white70, fontSize: 16)))
+                            style: TextStyle(
+                                color: Colors.white70, fontSize: Type.body)))
                     : _img == null
                         ? const CupertinoActivityIndicator(
                             color: Colors.white, radius: 14)

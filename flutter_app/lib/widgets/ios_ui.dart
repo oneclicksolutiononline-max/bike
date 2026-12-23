@@ -6,6 +6,7 @@ import 'motion.dart';
 import 'shell_actions.dart';
 import 'words.dart';
 import '../l10n/tongue.dart';
+import '../layout.dart';
 
 /// Arrows that follow the way the language is read.
 extension Reading on BuildContext {
@@ -32,6 +33,10 @@ class AppPage extends StatelessWidget {
   final ScrollController? controller;
   final List<Widget> children;
 
+  /// How many of the first [children] stand next to the others where there is
+  /// room for two columns. Without it a page is one column in the middle.
+  final int? lead;
+
   const AppPage({
     super.key,
     required this.title,
@@ -39,6 +44,7 @@ class AppPage extends StatelessWidget {
     this.trailing,
     this.onRefresh,
     this.controller,
+    this.lead,
     required this.children,
   });
 
@@ -71,6 +77,11 @@ class AppPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final bottom = MediaQuery.paddingOf(context).bottom;
+    final room = Room.of(context);
+    final two = room.two && lead != null && children.length > lead!;
+    final side = room.side(two ? Room.pages : Room.page);
+    final shown = children.indexed;
+    Widget reveal(int i, Widget c) => Reveal(index: i, child: c);
     return Scaffold(
       body: CustomScrollView(
         controller: controller,
@@ -90,15 +101,40 @@ class AppPage extends StatelessWidget {
           if (onRefresh != null)
             CupertinoSliverRefreshControl(onRefresh: onRefresh),
           SliverPadding(
-            padding: EdgeInsets.fromLTRB(16, 8, 16, bottom + 24),
+            padding: EdgeInsets.fromLTRB(side, 6, side, bottom + 20),
             sliver: SliverList.list(children: [
-              for (final (i, c) in children.indexed) Reveal(index: i, child: c)
+              if (two)
+                TwoColumns(first: [
+                  for (final (i, c) in shown.take(lead!)) reveal(i, c)
+                ], second: [
+                  for (final (i, c) in shown.skip(lead!)) reveal(i, c)
+                ])
+              else
+                for (final (i, c) in shown) reveal(i, c)
             ]),
           ),
         ],
       ),
     );
   }
+}
+
+/// A summary and its list side by side.
+class TwoColumns extends StatelessWidget {
+  final List<Widget> first, second;
+  const TwoColumns({super.key, required this.first, required this.second});
+
+  @override
+  Widget build(BuildContext context) =>
+      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        for (final (i, list) in [first, second].indexed) ...[
+          if (i > 0) const SizedBox(width: 20),
+          Expanded(
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: list)),
+        ],
+      ]);
 }
 
 /// A raised card.
@@ -110,7 +146,7 @@ class Panel extends StatelessWidget {
   const Panel(
       {super.key,
       required this.child,
-      this.padding = const EdgeInsets.all(16),
+      this.padding = const EdgeInsets.all(14),
       this.margin = const EdgeInsets.only(bottom: 10),
       this.color});
 
@@ -119,7 +155,7 @@ class Panel extends StatelessWidget {
         padding: margin,
         child: Material(
           color: color ?? context.palette.surface,
-          borderRadius: BorderRadius.circular(24),
+          borderRadius: BorderRadius.circular(20),
           clipBehavior: Clip.antiAlias,
           child: Padding(padding: padding, child: child),
         ),
@@ -145,7 +181,7 @@ class Section extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.palette;
     return Padding(
-      padding: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.only(bottom: 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -159,13 +195,17 @@ class Section extends StatelessWidget {
                       header: true,
                       child: Text(header ?? '',
                           style: TextStyle(
-                              fontSize: 18.5,
+                              fontSize: Type.section,
                               fontWeight: FontWeight.w700,
                               letterSpacing: -0.5,
                               color: p.text)),
                     ),
                   ),
-                  if (headerAction != null) Flexible(child: headerAction!),
+                  if (headerAction != null)
+                    Flexible(
+                        child: Align(
+                            alignment: AlignmentDirectional.centerEnd,
+                            child: headerAction!)),
                 ],
               ),
             ),
@@ -188,7 +228,8 @@ class Section extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 9, 16, 0),
               child: Text(footer!,
-                  style: TextStyle(fontSize: 13, height: 1.4, color: p.muted)),
+                  style: TextStyle(
+                      fontSize: Type.caption, height: 1.4, color: p.muted)),
             ),
         ],
       ),
@@ -262,11 +303,14 @@ class RowTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.palette;
     final grouped = _GroupedRows.of(context);
+    final room = Room.of(context);
+    // The most that stands at the end of the row, so the title keeps its room.
+    final half = (room.two ? room.width / 2 : room.width) * .46;
     final row = ConstrainedBox(
-      constraints: BoxConstraints(minHeight: grouped ? 54 : 58),
+      constraints: BoxConstraints(minHeight: Touch.row),
       child: Padding(
         padding: EdgeInsets.symmetric(
-            vertical: grouped ? 10 : 12, horizontal: grouped ? 16 : 0),
+            vertical: grouped ? 8 : 10, horizontal: grouped ? 16 : 0),
         child: Row(
           children: [
             if (icon != null) ...[
@@ -288,7 +332,7 @@ class RowTile extends StatelessWidget {
                 children: [
                   Text(title,
                       style: TextStyle(
-                          fontSize: 16.5,
+                          fontSize: Type.body,
                           letterSpacing: -0.3,
                           fontWeight: FontWeight.w500,
                           color: destructive ? p.danger : p.text)),
@@ -296,7 +340,7 @@ class RowTile extends StatelessWidget {
                     const SizedBox(height: 3),
                     Text(subtitle!,
                         style: TextStyle(
-                            fontSize: 13.5,
+                            fontSize: Type.small,
                             height: 1.35,
                             letterSpacing: -0.1,
                             color: subtitleColor ?? p.muted)),
@@ -310,14 +354,13 @@ class RowTile extends StatelessWidget {
               Flexible(
                 flex: 0,
                 child: ConstrainedBox(
-                  constraints: BoxConstraints(
-                      maxWidth: MediaQuery.sizeOf(context).width * 0.46),
+                  constraints: BoxConstraints(maxWidth: half),
                   child: Text(value!,
                       textAlign: TextAlign.end,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                          fontSize: 16,
+                          fontSize: Type.body,
                           letterSpacing: -0.3,
                           color: chevron ? p.muted : p.text,
                           fontWeight:
@@ -326,7 +369,12 @@ class RowTile extends StatelessWidget {
                 ),
               ),
             ],
-            if (trailing != null) ...[const SizedBox(width: 8), trailing!],
+            if (trailing != null) ...[
+              const SizedBox(width: 8),
+              ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: half),
+                  child: FittedBox(fit: BoxFit.scaleDown, child: trailing!)),
+            ],
             if (badge) ...[
               const SizedBox(width: 8),
               Container(
@@ -386,7 +434,7 @@ class AppSegmented<T extends Object> extends StatelessWidget {
                     maxLines: 1,
                     style: TextStyle(
                         fontFamily: BikeTheme.fontFamily,
-                        fontSize: 13.5,
+                        fontSize: Type.small,
                         letterSpacing: -0.2,
                         fontWeight:
                             e.key == value ? FontWeight.w600 : FontWeight.w500,
@@ -419,7 +467,7 @@ class PeriodStepper extends StatelessWidget {
             child: Text(label,
                 textAlign: TextAlign.center,
                 style: const TextStyle(
-                    fontSize: 16,
+                    fontSize: Type.body,
                     fontWeight: FontWeight.w600,
                     letterSpacing: -0.3)),
           ),
@@ -451,14 +499,15 @@ class EmptyState extends StatelessWidget {
           Text(title,
               textAlign: TextAlign.center,
               style: const TextStyle(
-                  fontSize: 18,
+                  fontSize: Type.heading,
                   fontWeight: FontWeight.w600,
                   letterSpacing: -0.4)),
           if (message != null) ...[
             const SizedBox(height: 6),
             Text(message!,
                 textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 14.5, height: 1.4, color: p.muted)),
+                style: TextStyle(
+                    fontSize: Type.label, height: 1.4, color: p.muted)),
           ],
         ],
       ),
@@ -532,7 +581,7 @@ class _Toast extends StatelessWidget {
                         liveRegion: true,
                         child: Text(msg,
                             style: TextStyle(
-                                fontSize: 14.5,
+                                fontSize: Type.label,
                                 fontWeight: FontWeight.w500,
                                 color: p.text)),
                       ),

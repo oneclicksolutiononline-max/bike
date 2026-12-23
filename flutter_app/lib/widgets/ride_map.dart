@@ -13,6 +13,7 @@ import '../theme.dart';
 import 'motion.dart';
 import 'words.dart';
 import '../l10n/tongue.dart';
+import '../layout.dart';
 
 typedef GeoPoint = ({double lat, double lng});
 
@@ -85,7 +86,7 @@ class MapLookPicker extends StatelessWidget {
                     child: Text(v.label,
                         textScaler: TextScaler.noScaling,
                         style: TextStyle(
-                            fontSize: 13.5,
+                            fontSize: Type.small,
                             fontWeight: FontWeight.w600,
                             color: v == now ? p.bg : p.text)),
                   ),
@@ -217,7 +218,8 @@ class _RideMapState extends State<RideMap> {
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             const _Searching(),
             const SizedBox(height: 12),
-            Text('Finding GPS', style: TextStyle(fontSize: 15, color: p.muted)),
+            Text('Finding GPS',
+                style: TextStyle(fontSize: Type.label, color: p.muted)),
           ]),
         ),
       );
@@ -667,7 +669,7 @@ class _StreetRideState extends State<_StreetRide> {
               padding: EdgeInsets.fromLTRB(6, 2, 10, 3),
               child: Text('© OpenStreetMap contributors',
                   textScaler: TextScaler.noScaling,
-                  style: TextStyle(fontSize: 10, color: Colors.black)),
+                  style: TextStyle(fontSize: Type.tiny, color: Colors.black)),
             ),
           ),
         ),

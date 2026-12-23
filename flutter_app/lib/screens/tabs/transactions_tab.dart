@@ -71,6 +71,7 @@ class _TransactionsTabState extends State<TransactionsTab> {
                   : () => widget.actions.scanBill(context),
               icon: Icon(CupertinoIcons.doc_text_viewfinder,
                   size: 25, color: p.accent)),
+          lead: 5,
           children: [
             FreshnessMark(store: store, section: DataSection.money),
             PeriodStepper(

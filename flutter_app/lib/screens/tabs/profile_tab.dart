@@ -24,6 +24,7 @@ import '../../l10n/tongue.dart';
 import '../records_check_screens.dart';
 import '../account_screens.dart';
 import '../../services/ai_consent.dart';
+import '../../layout.dart';
 
 /// The person first, then their bike and papers, then the app's settings.
 class ProfileTab extends StatefulWidget {
@@ -167,32 +168,33 @@ class _ProfileTabState extends State<ProfileTab> {
                   slivers: [
                     CupertinoSliverRefreshControl(onRefresh: store.refresh),
                     SliverToBoxAdapter(
-                      child: ProfileHeader(
-                        account: account,
-                        store: store,
-                        photo: (size) => Avatar(account: account, size: size),
-                        busy: _uploading,
-                        onPhoto: () => changePhoto(
-                            context,
-                            account,
-                            (busy) => mounted
-                                ? setState(() => _uploading = busy)
-                                : null),
-                        onDetails: _details,
-                        onSearch: () => openSearch(context,
-                            store: store,
-                            actions: actions,
+                      child: _beside(
+                          ProfileHeader(
                             account: account,
-                            goTo: widget.goTo),
-                      ),
+                            store: store,
+                            photo: (size) =>
+                                Avatar(account: account, size: size),
+                            busy: _uploading,
+                            onPhoto: () => changePhoto(
+                                context,
+                                account,
+                                (busy) => mounted
+                                    ? setState(() => _uploading = busy)
+                                    : null),
+                            onDetails: _details,
+                            onSearch: () => openSearch(context,
+                                store: store,
+                                actions: actions,
+                                account: account,
+                                goTo: widget.goTo),
+                          ),
+                          [
+                            for (final (i, c) in _body(context).indexed)
+                              Reveal(index: i + 2, child: c)
+                          ]),
                     ),
-                    SliverPadding(
-                      padding: EdgeInsets.fromLTRB(16, 11, 16, pad.bottom + 24),
-                      sliver: SliverList.list(children: [
-                        for (final (i, c) in _body(context).indexed)
-                          Reveal(index: i + 2, child: c)
-                      ]),
-                    ),
+                    SliverToBoxAdapter(
+                        child: SizedBox(height: pad.bottom + 20)),
                   ],
                 ),
                 // Keeps the clock readable over the lists.
@@ -214,6 +216,28 @@ class _ProfileTabState extends State<ProfileTab> {
           );
         },
       );
+
+  /// Under the photo, or next to it where there is room.
+  Widget _beside(Widget header, List<Widget> rows) {
+    final room = Room.of(context);
+    final list =
+        Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: rows);
+    if (!room.two) {
+      final side = room.side(Room.page);
+      return Column(children: [
+        header,
+        Padding(padding: EdgeInsets.fromLTRB(side, 10, side, 0), child: list),
+      ]);
+    }
+    return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Expanded(child: header),
+      Expanded(
+          child: Padding(
+              padding: EdgeInsets.fromLTRB(
+                  4, MediaQuery.paddingOf(context).top + 12, 16, 0),
+              child: list)),
+    ]);
+  }
 
   List<Widget> _body(BuildContext context) {
     final p = context.palette;
@@ -391,7 +415,7 @@ class _ProfileTabState extends State<ProfileTab> {
       Text(
           'My Bike ${updater.installedVersionName} (${updater.installedVersionCode})',
           textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 13, color: p.muted)),
+          style: TextStyle(fontSize: Type.caption, color: p.muted)),
     ];
   }
 }

@@ -35,6 +35,7 @@ import 'sufi_screen.dart';
 import 'updates_screen.dart';
 import '../widgets/words.dart';
 import '../l10n/tongue.dart';
+import '../layout.dart';
 
 /// Five tabs, each with its own navigation stack.
 ///
@@ -473,27 +474,29 @@ class _TabBar extends StatelessWidget {
         top: false,
         minimum: const EdgeInsets.only(bottom: 10),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(14, 14, 14, 0),
-          child: Row(
-            children: [
-              Expanded(child: _capsule(context.palette)),
-              const SizedBox(width: 10),
-              Pressable(
-                label: 'Add',
-                onTap: () {
-                  HapticFeedback.lightImpact();
-                  onAdd();
-                },
-                child: Container(
-                    width: 64,
-                    height: 64,
-                    decoration: const BoxDecoration(
-                        color: BikeColors.primary, shape: BoxShape.circle),
-                    child: const Icon(CupertinoIcons.add,
-                        size: 29, color: Colors.white)),
-              ),
-            ],
-          ),
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
+          child: Centred(
+              most: 480,
+              child: Row(
+                children: [
+                  Expanded(child: _capsule(context.palette)),
+                  const SizedBox(width: 10),
+                  Pressable(
+                    label: 'Add',
+                    onTap: () {
+                      HapticFeedback.lightImpact();
+                      onAdd();
+                    },
+                    child: Container(
+                        width: Touch.bar,
+                        height: Touch.bar,
+                        decoration: const BoxDecoration(
+                            color: BikeColors.primary, shape: BoxShape.circle),
+                        child: const Icon(CupertinoIcons.add,
+                            size: 29, color: Colors.white)),
+                  ),
+                ],
+              )),
         ),
       ),
     );
@@ -501,7 +504,7 @@ class _TabBar extends StatelessWidget {
 
   static const _labelStyle = TextStyle(
       fontFamily: BikeTheme.fontFamily,
-      fontSize: 10.5,
+      fontSize: Type.tiny,
       letterSpacing: -0.15,
       fontWeight: FontWeight.w600);
 
@@ -523,8 +526,8 @@ class _TabBar extends StatelessWidget {
   }
 
   Widget _capsule(BikePalette p) => Container(
-        height: 64,
-        padding: const EdgeInsets.all(5),
+        height: Touch.bar,
+        padding: const EdgeInsets.all(4),
         decoration: BoxDecoration(
           color: p.isDark ? BikeColors.capsule : BikeColors.capsuleLight,
           borderRadius: BorderRadius.circular(32),

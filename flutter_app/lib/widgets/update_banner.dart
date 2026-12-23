@@ -4,6 +4,7 @@ import '../services/updater_service.dart';
 import '../theme.dart';
 import 'words.dart';
 import '../l10n/tongue.dart';
+import '../layout.dart';
 
 /// Card above the tab bar that takes an update from "available" to
 /// "installed" without leaving the current page.
@@ -93,14 +94,14 @@ class UpdateBanner extends StatelessWidget {
                                         : title,
                                     style: const TextStyle(
                                         color: Colors.white,
-                                        fontSize: 16,
+                                        fontSize: Type.body,
                                         letterSpacing: -0.3,
                                         fontWeight: FontWeight.w600)),
                                 Text(news ?? detail,
                                     maxLines: 2,
                                     overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(
-                                        fontSize: 13.5,
+                                        fontSize: Type.small,
                                         color: Color(0xFFB9C6D0))),
                               ],
                             ),
@@ -153,7 +154,7 @@ class UpdateAction extends StatelessWidget {
             shape: const StadiumBorder(),
             textStyle: const TextStyle(
                 fontFamily: BikeTheme.fontFamily,
-                fontSize: 14.5,
+                fontSize: Type.label,
                 fontWeight: FontWeight.w600))
         : null;
     Widget button(String label, VoidCallback onTap) =>

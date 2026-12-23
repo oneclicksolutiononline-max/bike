@@ -21,6 +21,7 @@ import 'where_to_screen.dart';
 import '../widgets/motion.dart';
 import '../widgets/words.dart';
 import '../l10n/tongue.dart';
+import '../layout.dart';
 
 /// Trip, money and planning flows shared by the tabs.
 class RideActions {
@@ -205,15 +206,17 @@ class RideActions {
             Text(
                 'This phone did not record this trip. Enter the distance if you know it.',
                 style: TextStyle(
-                    fontSize: 16, height: 1.4, color: ctx.palette.muted)),
-            const SizedBox(height: 18),
+                    fontSize: Type.body,
+                    height: 1.4,
+                    color: ctx.palette.muted)),
+            const SizedBox(height: 14),
             TextField(
                 controller: km,
                 autofocus: true,
                 keyboardType:
                     const TextInputType.numberWithOptions(decimal: true),
                 decoration: InputDecoration(labelText: tr('Distance in km'))),
-            const SizedBox(height: 20),
+            const SizedBox(height: 16),
             FilledButton(
               onPressed: () async {
                 final v = AppStrings.parseNum(km.text);
@@ -334,7 +337,7 @@ class RideActions {
                 ],
               ),
             ),
-            const SizedBox(height: 26),
+            const SizedBox(height: 18),
             Section(header: 'Money', children: [
               row(Icons.local_gas_station_rounded, 'Petrol',
                   'Amount, rate and litres', addFuel),
@@ -438,14 +441,14 @@ class _BigAdd extends StatelessWidget {
             const SizedBox(height: 16),
             Text(title,
                 style: const TextStyle(
-                    fontSize: 17,
+                    fontSize: Type.heading,
                     letterSpacing: -.4,
                     fontWeight: FontWeight.w700,
                     color: Colors.white)),
             const SizedBox(height: 2),
             Text(subtitle,
                 style: TextStyle(
-                    fontSize: 13.5,
+                    fontSize: Type.small,
                     fontWeight: FontWeight.w500,
                     color: bright
                         ? const Color(0xFF3A1002)

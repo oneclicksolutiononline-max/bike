@@ -17,6 +17,7 @@ import '../widgets/words.dart';
 import '../l10n/tongue.dart';
 import '../services/sync_engine.dart';
 import '../services/ai_consent.dart';
+import '../layout.dart';
 
 Future<void> openFuelForm(BuildContext context, BikeStore store,
         {BillRead? read, File? photo, Map<String, dynamic>? voice}) =>
@@ -328,7 +329,8 @@ abstract class _MoneyFormState<T extends _MoneyForm> extends State<T> {
       children: [
         if (canScan) ...[
           OutlinedButton.icon(
-            style: OutlinedButton.styleFrom(minimumSize: const Size(64, 58)),
+            style: OutlinedButton.styleFrom(
+                minimumSize: const Size(64, Touch.button)),
             onPressed: reading ? null : () => _photo(read: true),
             icon: reading
                 ? const CupertinoActivityIndicator()
@@ -341,8 +343,8 @@ abstract class _MoneyFormState<T extends _MoneyForm> extends State<T> {
               child: Semantics(
                 liveRegion: true,
                 child: Text(message!,
-                    style:
-                        TextStyle(fontSize: 14, height: 1.4, color: p.muted)),
+                    style: TextStyle(
+                        fontSize: Type.small, height: 1.4, color: p.muted)),
               ),
             ),
           gap(18),
@@ -351,7 +353,7 @@ abstract class _MoneyFormState<T extends _MoneyForm> extends State<T> {
         gap(),
         text(note, 'Note (optional)'),
         gap(18),
-        Text('Photos', style: TextStyle(fontSize: 14, color: p.muted)),
+        Text('Photos', style: TextStyle(fontSize: Type.small, color: p.muted)),
         gap(8),
         _photoStrip(),
         gap(22),
@@ -491,7 +493,7 @@ class _FuelFormState extends _MoneyFormState<_FuelForm> {
             const Expanded(
                 child: Text('Full tank',
                     style: TextStyle(
-                        fontSize: 16.5, fontWeight: FontWeight.w500))),
+                        fontSize: Type.body, fontWeight: FontWeight.w500))),
             CupertinoSwitch(
                 value: full,
                 activeTrackColor: BikeColors.activeGreen,
@@ -645,10 +647,10 @@ class _MaintenanceFormState extends _MoneyFormState<_MaintenanceForm> {
           Row(children: [
             Expanded(
                 child: Text('Item ${i + 1}',
-                    style: TextStyle(fontSize: 14, color: p.muted))),
+                    style: TextStyle(fontSize: Type.small, color: p.muted))),
             Text(r.total > 0 ? Fmt.rs((r.total * 100).round()) : '',
-                style:
-                    const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                style: const TextStyle(
+                    fontSize: Type.label, fontWeight: FontWeight.w600)),
             if (rows.length > 1)
               IconButton(
                   tooltip: tr('Remove item ${i + 1}'),
@@ -705,8 +707,8 @@ class _MaintenanceFormState extends _MoneyFormState<_MaintenanceForm> {
                           trailing: m['last_rate_paise'] == null
                               ? null
                               : Text(Fmt.rsShort(m['last_rate_paise'] as num),
-                                  style:
-                                      TextStyle(fontSize: 14, color: p.muted)),
+                                  style: TextStyle(
+                                      fontSize: Type.small, color: p.muted)),
                           onTap: () => onSelected(m),
                         ),
                     ],
@@ -762,10 +764,11 @@ class _MaintenanceFormState extends _MoneyFormState<_MaintenanceForm> {
               const Expanded(
                   child: Text('Total',
                       style: TextStyle(
-                          fontSize: 19, fontWeight: FontWeight.w700))),
+                          fontSize: Type.section,
+                          fontWeight: FontWeight.w700))),
               Text(Fmt.rs((total * 100).round()),
                   style: const TextStyle(
-                      fontSize: 24,
+                      fontSize: Type.large,
                       letterSpacing: -0.8,
                       fontWeight: FontWeight.w700,
                       fontFeatures: [FontFeature.tabularFigures()])),

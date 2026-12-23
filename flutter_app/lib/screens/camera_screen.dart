@@ -10,6 +10,7 @@ import '../widgets/ios_ui.dart';
 import '../services/app_lock.dart';
 import '../widgets/words.dart';
 import '../l10n/tongue.dart';
+import '../layout.dart';
 
 /// Takes a photo inside the app and returns it, or null after Back.
 ///
@@ -164,7 +165,7 @@ class _CameraScreenState extends State<CameraScreen>
                                       textAlign: TextAlign.center,
                                       style: TextStyle(
                                           color: Colors.white70,
-                                          fontSize: 15.5,
+                                          fontSize: Type.label,
                                           height: 1.45),
                                     ),
                                   )
@@ -178,7 +179,7 @@ class _CameraScreenState extends State<CameraScreen>
                     child: Text(widget.hint,
                         textAlign: TextAlign.center,
                         style: const TextStyle(
-                            color: Colors.white70, fontSize: 14.5)),
+                            color: Colors.white70, fontSize: Type.label)),
                   ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(20, 18, 20, 22),
@@ -204,7 +205,7 @@ class _CameraScreenState extends State<CameraScreen>
               style: OutlinedButton.styleFrom(
                   backgroundColor: Colors.white12,
                   foregroundColor: Colors.white,
-                  minimumSize: const Size(64, 58)),
+                  minimumSize: const Size(64, Touch.button)),
               onPressed: () => setState(() => _shot = null),
               child: const Text('Retake')),
         ),

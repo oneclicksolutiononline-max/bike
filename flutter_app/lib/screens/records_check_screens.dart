@@ -7,6 +7,7 @@ import '../utils.dart';
 import '../widgets/ios_ui.dart';
 import '../widgets/words.dart';
 import 'transaction_screen.dart';
+import '../layout.dart';
 
 const _names = {
   'fuel': 'Petrol',
@@ -188,7 +189,9 @@ class _DoubleEntriesScreenState extends State<DoubleEntriesScreen> {
           child: Text(
               'Nothing is removed by itself. Open an entry to look at it or delete it.',
               style: TextStyle(
-                  fontSize: 13, height: 1.4, color: context.palette.muted)),
+                  fontSize: Type.caption,
+                  height: 1.4,
+                  color: context.palette.muted)),
         ),
       ],
     ]);

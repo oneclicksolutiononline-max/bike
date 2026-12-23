@@ -7,6 +7,7 @@ import '../widgets/ios_ui.dart';
 import 'modals.dart' show showBikeSheet;
 import '../widgets/words.dart';
 import '../l10n/tongue.dart';
+import '../layout.dart';
 
 /// The values asked for at sign-up, also used to edit the profile.
 class ProfileForm extends ChangeNotifier {
@@ -175,7 +176,7 @@ class PickField extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                        fontSize: 16,
+                        fontSize: Type.body,
                         color: onTap == null ? context.palette.muted : null)),
           ),
         ),

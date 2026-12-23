@@ -2,6 +2,7 @@ import 'package:flutter/material.dart' hide Text;
 import '../theme.dart';
 import 'words.dart';
 import '../l10n/tongue.dart';
+import '../layout.dart';
 
 /// 12-segment horizontal pill fuel gauge matching the Home card reference.
 class SegmentedFuelBar extends StatelessWidget {
@@ -65,7 +66,7 @@ class DistanceChart extends StatelessWidget {
                     FittedBox(
                       child: Text(values[i].round().toString(),
                           style: TextStyle(
-                              fontSize: 12,
+                              fontSize: Type.caption,
                               height: 1.3,
                               fontWeight: FontWeight.w600,
                               color:
@@ -95,7 +96,9 @@ class DistanceChart extends StatelessWidget {
                     FittedBox(
                       child: Text(labels[i],
                           style: TextStyle(
-                              fontSize: 12, height: 1.3, color: p.muted)),
+                              fontSize: Type.caption,
+                              height: 1.3,
+                              color: p.muted)),
                     ),
                   ],
                 ),
@@ -137,7 +140,7 @@ class StatusBadge extends StatelessWidget {
           Text(
             label,
             style: TextStyle(
-                fontSize: 11.5, fontWeight: FontWeight.w700, color: color),
+                fontSize: Type.tiny, fontWeight: FontWeight.w700, color: color),
           ),
         ],
       ),

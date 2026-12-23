@@ -302,7 +302,7 @@ Future<String?> _askPassword(BuildContext context, {required bool twice}) {
           const SizedBox(height: 10),
           field(two, 'Password again')
         ],
-        const SizedBox(height: 18),
+        const SizedBox(height: 14),
         FilledButton(
             onPressed: ok ? () => Navigator.pop(ctx, one.text) : null,
             child: const Text('Continue')),

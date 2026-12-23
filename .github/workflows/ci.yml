@@ -153,6 +153,17 @@ jobs:
           flutter-version: '3.50.0'
           channel: 'stable'
           cache: true
+      # A key that exists only for this run. The real one is never used for checks.
+      - name: Make a throwaway signing key
+        run: |
+          keytool -genkeypair -keystore "$RUNNER_TEMP/ci.jks" -storepass throwaway -keypass throwaway \
+            -alias ci -keyalg RSA -keysize 2048 -validity 2 -dname "CN=CI"
+          {
+            echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/ci.jks"
+            echo "ANDROID_KEYSTORE_PASSWORD=throwaway"
+            echo "ANDROID_KEY_ALIAS=ci"
+            echo "ANDROID_KEY_PASSWORD=throwaway"
+          } >> "$GITHUB_ENV"
       - name: Lint and unit tests
         working-directory: flutter_app
         run: |

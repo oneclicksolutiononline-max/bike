@@ -33,5 +33,13 @@ for i in 1 2 3; do adb shell am force-stop "$APP"; start; done
 adb shell dumpsys meminfo "$APP" | grep -E "TOTAL PSS|TOTAL RSS" || true
 adb uninstall "$APP"
 
-cd flutter_app
-flutter drive --release --driver=test_driver/integration_test.dart --use-application-binary=../out/plugins.apk --target=integration_test/plugins_test.dart -d emulator-5554
+# The same release code with the plugin tests in it. They write what they find to the log.
+adb install -r out/plugins.apk
+start
+for i in $(seq 1 60); do
+  adb logcat -d -s flutter > out/plugins.log
+  grep -qE "All tests passed|Some tests failed" out/plugins.log && break
+  sleep 3
+done
+grep -vE "^-----" out/plugins.log | tail -60
+grep -q "All tests passed" out/plugins.log || why plugins "a plugin did not work"

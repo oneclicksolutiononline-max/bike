@@ -27,6 +27,8 @@ class LocalDb {
     return openDatabase(
       dbPath,
       version: _version,
+      // Every test gets its own.
+      singleInstance: file == null,
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE IF NOT EXISTS rides_local (
@@ -330,14 +332,23 @@ class LocalDb {
     );
     // Now and then, so the copies cannot grow without end.
     if (_writes++ % 20 == 0) {
-      await db.delete('local_cache',
-          where: 'cache_key NOT IN (SELECT cache_key FROM local_cache '
-              'ORDER BY updated_at DESC LIMIT $maxCopies)');
+      var chars = 0;
+      final rows = await db.rawQuery(
+          'SELECT cache_key, LENGTH(payload_json) AS n FROM local_cache '
+          'ORDER BY updated_at DESC');
+      for (final (i, r) in rows.indexed) {
+        chars += (r['n'] as int?) ?? 0;
+        if (i >= maxCopies || (i > 0 && chars > maxChars)) {
+          await db.delete('local_cache',
+              where: 'cache_key = ?', whereArgs: [r['cache_key']]);
+        }
+      }
     }
   }
 
   /// Copies of answers kept on the phone; the least recently used go first.
   static const maxCopies = 120;
+  static const maxChars = 12000000;
   static int _writes = 0;
 
   static Future<Map<String, dynamic>?> readCache(String key,

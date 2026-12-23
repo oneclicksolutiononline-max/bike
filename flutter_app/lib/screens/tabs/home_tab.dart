@@ -28,6 +28,7 @@ import '../search_screen.dart';
 import '../where_to_screen.dart';
 import '../../widgets/words.dart';
 import '../../l10n/tongue.dart';
+import '../../widgets/freshness.dart';
 
 /// The bike while parked; the live map while riding.
 class HomeTab extends StatefulWidget {
@@ -217,7 +218,7 @@ class _HomeTabState extends State<HomeTab> {
                 ),
               ),
             ),
-            _LiveStatus(store: store),
+            FreshnessMark(store: store, section: DataSection.home),
             const SizedBox(width: 4),
             const SufiButton(),
             const SizedBox(width: 8),
@@ -712,67 +713,6 @@ class _LocationOff extends StatelessWidget {
                           fontSize: 15.5,
                           fontWeight: FontWeight.w700,
                           color: p.accent)),
-                ]),
-              ),
-            ),
-          );
-        },
-      );
-}
-
-/// Dot and word: live, offline, syncing or needing attention. Tapping it says
-/// when the data was last read.
-class _LiveStatus extends StatelessWidget {
-  final BikeStore store;
-  const _LiveStatus({required this.store});
-
-  @override
-  Widget build(BuildContext context) => ListenableBuilder(
-        listenable: Listenable.merge([store.status, store.sync]),
-        builder: (context, _) {
-          final p = context.palette;
-          final st = store.status.value;
-          final sync = store.sync;
-          final at = st.at == null
-              ? 'Not updated yet'
-              : 'Updated ${Fmt.clock(st.at!)}';
-          final (color, text, detail) = sync.attentionCount > 0
-              ? (
-                  p.danger,
-                  'Check',
-                  '${sync.attentionCount} saved on this phone could not sync'
-                )
-              : st.updating
-                  ? (p.warning, 'Updating', 'Checking for newer figures')
-                  : !st.online
-                      ? (p.warning, 'Offline', at)
-                      : sync.pendingCount > 0
-                          ? (
-                              p.warning,
-                              'Syncing',
-                              '${sync.pendingCount} waiting to sync'
-                            )
-                          : (p.success, '', at);
-          // Only worth a word when something is not as it should be.
-          if (text.isEmpty) return const SizedBox();
-          return Semantics(
-            button: true,
-            label: '${tr(text)}. ${tr(detail)}',
-            excludeSemantics: true,
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: () => showSnack(context, detail),
-              child: Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
-                child: Row(children: [
-                  Container(
-                      width: 8,
-                      height: 8,
-                      decoration:
-                          BoxDecoration(color: color, shape: BoxShape.circle)),
-                  const SizedBox(width: 6),
-                  Text(text, style: TextStyle(fontSize: 14, color: p.muted)),
                 ]),
               ),
             ),

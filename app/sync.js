@@ -29,6 +29,11 @@ const TRACKED = {
   audit_logs: ["audit", "'-'", "''", "X.entity_type = 'ride'"],
   app_config: ["config", "'-'", "''", "X.key LIKE 'ai_%'"],
 };
+/**
+ * How far the bike has come and since when, apart from everything else about a trip: a petrol
+ * price from the past changes what old trips cost, and that says nothing about a service.
+ */
+const MOVED = "bike_id, business_date, start_at, end_at, status, distance_m, gps_distance_m, distance_source, start_odo_m, end_odo_m";
 export const MODULE_OF = Object.fromEntries(Object.entries(TRACKED).map(([t, [m]]) => [t, m]));
 
 const mark = (row, [module, b, m]) => `INSERT INTO revisions (bike_id, module, period, rev)
@@ -51,6 +56,8 @@ export const SYNC_SCHEMA = [
       trigger("removed", "DELETE", ["OLD"]),
     ];
   }),
+  ...[["added", "INSERT", ["NEW"]], ["changed", `UPDATE OF ${MOVED}`, ["NEW", "OLD"]], ["removed", "DELETE", ["OLD"]]].map(([name, on, rows]) =>
+    `CREATE TRIGGER IF NOT EXISTS sync_rides_moved_${name} AFTER ${on} ON rides BEGIN ${rows.map((r) => mark(r, ["moves", bike, month])).join(" ")} END`),
   // The newest reading and the newest trips of a bike are asked for on every change.
   "CREATE INDEX IF NOT EXISTS idx_readings_bike_odo ON readings (bike_id, odo_m, reading_at)",
   "CREATE INDEX IF NOT EXISTS idx_rides_bike_start ON rides (bike_id, start_at)",
@@ -144,11 +151,11 @@ const over = (b, modules, periods = [ANY]) => modules.flatMap((m) => periods.map
 export const DAY = "@day";
 
 /** Records shown as reminders, for every bike. */
-export const ALERT_DEPS = [...over(ANY, ["bikes", "readings", "rides", "documents", "services"]), DAY];
+export const ALERT_DEPS = [...over(ANY, ["bikes", "readings", "moves", "documents", "services"]), DAY];
 
 const ANSWERS = [
   [/^\/api\/dashboard$/, (b) => [
-    ...ALERT_DEPS, ...over(b, ["fuel", "bills", "expenses", "jobs", "income"]), ...over("-", ["conflicts", "config", "integrations"]),
+    ...ALERT_DEPS, ...over(b, ["rides", "fuel", "bills", "expenses", "jobs", "income"]), ...over("-", ["conflicts", "config", "integrations"]),
   ]],
   [/^\/api\/alerts$/, () => ALERT_DEPS],
   // With pages it holds trips only; earlier app versions read everything of a month.
@@ -163,10 +170,10 @@ const ANSWERS = [
       ...over(b, ["bikes", "readings", "fuel", "documents", "services"]), DAY];
   }],
   [/^\/api\/documents$/, (b) => [...over(b, ["documents"]), DAY]],
-  [/^\/api\/services$/, (b) => [...over(b, ["services", "bikes", "readings", "rides"]), DAY]],
+  [/^\/api\/services$/, (b) => [...over(b, ["services", "bikes", "readings", "moves"]), DAY]],
   [/^\/api\/fuel$/, (b) => over(b, ["fuel", "bikes", "readings"])],
   [/^\/api\/maintenance$/, (b) => over(b, ["bills"])],
-  [/^\/api\/bikes$/, () => over(ANY, ["bikes", "readings", "rides"])],
+  [/^\/api\/bikes$/, () => over(ANY, ["bikes", "readings", "moves"])],
   [/^\/api\/income\/sources$/, () => over(ANY, ["income"])],
   [/^\/api\/items$/, () => over("-", ["items"])],
   [/^\/api\/vendors$/, () => over("-", ["vendors"])],

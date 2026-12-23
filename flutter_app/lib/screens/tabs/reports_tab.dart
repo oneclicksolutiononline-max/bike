@@ -12,6 +12,7 @@ import '../../theme.dart';
 import '../modals.dart';
 import '../../widgets/words.dart';
 import '../../l10n/tongue.dart';
+import '../../widgets/freshness.dart';
 
 /// Distance per bar for the chart, chosen to suit the period.
 ({List<double> values, List<String> labels}) reportBuckets(
@@ -119,6 +120,7 @@ class ReportsTab extends StatelessWidget {
               size: 23),
         ),
         children: [
+          FreshnessMark(store: store, section: DataSection.reports),
           AppSegmented<String>(
             options: const {
               'daily': 'Day',

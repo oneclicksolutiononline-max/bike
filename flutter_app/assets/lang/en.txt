@@ -897,3 +897,6 @@ Only photos and PDF files can be saved.
 That is too large.
 Too many requests. Please wait a minute.
 Too many wrong tries. Try again in 15 minutes.
+Not updated
+The server had a problem. {}
+Waiting

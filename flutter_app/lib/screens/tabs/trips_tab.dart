@@ -10,6 +10,7 @@ import '../modals.dart' show showBikeSheet;
 import '../trip_detail_screen.dart';
 import '../../widgets/words.dart';
 import '../../l10n/tongue.dart';
+import '../../widgets/freshness.dart';
 
 /// A row for one trip, the same on Home and in Trips.
 Widget tripTile(BuildContext context, BikeStore store, Map<String, dynamic> r) {
@@ -83,6 +84,7 @@ class TripsTab extends StatelessWidget {
               icon: Icon(CupertinoIcons.calendar,
                   size: 24, color: context.palette.accent)),
           children: [
+            FreshnessMark(store: store, section: DataSection.trips),
             PeriodStepper(
               label: Fmt.monthTitle(month),
               onPrevious: () => store.setTripsMonth(Fmt.shiftMonth(month, -1)),

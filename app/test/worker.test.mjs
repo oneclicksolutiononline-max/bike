@@ -1152,7 +1152,7 @@ test("a petrol entry reads again only what it touches", async () => {
   await send("POST", `/api/rides/${s.json.ride.id}/close`, { gps_distance_m: 10000, end_at: new Date(Date.now() - 34 * 864e5 + 6e5).toISOString() });
   const [m0, m1] = [dayOf(0).slice(0, 7), dayOf(34).slice(0, 7)];
   const touched = [`/api/dashboard?bike_id=${b}`, `/api/history?bike_id=${b}&month=${m1}`, `/api/transactions?bike_id=${b}&month=${m1}`, `/api/reports?bike_id=${b}&month=${m1}`];
-  const other = [`/api/documents?bike_id=${b}`, "/api/items", `/api/maintenance?bike_id=${b}`, `/api/services?bike_id=${b}x`, "/api/places", `/api/history?bike_id=${b}&month=2020-01`];
+  const other = [`/api/documents?bike_id=${b}`, "/api/items", `/api/maintenance?bike_id=${b}`, `/api/services?bike_id=${b}`, "/api/alerts", "/api/bikes", "/api/places", `/api/history?bike_id=${b}&month=2020-01`];
   const all = [...touched, ...other];
   for (const p of all) await phone.get(p);
 

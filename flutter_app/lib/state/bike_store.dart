@@ -8,9 +8,23 @@ import '../services/notification_service.dart';
 import '../services/sync_engine.dart';
 import '../utils.dart';
 
-/// Connection state shown on Home. [at] has minute precision.
-/// [updating] while saved figures are shown and the server is still asked.
-typedef LiveStatus = ({bool online, DateTime? at, bool updating});
+/// How far what a page shows can be trusted.
+enum Freshness {
+  /// The server has confirmed it.
+  live,
+
+  /// A copy on this phone, while the server is asked.
+  updating,
+
+  /// A copy on this phone, because the server cannot be reached.
+  offline,
+
+  /// The server answered with an error.
+  failed,
+}
+
+/// [at] is when the server last confirmed the page, to the minute.
+typedef LiveStatus = ({Freshness state, DateTime? at});
 
 /// Groups of server data. Each tab shows one of them.
 enum DataSection { home, trips, money, reports, garage }
@@ -63,11 +77,19 @@ class BikeStore extends ChangeNotifier {
   DateTimeRange? reportRange;
 
   DataSection active = DataSection.home;
-  final status =
-      ValueNotifier<LiveStatus>((online: true, at: null, updating: false));
+
+  /// Of every page by itself.
+  final status = ValueNotifier<Map<DataSection, LiveStatus>>(const {});
+  LiveStatus statusOf(DataSection s) =>
+      status.value[s] ?? (state: Freshness.updating, at: null);
+  bool get online => statusOf(active).state != Freshness.offline;
+
   final Set<DataSection> _loaded = {};
   final Set<DataSection> _failed = {};
-  final Map<String, Map<String, dynamic>> _seen = {};
+
+  /// What each part of a page was last made from. A part has one place here,
+  /// whatever bike or month it shows, so this cannot grow.
+  final Map<String, (String, Map<String, dynamic>)> _seen = {};
   Timer? _timer;
   Timer? _midnight;
   Duration _wait = liveInterval;
@@ -387,6 +409,7 @@ class BikeStore extends ChangeNotifier {
     final gen = _generation[section];
     var changed = !_loaded.contains(section);
     var failed = false;
+    Freshness? worst;
 
     // Applies a response unless the bike or period changed while it was on
     // its way.
@@ -403,8 +426,7 @@ class BikeStore extends ChangeNotifier {
                 return;
               }
               apply(old.data);
-              final st = status.value;
-              status.value = (online: st.online, at: st.at, updating: true);
+              _setStatus(section, Freshness.updating);
               _notify();
             });
       final ApiResult r;
@@ -418,21 +440,27 @@ class BikeStore extends ChangeNotifier {
         onSessionExpired?.call();
         return;
       }
-      _setStatus(
-          fresh: r.ok && !r.fromCache, online: !r.isOffline && !r.fromCache);
+      final state = r.isOffline || r.fromCache
+          ? Freshness.offline
+          : r.ok
+              ? Freshness.live
+              : Freshness.failed;
+      if (worst == null || state.index > worst!.index) worst = state;
       if (!r.ok) {
         failed = true;
         return;
       }
       // An answer that did not change is the same object.
-      final before = _seen[cacheKey];
+      final part = Uri.parse(path).path;
+      final (key, before) = _seen[part] ?? ('', null);
       if (!changed &&
+          key == cacheKey &&
           before != null &&
           (identical(before, r.data) ||
               jsonEncode(before) == jsonEncode(r.data))) {
         return;
       }
-      _seen[cacheKey] = r.data;
+      _seen[part] = (cacheKey, r.data);
       apply(r.data);
       changed = true;
     }
@@ -479,6 +507,7 @@ class BikeStore extends ChangeNotifier {
       failed = true;
     }
     if (_disposed || gen != _generation[section]) return;
+    if (worst != null) _setStatus(section, worst!);
     failed = failed && !_loaded.contains(section);
     if (failed != _failed.contains(section)) {
       failed ? _failed.add(section) : _failed.remove(section);
@@ -502,15 +531,17 @@ class BikeStore extends ChangeNotifier {
     }
   }
 
-  void _setStatus({required bool fresh, required bool online}) {
+  void _setStatus(DataSection s, Freshness state) {
     final n = DateTime.now();
-    status.value = (
-      online: online,
-      updating: false,
-      at: fresh
-          ? DateTime(n.year, n.month, n.day, n.hour, n.minute)
-          : status.value.at,
-    );
+    status.value = {
+      ...status.value,
+      s: (
+        state: state,
+        at: state == Freshness.live
+            ? DateTime(n.year, n.month, n.day, n.hour, n.minute)
+            : statusOf(s).at,
+      ),
+    };
   }
 
   void _notify() {

@@ -96,7 +96,7 @@ class _ProfileTabState extends State<ProfileTab> {
     await store.refresh();
     if (!context.mounted) return;
     final left = store.sync.pendingCount;
-    final offline = !store.status.value.online;
+    final offline = !store.online;
     showSnack(
         context,
         offline
@@ -326,7 +326,7 @@ class _ProfileTabState extends State<ProfileTab> {
             title: 'Sync now',
             value: waiting > 0
                 ? '$waiting waiting'
-                : store.status.value.online
+                : store.online
                     ? 'Synced'
                     : 'Offline',
             onTap: () => _syncNow(context)),

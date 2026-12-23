@@ -18,6 +18,7 @@ class _Server {
   final scopes = <String, int>{};
   int rev = 1;
   bool reachable = true;
+  int broken = 0;
   final asked = <String>[];
   int whole = 0, same = 0, parts = 0;
 
@@ -97,6 +98,11 @@ class _Server {
       return;
     }
     asked.add('$u');
+    if (broken != 0) {
+      out.statusCode = broken;
+      out.write('{"ok":false,"error":"x"}');
+      return out.close();
+    }
     if (r.method != 'GET') {
       if (u.path == '/api/auth/login') {
         who = 'b';
@@ -343,13 +349,82 @@ void main() {
     expect(again.dash!['made_at'], made);
     expect([server.whole, server.parts], [0, 0]);
     expect(server.same, greaterThan(0));
-    expect(again.status.value.online, true);
+    expect(again.statusOf(DataSection.home).state, Freshness.live);
 
     // Out of reach: the copy, and not called live.
     server.reachable = false;
     final (_, away) = await open(live: false);
     expect(away.dash!['made_at'], made);
-    expect(away.status.value.online, false);
+    expect(away.statusOf(DataSection.home).state, Freshness.offline);
+  });
+
+  test('a server error is never called live, and each page has its own time',
+      () async {
+    final (api, store) = await open();
+    store.open(DataSection.money);
+    await _settle();
+    Freshness of(DataSection s) => store.statusOf(s).state;
+    expect([of(DataSection.home), of(DataSection.money)],
+        [Freshness.live, Freshness.live]);
+    final at = store.statusOf(DataSection.money).at;
+    expect(at, isNotNull);
+    expect(store.statusOf(DataSection.reports).at, isNull);
+    server.broken = 500;
+    server.change(['b1|fuel|$month']);
+    await _until(() => of(DataSection.money) == Freshness.failed);
+    expect(of(DataSection.home), Freshness.failed);
+    expect(store.statusOf(DataSection.money).at, at);
+    expect(store.isLoaded(DataSection.money), true,
+        reason: 'the figures stay on the page');
+    expect(store.online, true);
+    server.broken = 0;
+    await store.pollNow();
+    expect(of(DataSection.money), Freshness.live);
+    // Out of reach: the copy is shown and called what it is.
+    server.reachable = false;
+    api.disconnect();
+    await store.refresh();
+    expect(of(DataSection.money), Freshness.offline);
+    expect(store.online, false);
+  });
+
+  test('an older answer that arrives late never replaces a newer one',
+      () async {
+    final (api, _) = await open();
+    final path = '/api/transactions?bike_id=b1&month=$month';
+    final slow = server.hold[path] = Completer<void>();
+    final first = api.get(path, cacheKey: 'm');
+    await _settle();
+    server.change(['b1|fuel|$month']);
+    await _settle();
+    slow.complete();
+    final r = await first;
+    expect(r.data['made_at'], server.rev);
+    expect(api.cache[path]!.rev, server.rev);
+  });
+
+  test('200 quick tab changes and many months stay small and ask nothing twice',
+      () async {
+    final (api, store) = await open();
+    for (final s in DataSection.values) {
+      store.open(s);
+      await _settle();
+    }
+    server.asked.clear();
+    for (var i = 0; i < 200; i++) {
+      store.open(DataSection.values[i % DataSection.values.length]);
+    }
+    await _settle();
+    expect(server.asked, isEmpty);
+    for (var i = 0; i < 80; i++) {
+      store.setMoneyMonth(Fmt.shiftMonth(month, -i));
+      await api.get(
+          '/api/transactions?bike_id=b1&month=${Fmt.shiftMonth(month, -i)}',
+          cacheKey: 'money_$i');
+    }
+    await _settle();
+    expect(api.cache.length, lessThanOrEqualTo(api.cache.maxEntries));
+    expect((await _copies()).length, lessThanOrEqualTo(LocalDb.maxCopies + 20));
   });
 
   test('the other bike never gets a late answer of the first', () async {

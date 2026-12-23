@@ -9,6 +9,7 @@ import '../ride_actions.dart';
 import '../transaction_screen.dart';
 import '../../widgets/words.dart';
 import '../../l10n/tongue.dart';
+import '../../widgets/freshness.dart';
 
 enum _Filter { all, fuel, maintenance, other, income }
 
@@ -71,6 +72,7 @@ class _TransactionsTabState extends State<TransactionsTab> {
               icon: Icon(CupertinoIcons.doc_text_viewfinder,
                   size: 25, color: p.accent)),
           children: [
+            FreshnessMark(store: store, section: DataSection.money),
             PeriodStepper(
               label: Fmt.monthTitle(month),
               onPrevious: () => store.setMoneyMonth(Fmt.shiftMonth(month, -1)),

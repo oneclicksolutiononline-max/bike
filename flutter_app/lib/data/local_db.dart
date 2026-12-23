@@ -1,21 +1,30 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
 /// Persistent local SQLite database for offline-first ride recording,
 /// point segments, transactional sync outbox, and scoped view caching.
 class LocalDb {
-  static Database? _db;
+  static Future<Database>? _db;
+
+  @visibleForTesting
+  static String? file;
 
   /// Account whose copies are read and written. Set at sign-in.
   static String owner = 'owner';
-  static const int _version = 1;
+  static const int _version = 2;
 
-  static Future<Database> instance() async {
-    if (_db != null) return _db!;
-    final dir = await getDatabasesPath();
-    final dbPath = p.join(dir, 'my_bike_v2.db');
-    _db = await openDatabase(
+  /// Opened once, also when two ask at the same time.
+  static Future<Database> instance() =>
+      _db ??= _open().onError((Object e, StackTrace at) {
+        _db = null;
+        Error.throwWithStackTrace(e, at);
+      });
+
+  static Future<Database> _open() async {
+    final dbPath = file ?? p.join(await getDatabasesPath(), 'my_bike_v2.db');
+    return openDatabase(
       dbPath,
       version: _version,
       onCreate: (db, version) async {
@@ -87,7 +96,8 @@ class LocalDb {
             attempts INTEGER NOT NULL DEFAULT 0,
             last_error TEXT,
             next_retry_at TEXT,
-            created_at TEXT NOT NULL
+            created_at TEXT NOT NULL,
+            files_json TEXT
           )
         ''');
         await db.execute(
@@ -101,47 +111,48 @@ class LocalDb {
             updated_at TEXT NOT NULL
           )
         ''');
-
-        await db.execute('''
-          CREATE TABLE IF NOT EXISTS saved_places_local (
-            id TEXT PRIMARY KEY,
-            owner_id TEXT NOT NULL DEFAULT 'owner',
-            label TEXT NOT NULL,
-            lat REAL NOT NULL,
-            lng REAL NOT NULL,
-            place_id TEXT,
-            kind TEXT NOT NULL DEFAULT 'saved',
-            use_count INTEGER NOT NULL DEFAULT 1,
-            last_used_at TEXT NOT NULL
-          )
-        ''');
-
-        await db.execute('''
-          CREATE TABLE IF NOT EXISTS drafts (
-            draft_key TEXT PRIMARY KEY,
-            payload_json TEXT NOT NULL,
-            updated_at TEXT NOT NULL
-          )
-        ''');
+      },
+      onUpgrade: (db, from, to) async {
+        if (from < 2) {
+          // Photos that wait together with their entry.
+          await db.execute(
+              'ALTER TABLE outbox_mutations ADD COLUMN files_json TEXT');
+        }
       },
     );
-    return _db!;
   }
 
-  /// Removes everything of the signed-in person from this phone.
-  static Future<void> wipe() async {
+  @visibleForTesting
+  static Future<void> close() async {
+    final db = _db;
+    _db = null;
+    await (await db)?.close();
+  }
+
+  /// Until version 3.7 a phone held the records of one person, without a name
+  /// on them. They get the name of the one who was signed in.
+  static Future<void> claim(String person) async {
     final db = await instance();
+    for (final table in ['rides_local', 'outbox_mutations']) {
+      await db.update(table, {'owner_id': person}, where: "owner_id = 'owner'");
+    }
+  }
+
+  /// Removes what [person] can read again from the server. What was not sent
+  /// yet stays, locked, until the same person signs in again.
+  static Future<void> forget(String person) async {
+    final db = await instance();
+    const waits = 'SELECT entity_id FROM outbox_mutations '
+        'WHERE owner_id = ? AND entity_id IS NOT NULL';
     await db.transaction((t) async {
-      for (final table in [
-        'rides_local',
-        'gps_points',
-        'outbox_mutations',
-        'local_cache',
-        'saved_places_local',
-        'drafts',
-      ]) {
-        await t.delete(table);
-      }
+      await t.delete('local_cache', where: 'owner_id = ?', whereArgs: [person]);
+      const gone = "owner_id = ? AND track_state = 'closed' "
+          'AND local_id NOT IN ($waits)';
+      await t.rawDelete(
+          'DELETE FROM gps_points WHERE local_ride_id IN '
+          '(SELECT local_id FROM rides_local WHERE $gone)',
+          [person, person]);
+      await t.delete('rides_local', where: gone, whereArgs: [person, person]);
     });
   }
 
@@ -152,37 +163,67 @@ class LocalDb {
         conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
-  static Future<Map<String, dynamic>?> getActiveLocalRide(
-      {String? bikeId}) async {
+  /// The trip and the entry that tells the server about it, both or neither.
+  static Future<void> saveRide(String localId,
+      {Map<String, Object?>? start,
+      Map<String, Object?>? patch,
+      Map<String, Object?>? mutation}) async {
     final db = await instance();
-    final rows = bikeId != null
-        ? await db.query(
-            'rides_local',
-            where: "bike_id = ? AND track_state != 'closed'",
-            whereArgs: [bikeId],
-            orderBy: 'start_at DESC',
-            limit: 1,
-          )
-        : await db.query(
-            'rides_local',
-            where: "track_state != 'closed'",
-            orderBy: 'start_at DESC',
-            limit: 1,
-          );
+    await db.transaction((t) async {
+      if (start != null) {
+        await t.insert('rides_local', start,
+            conflictAlgorithm: ConflictAlgorithm.replace);
+      }
+      if (patch != null) {
+        await t.update('rides_local', patch,
+            where: 'local_id = ?', whereArgs: [localId]);
+      }
+      if (mutation != null) {
+        await t.insert('outbox_mutations', mutation,
+            conflictAlgorithm: ConflictAlgorithm.ignore);
+      }
+    });
+  }
+
+  static Future<Map<String, dynamic>?> _one(
+      String table, String where, List<Object?> args,
+      {String? orderBy}) async {
+    final rows = await (await instance()).query(table,
+        where: where, whereArgs: args, orderBy: orderBy, limit: 1);
     return rows.isEmpty ? null : Map<String, dynamic>.from(rows.first);
   }
 
-  static Future<List<Map<String, dynamic>>> listLocalRides(
-      {String? bikeId, int limit = 50}) async {
+  static Future<Map<String, dynamic>?> getActiveLocalRide() =>
+      _one('rides_local', "owner_id = ? AND track_state != 'closed'", [owner],
+          orderBy: 'start_at DESC');
+
+  /// By the phone's id or the server's.
+  static Future<Map<String, dynamic>?> ride(String id) =>
+      _one('rides_local', 'local_id = ? OR server_id = ?', [id, id]);
+
+  /// Trips that ended on this phone without the server being told.
+  static Future<List<Map<String, dynamic>>> unfinishedRides() async => [
+        for (final r in await (await instance()).query('rides_local',
+            where: "owner_id = ? AND track_state = 'closed' "
+                "AND sync_status != 'synced' AND local_id NOT IN "
+                "(SELECT entity_id FROM outbox_mutations WHERE entity_type = 'ride_close' AND entity_id IS NOT NULL)",
+            whereArgs: [owner],
+            orderBy: 'start_at'))
+          Map<String, dynamic>.from(r)
+      ];
+
+  /// Every point of a trip the server has is only needed for a while: the
+  /// route, its speeds and all figures are kept there.
+  static Future<int> tidyTrips({int days = 14, DateTime? now}) async {
     final db = await instance();
-    final rows = bikeId != null
-        ? await db.query('rides_local',
-            where: 'bike_id = ?',
-            whereArgs: [bikeId],
-            orderBy: 'start_at DESC',
-            limit: limit)
-        : await db.query('rides_local', orderBy: 'start_at DESC', limit: limit);
-    return rows.map((r) => Map<String, dynamic>.from(r)).toList();
+    final before = (now ?? DateTime.now())
+        .toUtc()
+        .subtract(Duration(days: days))
+        .toIso8601String();
+    return db.rawDelete(
+        'DELETE FROM gps_points WHERE local_ride_id IN (SELECT local_id FROM rides_local '
+        "WHERE track_state = 'closed' AND sync_status = 'synced' AND COALESCE(end_at, start_at) < ?)",
+        [before]);
   }
 
   static Future<void> updateLocalRide(
@@ -210,100 +251,68 @@ class LocalDb {
     return rows.map((r) => Map<String, dynamic>.from(r)).toList();
   }
 
-  static Future<void> deleteGpsPoints(String localRideId) async {
+  /// A deleted trip leaves nothing of where it went.
+  static Future<void> deleteRide(String localRideId) async {
     final db = await instance();
-    await db.delete('gps_points',
-        where: 'local_ride_id = ?', whereArgs: [localRideId]);
+    await db.transaction((t) async {
+      await t.delete('gps_points',
+          where: 'local_ride_id = ?', whereArgs: [localRideId]);
+      await t.delete('rides_local',
+          where: 'local_id = ?', whereArgs: [localRideId]);
+      await t.delete('outbox_mutations',
+          where: 'entity_id = ?', whereArgs: [localRideId]);
+    });
   }
 
-  // ---------- Transactional Outbox ----------
-  static Future<void> enqueueMutation({
-    required String id,
-    required String entityType,
-    String? entityId,
-    required String method,
-    required String path,
-    Map<String, dynamic>? body,
-    required String idemKey,
-    String? dependsOn,
-  }) async {
-    final db = await instance();
-    await db.insert(
-      'outbox_mutations',
-      {
-        'id': id,
-        'owner_id': 'owner',
-        'entity_type': entityType,
-        'entity_id': entityId,
-        'method': method,
-        'path': path,
-        'body_json': body != null ? jsonEncode(body) : null,
-        'idem_key': idemKey,
-        'depends_on': dependsOn,
-        'status': 'pending',
-        'attempts': 0,
-        'created_at': DateTime.now().toUtc().toIso8601String(),
-      },
-      conflictAlgorithm: ConflictAlgorithm.ignore,
-    );
+  // ---------- Entries that wait to be sent ----------
+  static Future<void> putMutation(Map<String, Object?> row) async =>
+      (await instance()).insert('outbox_mutations', row,
+          conflictAlgorithm: ConflictAlgorithm.replace);
+
+  static Future<Map<String, dynamic>?> mutation(String id) =>
+      _one('outbox_mutations', 'id = ?', [id]);
+
+  static Future<List<Map<String, dynamic>>> mutations(String person) async => [
+        for (final r in await (await instance()).query('outbox_mutations',
+            where: 'owner_id = ?',
+            whereArgs: [person],
+            orderBy: 'created_at, rowid'))
+          Map<String, dynamic>.from(r)
+      ];
+
+  static Future<int> _count(String where, String person) async {
+    final r = await (await instance()).rawQuery(
+        'SELECT COUNT(*) AS n FROM outbox_mutations WHERE owner_id = ? AND $where',
+        [person]);
+    return (r.firstOrNull?['n'] as int?) ?? 0;
   }
 
-  static Future<List<Map<String, dynamic>>> pendingMutations(
-      {int limit = 30}) async {
-    final db = await instance();
-    final rows = await db.query(
-      'outbox_mutations',
-      where: "status IN ('pending', 'retry')",
-      orderBy: 'created_at ASC',
-      limit: limit,
-    );
-    return rows.map((r) => Map<String, dynamic>.from(r)).toList();
-  }
+  static Future<int> pendingCount(String person) => _count('1 = 1', person);
+  static Future<int> attentionCount(String person) =>
+      _count("status = 'needs_attention'", person);
 
-  static Future<int> pendingCount() async {
-    final db = await instance();
-    final r = await db.rawQuery(
-        "SELECT COUNT(*) AS cnt FROM outbox_mutations WHERE status IN ('pending', 'retry', 'needs_attention')");
-    return (r.first['cnt'] as int?) ?? 0;
-  }
+  /// Whether a trip entry made before [item] is still on its way.
+  static Future<bool> hasEarlierTrip(String person, Map item) async =>
+      await _count(
+          "entity_type LIKE 'ride!_%' ESCAPE '!' AND status != 'needs_attention' "
+          "AND rowid < (SELECT rowid FROM outbox_mutations WHERE id = "
+          "'${'${item['id']}'.replaceAll("'", "''")}')",
+          person) >
+      0;
 
-  static Future<int> attentionCount() async {
-    final db = await instance();
-    final r = await db.rawQuery(
-        "SELECT COUNT(*) AS cnt FROM outbox_mutations WHERE status = 'needs_attention'");
-    return (r.first['cnt'] as int?) ?? 0;
-  }
+  static Future<void> updateMutation(
+          String id, Map<String, Object?> patch) async =>
+      (await instance())
+          .update('outbox_mutations', patch, where: 'id = ?', whereArgs: [id]);
 
-  static Future<void> markMutationDone(String id) async {
-    final db = await instance();
-    await db.delete('outbox_mutations', where: 'id = ?', whereArgs: [id]);
-  }
+  static Future<void> markMutationDone(String id) async => (await instance())
+      .delete('outbox_mutations', where: 'id = ?', whereArgs: [id]);
 
-  static Future<void> markMutationRetry(
-      String id, int attempts, String error, DateTime nextRetry,
-      {bool terminal = false}) async {
-    final db = await instance();
-    await db.update(
-      'outbox_mutations',
-      {
-        'status': terminal ? 'needs_attention' : 'retry',
-        'attempts': attempts,
-        'last_error': error,
-        'next_retry_at': nextRetry.toUtc().toIso8601String(),
-      },
-      where: 'id = ?',
-      whereArgs: [id],
-    );
-  }
-
-  static Future<void> resetFailedMutations() async {
-    final db = await instance();
-    await db.update(
-      'outbox_mutations',
-      {'status': 'pending', 'attempts': 0, 'next_retry_at': null},
-      where: "status = 'needs_attention'",
-    );
-  }
+  static Future<void> resetFailedMutations(String person) async =>
+      (await instance()).update('outbox_mutations',
+          {'status': 'pending', 'attempts': 0, 'next_retry_at': null},
+          where: "status = 'needs_attention' AND owner_id = ?",
+          whereArgs: [person]);
 
   // ---------- Scoped Cache ----------
   static Future<void> writeCache(String key, Map<String, dynamic> data,
@@ -353,52 +362,5 @@ class LocalDb {
     } catch (_) {
       return null;
     }
-  }
-
-  // ---------- Saved Places (Offline Cache) ----------
-  static Future<void> upsertPlace(Map<String, dynamic> place) async {
-    final db = await instance();
-    await db.insert('saved_places_local', place,
-        conflictAlgorithm: ConflictAlgorithm.replace);
-  }
-
-  static Future<List<Map<String, dynamic>>> listPlaces() async {
-    final db = await instance();
-    final rows = await db.query('saved_places_local',
-        orderBy: 'use_count DESC, last_used_at DESC', limit: 50);
-    return rows.map((r) => Map<String, dynamic>.from(r)).toList();
-  }
-
-  // ---------- Drafts ----------
-  static Future<void> saveDraft(
-      String key, Map<String, dynamic> payload) async {
-    final db = await instance();
-    await db.insert(
-      'drafts',
-      {
-        'draft_key': key,
-        'payload_json': jsonEncode(payload),
-        'updated_at': DateTime.now().toUtc().toIso8601String(),
-      },
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
-  }
-
-  static Future<Map<String, dynamic>?> readDraft(String key) async {
-    final db = await instance();
-    final rows = await db.query('drafts',
-        where: 'draft_key = ?', whereArgs: [key], limit: 1);
-    if (rows.isEmpty) return null;
-    try {
-      return jsonDecode(rows.first['payload_json'] as String)
-          as Map<String, dynamic>;
-    } catch (_) {
-      return null;
-    }
-  }
-
-  static Future<void> clearDraft(String key) async {
-    final db = await instance();
-    await db.delete('drafts', where: 'draft_key = ?', whereArgs: [key]);
   }
 }

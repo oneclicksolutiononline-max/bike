@@ -15,6 +15,7 @@ import 'camera_screen.dart';
 import '../widgets/media_image.dart';
 import '../widgets/words.dart';
 import '../l10n/tongue.dart';
+import '../services/sync_engine.dart';
 
 export '../widgets/ios_ui.dart' show showSnack;
 
@@ -253,12 +254,13 @@ Future<void> openBikeSheet(
 // ---------- Paid Ride Job Modal (Rapido / other work) ----------
 Future<void> openJobSheet(
   BuildContext context,
-  BikeApi api, {
+  SyncEngine sync, {
   required String rideId,
   required double? mileageKmpl,
   required int? fuelPricePaise,
   required VoidCallback onSaved,
 }) async {
+  final entry = _uuid.v4();
   final fareCtrl = TextEditingController();
   final dedCtrl = TextEditingController(text: '0');
   final tipsCtrl = TextEditingController(text: '0');
@@ -410,35 +412,44 @@ Future<void> openJobSheet(
                 ? null
                 : () async {
                     setS(() => busy = true);
-                    final res = await api
-                        .send('POST', '/api/rides/$rideId/jobs', body: {
-                      'client_id': 'job_${_uuid.v4()}',
-                      'platform': 'rapido',
-                      'gross_fare':
-                          AppStrings.normalizeDigits(fareCtrl.text.trim()),
-                      'is_net_payout': isNetPayout,
-                      'tips': AppStrings.normalizeDigits(tipsCtrl.text.trim()),
-                      'deductions': isNetPayout
-                          ? '0'
-                          : AppStrings.normalizeDigits(dedCtrl.text.trim()),
-                      'parking':
-                          AppStrings.normalizeDigits(parkCtrl.text.trim()),
-                      'tolls': AppStrings.normalizeDigits(tollCtrl.text.trim()),
-                      'pickup_km':
-                          AppStrings.normalizeDigits(pickupCtrl.text.trim()),
-                      'paid_km':
-                          AppStrings.normalizeDigits(paidCtrl.text.trim()),
-                      'empty_return_km':
-                          AppStrings.normalizeDigits(returnCtrl.text.trim()),
-                      'duration_sec':
-                          ((AppStrings.parseNum(durMinCtrl.text) ?? 0) * 60)
-                              .round(),
-                    });
+                    final res = await sync.submit(
+                        id: entry,
+                        type: 'job',
+                        path: '/api/rides/$rideId/jobs',
+                        body: {
+                          'client_id': entry,
+                          'platform': 'rapido',
+                          'gross_fare':
+                              AppStrings.normalizeDigits(fareCtrl.text.trim()),
+                          'is_net_payout': isNetPayout,
+                          'tips':
+                              AppStrings.normalizeDigits(tipsCtrl.text.trim()),
+                          'deductions': isNetPayout
+                              ? '0'
+                              : AppStrings.normalizeDigits(dedCtrl.text.trim()),
+                          'parking':
+                              AppStrings.normalizeDigits(parkCtrl.text.trim()),
+                          'tolls':
+                              AppStrings.normalizeDigits(tollCtrl.text.trim()),
+                          'pickup_km': AppStrings.normalizeDigits(
+                              pickupCtrl.text.trim()),
+                          'paid_km':
+                              AppStrings.normalizeDigits(paidCtrl.text.trim()),
+                          'empty_return_km': AppStrings.normalizeDigits(
+                              returnCtrl.text.trim()),
+                          'duration_sec':
+                              ((AppStrings.parseNum(durMinCtrl.text) ?? 0) * 60)
+                                  .round(),
+                        });
                     if (!ctx.mounted) return;
                     if (res.ok) {
                       Navigator.pop(ctx);
                       onSaved();
-                      showSnack(context, l.jobSaved);
+                      showSnack(
+                          context,
+                          res.kept
+                              ? 'Saved on this phone. It will sync when you are online.'
+                              : l.jobSaved);
                     } else {
                       setS(() => busy = false);
                       showSnack(ctx, res.error, error: true);
@@ -690,12 +701,13 @@ Future<void> openVoiceSheet(BuildContext context, BikeApi api,
 // ---------- Add Stop Modal ----------
 Future<void> openAddStopSheet(
   BuildContext context,
-  BikeApi api, {
+  SyncEngine sync, {
   required String rideId,
   double? lat,
   double? lng,
   required VoidCallback onSaved,
 }) async {
+  final entry = _uuid.v4();
   final nameCtrl = TextEditingController();
   final noteCtrl = TextEditingController();
   bool busy = false;
@@ -725,19 +737,27 @@ Future<void> openAddStopSheet(
                       return;
                     }
                     setS(() => busy = true);
-                    final res = await api
-                        .send('POST', '/api/rides/$rideId/stop', body: {
-                      'name': nameCtrl.text.trim(),
-                      'note': noteCtrl.text.trim(),
-                      if (lat != null) 'lat': lat,
-                      if (lng != null) 'lng': lng,
-                    });
+                    final res = await sync.submit(
+                        id: entry,
+                        type: 'stop',
+                        path: '/api/rides/$rideId/stop',
+                        body: {
+                          'time': DateTime.now().toUtc().toIso8601String(),
+                          'name': nameCtrl.text.trim(),
+                          'note': noteCtrl.text.trim(),
+                          if (lat != null) 'lat': lat,
+                          if (lng != null) 'lng': lng,
+                        });
                     if (!ctx.mounted) return;
                     if (res.ok) {
                       HapticFeedback.mediumImpact();
                       Navigator.pop(ctx);
                       onSaved();
-                      showSnack(context, l.stopAdded);
+                      showSnack(
+                          context,
+                          res.kept
+                              ? 'Saved on this phone. It will sync when you are online.'
+                              : l.stopAdded);
                     } else {
                       setS(() => busy = false);
                       showSnack(ctx, res.error, error: true);

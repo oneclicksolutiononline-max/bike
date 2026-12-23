@@ -151,7 +151,8 @@ const ANSWERS = [
     ...ALERT_DEPS, ...over(b, ["fuel", "bills", "expenses", "jobs", "income"]), ...over("-", ["conflicts", "config", "integrations"]),
   ]],
   [/^\/api\/alerts$/, () => ALERT_DEPS],
-  [/^\/api\/history$/, (b, q) => over(b, ["rides", "fuel", "bills", "expenses"], [isMonth(q.get("month")) ? q.get("month") : ANY])],
+  // With pages it holds trips only; earlier app versions read everything of a month.
+  [/^\/api\/history$/, (b, q) => over(b, q.has("page") ? ["rides"] : ["rides", "fuel", "bills", "expenses"], [isMonth(q.get("month")) ? q.get("month") : ANY])],
   [/^\/api\/trips\/months$/, (b) => over(b, ["rides"])],
   [/^\/api\/transactions$/, (b, q) => [
     ...over(b, ["fuel", "bills", "expenses", "jobs", "income"], [isMonth(q.get("month")) ? q.get("month") : ANY]), ...over(b, ["documents"]),

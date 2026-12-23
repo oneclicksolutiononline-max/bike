@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:my_bike/api_client.dart';
+import 'package:my_bike/data/local_db.dart';
 import 'package:my_bike/services/gps_warmup.dart';
 import 'package:my_bike/services/updater_service.dart';
 import 'package:my_bike/state/bike_store.dart';
@@ -253,10 +254,12 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text('End trip').last);
     await t.pumpAndSettle();
-    expect([for (final q in app.sync.queued) q['type']],
-        ['ride_start', 'ride_close']);
-    expect(app.sync.queued.last['path'], '/api/rides/{{RIDE_ID:$id}}/close');
-    expect(app.sync.queued.first['body']['client_ride_id'], id);
+    final waiting = await app.sync.waiting();
+    expect([for (final q in waiting) q.type], ['ride_start', 'ride_close']);
+    expect(waiting.first.body['client_ride_id'], id);
+    expect(waiting.last.body.containsKey('start_place'), true);
+    expect((await LocalDb.mutation('close_$id'))!['path'],
+        '/api/rides/{{RIDE_ID:$id}}/close');
     await t.pump(const Duration(seconds: 3));
     await t.pumpWidget(const SizedBox());
   });

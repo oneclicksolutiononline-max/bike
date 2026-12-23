@@ -103,8 +103,9 @@ class TripsTab extends StatelessWidget {
                     'Slide to start on Home. The route is recorded until you end the trip.',
               )
             else ...[
-              ..._month(month, days),
+              ..._month(month),
               for (final d in days) _day(context, d),
+              if (store.hasMoreTrips) _More(store: store),
             ],
           ],
         );
@@ -112,45 +113,42 @@ class TripsTab extends StatelessWidget {
     );
   }
 
-  List<({String date, List<Map<String, dynamic>> trips, num m})> _days() => [
-        for (final g in store.history.cast<Map>())
-          if (((g['items'] as List?) ?? const [])
-              .any((i) => (i as Map)['kind'] == 'ride'))
-            (
-              date: '${g['date']}',
-              trips: [
-                for (final i in g['items'] as List)
-                  if ((i as Map)['kind'] == 'ride') Map<String, dynamic>.from(i)
-              ],
-              m: (g['total_distance_m'] as num?) ?? 0
-            )
-      ];
+  List<({String date, List<Map<String, dynamic>> trips, num m, int n})>
+      _days() => [
+            for (final g in store.history.cast<Map>())
+              if (((g['items'] as List?) ?? const [])
+                  .any((i) => (i as Map)['kind'] == 'ride'))
+                (
+                  date: '${g['date']}',
+                  trips: [
+                    for (final i in g['items'] as List)
+                      if ((i as Map)['kind'] == 'ride')
+                        Map<String, dynamic>.from(i)
+                  ],
+                  m: (g['total_distance_m'] as num?) ?? 0,
+                  n: (g['trips'] as num?)?.toInt() ?? 0,
+                )
+          ];
 
-  List<Widget> _month(String month,
-      List<({String date, List<Map<String, dynamic>> trips, num m})> days) {
+  /// All days of the month, also those whose trips are not loaded yet.
+  List<Widget> _month(String month) {
     final first = DateTime.parse('$month-01');
     final km =
         List<double>.filled(DateTime(first.year, first.month + 1, 0).day, 0);
-    var trips = 0;
-    num cost = 0;
-    for (final d in days) {
-      final date = DateTime.tryParse(d.date);
+    for (final d in store.tripDays.cast<Map>()) {
+      final date = DateTime.tryParse('${d['date']}');
       if (date != null && date.month == first.month) {
-        km[date.day - 1] += d.m / 1000;
-      }
-      trips += d.trips.length;
-      for (final t in d.trips) {
-        cost += (t['est_fuel_cost_paise'] as num?) ?? 0;
+        km[date.day - 1] += ((d['distance_m'] as num?) ?? 0) / 1000;
       }
     }
-    final total = km.fold<double>(0, (a, b) => a + b);
+    num n(String k) => (store.tripTotals[k] as num?) ?? 0;
     return [
       Panel(
           child:
               Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         HeroFigure(
             label: 'Distance this month',
-            value: Fmt.km(total * 1000),
+            value: Fmt.km(n('distance_m')),
             unit: 'km'),
         const SizedBox(height: 18),
         DayStrip(
@@ -158,9 +156,13 @@ class TripsTab extends StatelessWidget {
             semanticLabel: 'Distance for each day of ${Fmt.monthTitle(month)}'),
         const SizedBox(height: 22),
         FigureRow([
-          (value: '$trips', label: 'Trips', color: null),
-          (value: '${days.length}', label: 'Days ridden', color: null),
-          (value: Fmt.rsWhole(cost), label: 'Petrol cost', color: null),
+          (value: '${n('trips')}', label: 'Trips', color: null),
+          (value: '${n('days')}', label: 'Days ridden', color: null),
+          (
+            value: Fmt.rsWhole(n('fuel_cost_paise')),
+            label: 'Petrol cost',
+            color: null
+          ),
         ]),
       ])),
       const SizedBox(height: 4),
@@ -168,8 +170,8 @@ class TripsTab extends StatelessWidget {
   }
 
   Widget _day(BuildContext context,
-      ({String date, List<Map<String, dynamic>> trips, num m}) d) {
-    final n = d.trips.length;
+      ({String date, List<Map<String, dynamic>> trips, num m, int n}) d) {
+    final n = d.n;
     return Section(
       header: Fmt.dayTitle(d.date),
       headerAction: Text('$n ${n == 1 ? 'trip' : 'trips'} · ${Fmt.km(d.m)} km',
@@ -216,4 +218,31 @@ class _Months extends StatelessWidget {
           ]);
         },
       );
+}
+
+/// Asks for the next trips as soon as it comes into view.
+class _More extends StatefulWidget {
+  final BikeStore store;
+  const _More({required this.store});
+  @override
+  State<_More> createState() => _MoreState();
+}
+
+class _MoreState extends State<_More> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _ask());
+  }
+
+  void _ask() {
+    if (mounted) widget.store.loadMoreTrips();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.store.loadingTrips
+      ? const LoadingBlock()
+      : Center(
+          child: TextButton(
+              onPressed: _ask, child: const Text('Show more trips')));
 }

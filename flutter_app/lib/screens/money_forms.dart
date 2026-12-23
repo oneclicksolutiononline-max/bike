@@ -15,6 +15,7 @@ import 'modals.dart' show showBikeSheet;
 import 'profile_fields.dart' show PickField;
 import '../widgets/words.dart';
 import '../l10n/tongue.dart';
+import '../services/sync_engine.dart';
 
 Future<void> openFuelForm(BuildContext context, BikeStore store,
         {BillRead? read, File? photo, Map<String, dynamic>? voice}) =>
@@ -108,11 +109,14 @@ abstract class _MoneyFormState<T extends _MoneyForm> extends State<T> {
   BikeStore get store => widget.store;
   final _clientId = _uuid.v4();
   DateTime when = DateTime.now();
-  final List<({File file, Future<String?> key})> photos = [];
+  final List<({String id, File file, Future<String?> key})> photos = [];
   final note = TextEditingController();
   String? message;
   bool reading = false;
   bool busy = false;
+
+  /// What it is called while it waits to be sent.
+  String get kind;
 
   /// Endpoint, and the photo category on the server.
   String get path;
@@ -137,11 +141,12 @@ abstract class _MoneyFormState<T extends _MoneyForm> extends State<T> {
   }
 
   void _attach(File f) {
+    final id = _uuid.v4();
     final key = store.api
-        .uploadFile(f, photoCategory, bikeId: store.bikeId)
+        .uploadFile(f, photoCategory, bikeId: store.bikeId, uploadId: id)
         .then<String?>((k) => k)
         .catchError((_) => null);
-    photos.add((file: f, key: key));
+    photos.add((id: id, file: f, key: key));
   }
 
   void _use(BillRead r) {
@@ -190,27 +195,28 @@ abstract class _MoneyFormState<T extends _MoneyForm> extends State<T> {
       return;
     }
     setState(() => busy = true);
-    final keys = await Future.wait(photos.map((p) => p.key));
-    final lost = keys.where((k) => k == null).length;
+    // A photo that is not up by now goes along with the entry.
+    final keys = await Future.wait(photos.map((p) => Future.any([
+          p.key,
+          Future<String?>.delayed(const Duration(seconds: 2)),
+        ])));
+    final files = [
+      for (final (i, p) in photos.indexed)
+        if (keys[i] == null)
+          PendingFile(p.id, p.file.path, photoCategory, store.bikeId)
+    ];
     final data =
-        body(keys.whereType<String>().toList()) as Map<String, dynamic>;
+        body([for (final (i, p) in photos.indexed) keys[i] ?? 'file:${p.id}'])
+            as Map<String, dynamic>;
     data.addAll({
       'bike_id': store.bikeId,
       'client_id': _clientId,
       'note': note.text.trim(),
     });
-    final r =
-        await store.api.send('POST', path, body: data, idemKey: _clientId);
+    final r = await store.sync.submit(
+        id: _clientId, type: kind, path: path, body: data, files: files);
     if (!mounted) return;
-    if (r.isOffline) {
-      await store.sync.enqueue(
-          entityType: 'money',
-          entityId: _clientId,
-          method: 'POST',
-          path: path,
-          body: data);
-      if (!mounted) return;
-    } else if (!r.ok) {
+    if (!r.ok) {
       setState(() => busy = false);
       showSnack(context, r.error, error: true);
       return;
@@ -218,9 +224,9 @@ abstract class _MoneyFormState<T extends _MoneyForm> extends State<T> {
     unawaited(HapticFeedback.mediumImpact());
     showSnack(
         context,
-        r.isOffline
+        r.kept
             ? 'Saved on this phone. It will sync when you are online.'
-            : lost > 0
+            : r.lostPhotos > 0
                 ? 'Saved, but the photo could not be uploaded'
                 : 'Saved');
     Navigator.pop(context);
@@ -373,6 +379,8 @@ class _FuelFormState extends _MoneyFormState<_FuelForm> {
 
   @override
   String get path => '/api/fuel';
+  @override
+  String get kind => 'fuel';
   @override
   String get photoCategory => 'receipt';
 
@@ -529,6 +537,8 @@ class _MaintenanceFormState extends _MoneyFormState<_MaintenanceForm> {
 
   @override
   String get path => '/api/maintenance';
+  @override
+  String get kind => 'maintenance';
   @override
   String get photoCategory => 'bill';
 
@@ -786,6 +796,8 @@ class _ExpenseFormState extends _MoneyFormState<_ExpenseForm> {
   @override
   String get path => '/api/expenses';
   @override
+  String get kind => 'expense';
+  @override
   String get photoCategory => 'receipt';
 
   @override
@@ -860,6 +872,8 @@ class _IncomeFormState extends _MoneyFormState<_IncomeForm> {
 
   @override
   String get path => '/api/income';
+  @override
+  String get kind => 'income';
   @override
   String get photoCategory => 'income';
   @override

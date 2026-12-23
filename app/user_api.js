@@ -1527,7 +1527,7 @@ async function respond(request, env, strict = false) {
       // ---------- Private R2 Media ----------
       if (path === "/api/media/upload" && method === "POST") {
         const ct = request.headers.get("Content-Type") || "";
-        let fileBuf, mimeType = "image/jpeg", category = "other", bikeId = null;
+        let fileBuf, mimeType = "image/jpeg", category = "other", bikeId = null, uploadId = null;
         if (ct.includes("multipart/form-data")) {
           const form = await request.formData();
           const file = form.get("file");
@@ -1535,6 +1535,7 @@ async function respond(request, env, strict = false) {
           mimeType = file.type || "image/jpeg";
           category = String(form.get("category") || "other");
           bikeId = form.get("bike_id") ? String(form.get("bike_id")) : null;
+          uploadId = form.get("upload_id");
           fileBuf = await file.arrayBuffer();
         } else {
           const body = await request.json();
@@ -1542,6 +1543,7 @@ async function respond(request, env, strict = false) {
           mimeType = body.mime_type || "image/jpeg";
           category = body.category || "other";
           bikeId = body.bike_id || null;
+          uploadId = body.upload_id;
           const b64 = body.data_base64.includes(",") ? body.data_base64.split(",")[1] : body.data_base64;
           const bin = atob(b64);
           const arr = new Uint8Array(bin.length);
@@ -1551,10 +1553,12 @@ async function respond(request, env, strict = false) {
         if (fileBuf.byteLength > MAX_MEDIA_BYTES) return errRes("File must be smaller than 10 MB.", 413);
         const ext = mimeType.includes("pdf") ? "pdf" : mimeType.includes("png") ? "png" : mimeType.includes("webp") ? "webp" : "jpg";
         const safeCat = category.replace(/[^a-z_]/gi, "").toLowerCase() || "other";
-        const key = `${safeCat}/${crypto.randomUUID()}.${ext}`;
+        // A photo sent again after a lost answer replaces itself.
+        const id = /^[0-9a-f-]{36}$/i.test(uploadId || "") ? String(uploadId).toLowerCase() : crypto.randomUUID();
+        const key = `${safeCat}/${id}.${ext}`;
         await env.MEDIA.put(key, fileBuf, { httpMetadata: { contentType: mimeType } });
         await env.DB.prepare(
-          "INSERT INTO media_files (key, bike_id, category, mime_type, size_bytes, created_at) VALUES (?, ?, ?, ?, ?, ?)"
+          "INSERT OR REPLACE INTO media_files (key, bike_id, category, mime_type, size_bytes, created_at) VALUES (?, ?, ?, ?, ?, ?)"
         ).bind(key, bikeId, safeCat, mimeType, fileBuf.byteLength, nowIso()).run();
         return jsonRes({ ok: true, key, mime_type: mimeType, size_bytes: fileBuf.byteLength }, 201);
       }
@@ -3089,6 +3093,7 @@ async function respond(request, env, strict = false) {
         const body = await request.json();
         const bikeId = body.bike_id;
         if (!bikeId) return errRes("Please select a bike.");
+        if (!(await env.DB.prepare("SELECT 1 FROM bikes WHERE id = ?").bind(bikeId).first())) return errRes("Bike not found.", 404);
         const rawItems = Array.isArray(body.items) ? body.items.filter((i) => i && String(i.item_name || "").trim()) : [];
         const clientId = body.client_id ? String(body.client_id).trim() : null;
         const dup = clientId ? await env.DB.prepare("SELECT id, total_paise FROM maintenance_bills WHERE client_id = ?").bind(clientId).first() : null;

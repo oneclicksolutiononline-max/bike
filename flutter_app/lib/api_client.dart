@@ -347,7 +347,7 @@ class BikeApi {
       return ApiResult(0, false, {
         'ok': false,
         'offline': true,
-        'error': 'Network unavailable. Saved safely on phone.'
+        'error': 'No internet connection. Try again.'
       });
     }
   }
@@ -392,27 +392,44 @@ class BikeApi {
       return ApiResult(0, false, {
         'ok': false,
         'offline': true,
-        'error': 'Network unavailable. Retry later.'
+        'error': 'No internet connection. Try again.'
       });
     }
   }
 
   Future<String?> uploadFile(File file, String category,
-      {String? bikeId}) async {
-    final req =
-        http.MultipartRequest('POST', Uri.parse('$baseUrl/api/media/upload'));
-    req.headers.addAll(_headers());
-    req.fields['category'] = category;
-    if (bikeId != null) req.fields['bike_id'] = bikeId;
-    req.files.add(await http.MultipartFile.fromPath('file', file.path));
-    final streamed = await req.send().timeout(const Duration(seconds: 30));
-    final res = await http.Response.fromStream(streamed);
-    final data = _decode(res.body);
-    if (res.statusCode >= 200 && res.statusCode < 300) {
-      _noteOwn(res.headers);
-      return data['key'] as String?;
+      {String? bikeId, String? uploadId}) async {
+    final r = await upload(file, category, bikeId: bikeId, uploadId: uploadId);
+    if (r.ok) return r.data['key'] as String?;
+    throw Exception(r.data['error'] ?? 'Upload failed');
+  }
+
+  /// With an [uploadId] a photo sent twice is still one photo.
+  Future<ApiResult> upload(File file, String category,
+      {String? bikeId, String? uploadId}) async {
+    final session = _session;
+    try {
+      final req =
+          http.MultipartRequest('POST', Uri.parse('$baseUrl/api/media/upload'));
+      req.headers.addAll(_headers());
+      req.fields['category'] = category;
+      if (bikeId != null) req.fields['bike_id'] = bikeId;
+      if (uploadId != null) req.fields['upload_id'] = uploadId;
+      req.files.add(await http.MultipartFile.fromPath('file', file.path));
+      final streamed = await req.send().timeout(const Duration(seconds: 30));
+      final res = await http.Response.fromStream(streamed)
+          .timeout(const Duration(seconds: 15));
+      if (session != _session) return ApiResult.dropped();
+      final ok = res.statusCode >= 200 && res.statusCode < 300;
+      if (ok) _noteOwn(res.headers);
+      return ApiResult(res.statusCode, ok, _decode(res.body));
+    } catch (_) {
+      return ApiResult(0, false, {
+        'ok': false,
+        'offline': true,
+        'error': 'No internet connection. Try again.'
+      });
     }
-    throw Exception(data['error'] ?? 'Upload failed');
   }
 
   Future<ApiResult> runCloudOcr(File file, String task) async {

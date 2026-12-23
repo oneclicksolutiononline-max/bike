@@ -45,12 +45,24 @@ Future<void> completeService(
     return;
   }
   final odo = store.latestOdoM;
-  final res = await store.api.send('POST', '/api/services/$id/complete', body: {
-    'completed_date': Fmt.todayYmd(),
-    if (odo != null) 'completed_odo_km': (odo / 1000).toStringAsFixed(1),
-  });
+  final res = await store.sync.submit(
+      // Tapped twice, or sent twice, it is still done once.
+      id: 'done_$id',
+      type: 'service_done',
+      path: '/api/services/$id/complete',
+      body: {
+        'completed_date': Fmt.todayYmd(),
+        if (odo != null) 'completed_odo_km': (odo / 1000).toStringAsFixed(1),
+      });
   if (context.mounted) {
-    showSnack(context, res.ok ? 'Marked as done' : res.error, error: !res.ok);
+    showSnack(
+        context,
+        res.kept
+            ? 'Saved on this phone. It will sync when you are online.'
+            : res.ok
+                ? 'Marked as done'
+                : res.error,
+        error: !res.ok);
   }
   if (res.ok) await store.refreshGarage();
 }

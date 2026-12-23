@@ -62,6 +62,7 @@ class Account extends ChangeNotifier {
     if (saved == null) return false;
     _user = jsonDecode(saved) as Map<String, dynamic>;
     LocalDb.owner = id;
+    await LocalDb.claim(id);
     notifyListeners();
     return true;
   }
@@ -69,12 +70,14 @@ class Account extends ChangeNotifier {
   Future<void> set(Map<String, dynamic> user) async {
     final prefs = await SharedPreferences.getInstance();
     final before = prefs.getString(_key);
-    if (before != null && (jsonDecode(before) as Map)['id'] != user['id']) {
-      // Another person used this phone last; nothing of theirs may remain.
-      await _forgetPhoneData(prefs);
+    final last = before == null ? null : (jsonDecode(before) as Map)['id'];
+    if (last != null && last != user['id']) {
+      // Another person used this phone last; nothing of theirs may be seen.
+      await _forgetPhoneData(prefs, '$last');
     }
     _user = user;
     LocalDb.owner = id;
+    await LocalDb.claim(id);
     await prefs.setString(_key, jsonEncode(user));
     notifyListeners();
   }
@@ -88,14 +91,16 @@ class Account extends ChangeNotifier {
   }
 
   Future<void> clear() async {
-    await _forgetPhoneData(await SharedPreferences.getInstance());
+    await _forgetPhoneData(await SharedPreferences.getInstance(), id);
     _user = null;
     LocalDb.owner = 'owner';
     notifyListeners();
   }
 
-  static Future<void> _forgetPhoneData(SharedPreferences prefs) async {
-    await LocalDb.wipe();
+  static Future<void> _forgetPhoneData(
+      SharedPreferences prefs, String person) async {
+    await LocalDb.claim(person);
+    await LocalDb.forget(person);
     await PhotoStore.wipe();
     for (final k in [
       _key,

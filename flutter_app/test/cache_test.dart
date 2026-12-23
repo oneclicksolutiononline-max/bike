@@ -1,10 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:my_bike/api_client.dart';
 import 'package:my_bike/data/answer_cache.dart';
+import 'package:my_bike/data/local_db.dart';
 import 'package:my_bike/state/bike_store.dart';
 import 'package:my_bike/utils.dart';
 import 'support/app.dart';
@@ -154,34 +154,10 @@ class _Server {
   }
 }
 
-/// The phone's copy table, which mockPlugins leaves empty.
-final _copies = <String, List<Object?>>{};
-void _keepCopies() {
-  _copies.clear();
-  TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-      .setMockMethodCallHandler(const MethodChannel('com.tekartik.sqflite'),
-          (call) async {
-    final a = call.arguments as Map?;
-    final sql = '${a?['sql']}', args = (a?['arguments'] as List?) ?? const [];
-    if (sql.contains('INTO local_cache')) _copies['${args[0]}'] = args;
-    if (sql.startsWith('DELETE FROM local_cache') && args.isEmpty) {
-      if (!sql.contains('NOT IN')) _copies.clear();
-    }
-    return switch (call.method) {
-      'getDatabasesPath' => '/tmp',
-      'openDatabase' => {'id': 1},
-      'query' => {
-          'columns': ['cache_key', 'owner_id', 'payload_json', 'updated_at'],
-          'rows': [
-            if (sql.contains('local_cache'))
-              if (_copies['${args.firstOrNull}'] case final row?) row
-          ],
-        },
-      'insert' || 'update' => 0,
-      _ => null,
-    };
-  });
-}
+Future<List<String>> _copies() async => [
+      for (final r in await (await LocalDb.instance()).query('local_cache'))
+        '${r['cache_key']}'
+    ];
 
 Future<void> _until(bool Function() done) async {
   for (var i = 0; i < 900 && !done(); i++) {
@@ -214,7 +190,6 @@ void main() {
 
   setUp(() async {
     mockPlugins();
-    _keepCopies();
     HttpOverrides.global = null;
     server = _Server();
     await server.start();
@@ -346,11 +321,11 @@ void main() {
     slow.complete();
     expect((await late).ok, false);
     await _settle();
-    expect(_copies.keys.where((k) => k.contains('docs')), isEmpty);
+    expect((await _copies()).where((k) => k.contains('docs')), isEmpty);
     expect(api.cache.length, 0);
     server.whole = 0;
     // The copies on the phone are wiped by Account.set.
-    _copies.clear();
+    await LocalDb.forget(LocalDb.owner);
     final r = await api.get('/api/dashboard?bike_id=b1', cacheKey: 'x');
     expect([r.data['who'], server.whole], ['b', 1]);
     await api.clearSession();

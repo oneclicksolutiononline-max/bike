@@ -834,3 +834,20 @@ Sufi
 total
 average
 petrol
+{#} entries on this phone have not synced. They stay locked on this phone and are sent when you sign in here again.
+Show more trips
+It could not be saved on this phone.
+This entry cannot be read on this phone any more.
+Waiting to sync
+Remove this entry?
+It was never sent to your account. Once removed it cannot be brought back.
+Every entry is in your account.
+These are safe on this phone and are sent by themselves. Pull down to try now.
+Find double entries
+No double entries
+No two entries have the same day, amount and name.
+Added within a few minutes of each other, so probably saved twice.
+Perhaps two real entries.
+Nothing is removed by itself. Open an entry to look at it or delete it.
+Invalid request.
+This entry was already saved as something else.

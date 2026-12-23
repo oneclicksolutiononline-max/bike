@@ -41,6 +41,13 @@ class BikeStore extends ChangeNotifier {
 
   Map<String, dynamic>? dash;
   List history = [];
+
+  /// Figures of the whole month, however many of its trips are loaded.
+  Map<String, dynamic> tripTotals = const {};
+  List tripDays = const [];
+  String? _moreTrips;
+  bool loadingTrips = false;
+  bool get hasMoreTrips => _moreTrips != null;
   List transactions = [];
   Map<String, dynamic> totals = const {};
   List docs = [];
@@ -236,7 +243,7 @@ class BikeStore extends ChangeNotifier {
     for (final s in DataSection.values) {
       _bump(s);
     }
-    history = [];
+    _noTrips();
     transactions = [];
     totals = const {};
     docs = [];
@@ -272,8 +279,56 @@ class BikeStore extends ChangeNotifier {
 
   void setTripsMonth(String month) {
     tripsMonth = month;
-    history = [];
+    _noTrips();
     _reload(DataSection.trips);
+  }
+
+  static const tripsPage = 100;
+
+  void _showTrips(Map<String, dynamic> d) {
+    history = (d['groups'] as List?) ?? [];
+    tripTotals = Map<String, dynamic>.from((d['totals'] as Map?) ?? {});
+    tripDays = (d['days'] as List?) ?? const [];
+    _moreTrips = d['next']?.toString();
+  }
+
+  /// The next trips of the month, when the list has been scrolled near its end.
+  Future<void> loadMoreTrips() async {
+    final after = _moreTrips, id = bikeId, gen = _generation[DataSection.trips];
+    if (after == null || loadingTrips || id == null) return;
+    loadingTrips = true;
+    _notify();
+    final shown = history;
+    final r = await api.get('/api/history?bike_id=${Uri.encodeComponent(id)}'
+        '&month=$tripsMonth&page=$tripsPage&after=${Uri.encodeComponent(after)}');
+    loadingTrips = false;
+    if (_disposed || gen != _generation[DataSection.trips]) return;
+    // Something changed and the list began anew meanwhile.
+    if (r.ok && identical(shown, history)) {
+      final next = ((r.data['groups'] as List?) ?? const []).cast<Map>();
+      final list = [...history];
+      for (final g in next) {
+        final last = list.lastOrNull as Map?;
+        if (last != null && last['date'] == g['date']) {
+          list.last = {
+            ...last,
+            'items': [...last['items'] as List, ...g['items'] as List]
+          };
+        } else {
+          list.add(g);
+        }
+      }
+      history = list;
+      _moreTrips = r.data['next']?.toString();
+    }
+    _notify();
+  }
+
+  void _noTrips() {
+    history = [];
+    tripTotals = const {};
+    tripDays = const [];
+    _moreTrips = null;
   }
 
   void setMoneyMonth(String month) {
@@ -396,8 +451,8 @@ class BikeStore extends ChangeNotifier {
           break;
         case DataSection.trips:
           final m = tripsMonth;
-          await fetch('/api/history$q&month=$m', 'history_${id}_$m',
-              (d) => history = (d['groups'] as List?) ?? []);
+          await fetch('/api/history$q&month=$m&page=$tripsPage',
+              'history_${id}_$m', _showTrips);
         case DataSection.money:
           final m = moneyMonth;
           await fetch('/api/transactions$q&month=$m', 'money_${id}_$m', (d) {

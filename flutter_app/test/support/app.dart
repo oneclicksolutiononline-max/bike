@@ -1,32 +1,32 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:my_bike/data/local_db.dart';
 import 'package:my_bike/l10n/tongue.dart';
+import 'package:my_bike/services/vault.dart';
 import 'package:my_bike/screens/home_shell.dart';
 import 'package:my_bike/services/gps_tracker.dart';
 import 'package:my_bike/services/updater_service.dart';
 import 'package:my_bike/state/account.dart';
 import 'package:my_bike/theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:sqflite/sqflite.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'fakes.dart';
 
 /// Answers the local database channel as an empty database.
 void mockPlugins() {
-  databaseFactory = databaseFactorySqflitePlugin;
+  sqfliteFfiInit();
+  databaseFactory = databaseFactoryFfiNoIsolate;
+  LocalDb.file = inMemoryDatabasePath;
+  LocalDb.owner = 'owner';
+  unawaited(LocalDb.close());
+  FlutterSecureStorage.setMockInitialValues({});
+  Vault.forgetKey();
   SharedPreferences.setMockInitialValues({});
   final m = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-  m.setMockMethodCallHandler(const MethodChannel('com.tekartik.sqflite'),
-      (call) async {
-    return switch (call.method) {
-      'getDatabasesPath' => '/tmp',
-      'openDatabase' => {'id': 1},
-      'query' => <String, Object?>{},
-      'insert' || 'update' => 0,
-      _ => null,
-    };
-  });
   m.setMockMethodCallHandler(
       const MethodChannel('plugins.flutter.io/path_provider'),
       (_) async => Directory.systemTemp.path);

@@ -3,6 +3,7 @@ import 'package:flutter/cupertino.dart' hide Text;
 import 'package:flutter/material.dart' hide Text;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'api_client.dart';
+import 'data/local_db.dart';
 import 'l10n/tongue.dart';
 import 'screens/home_shell.dart';
 import 'screens/login_screen.dart';
@@ -73,8 +74,6 @@ class _MyBikeNativeAppState extends State<MyBikeNativeApp> {
       MapLooks.load(),
       _updater.init()
     ]);
-    await _gps.initAndRecover();
-
     final known = _api.hasSession && await _account.restore();
     if (known) {
       // Open at once with what is on the phone; the server is asked meanwhile.
@@ -119,8 +118,12 @@ class _MyBikeNativeAppState extends State<MyBikeNativeApp> {
 
   Future<void> _enter() async {
     final prefs = await SharedPreferences.getInstance();
+    // Their own trip and entries, now that it is known who this is.
+    await _gps.initAndRecover();
+    await GpsTracker.finishInterrupted();
     if (!mounted) return;
     _sync = SyncEngine(_api);
+    unawaited(LocalDb.tidyTrips());
     setState(() => _stage = prefs.getBool(_setupKey(_account.id)) == true
         ? _Stage.ready
         : _Stage.setup);

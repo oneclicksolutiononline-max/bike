@@ -26,6 +26,7 @@ import '../search_screen.dart';
 import '../updates_screen.dart';
 import '../../widgets/words.dart';
 import '../../l10n/tongue.dart';
+import '../records_check_screens.dart';
 
 /// The person first, then their bike and papers, then the app's settings.
 class ProfileTab extends StatefulWidget {
@@ -131,7 +132,7 @@ class _ProfileTabState extends State<ProfileTab> {
     if (await confirmDialog(context,
         title: 'Sign out?',
         message: waiting > 0
-            ? '$waiting entries on this phone have not synced and will be lost.'
+            ? '$waiting entries on this phone have not synced. They stay locked on this phone and are sent when you sign in here again.'
             : 'Your data stays in your account. You can sign in again any time.',
         action: 'Sign out',
         destructive: true)) {
@@ -328,6 +329,21 @@ class _ProfileTabState extends State<ProfileTab> {
                     ? 'Synced'
                     : 'Offline',
             onTap: () => _syncNow(context)),
+        if (waiting > 0)
+          RowTile(
+              icon: CupertinoIcons.tray,
+              title: 'Waiting to sync',
+              value: '$waiting',
+              badge: store.sync.attentionCount > 0,
+              chevron: true,
+              onTap: () => pushPage(
+                  context, 'Waiting to sync', WaitingScreen(store: store))),
+        RowTile(
+            icon: CupertinoIcons.doc_on_doc,
+            title: 'Find double entries',
+            chevron: true,
+            onTap: () => pushPage(context, 'Find double entries',
+                DoubleEntriesScreen(store: store))),
         RowTile(
             icon: CupertinoIcons.square_arrow_up,
             title: 'Export backup',

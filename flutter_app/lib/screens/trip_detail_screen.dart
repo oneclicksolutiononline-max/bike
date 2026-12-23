@@ -15,6 +15,7 @@ import 'modals.dart' show showBikeSheet;
 import 'money_forms.dart';
 import '../widgets/words.dart';
 import '../l10n/tongue.dart';
+import 'package:uuid/uuid.dart';
 
 /// One finished trip: the route on a map, distance, time and what it cost.
 class TripDetailScreen extends StatefulWidget {
@@ -44,9 +45,7 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
   }
 
   Future<void> _load() async {
-    final local = (await LocalDb.listLocalRides(limit: 200))
-        .where((r) => r['server_id'] == _id || r['local_id'] == _id)
-        .firstOrNull;
+    final local = await LocalDb.ride(_id);
     final points = local == null
         ? const <Map<String, dynamic>>[]
         : await LocalDb.getGpsPoints('${local['local_id']}');
@@ -85,6 +84,7 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
   Future<void> _edit() async {
     final from = TextEditingController(text: '${_ride['start_place'] ?? ''}');
     final to = TextEditingController(text: '${_ride['end_place'] ?? ''}');
+    final entry = const Uuid().v4();
     final note = TextEditingController(text: '${_ride['note'] ?? ''}');
     var purpose = '${_ride['ride_purpose'] ?? 'personal'}';
     var busy = false;
@@ -124,15 +124,17 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
                   ? null
                   : () async {
                       setS(() => busy = true);
-                      final r = await widget.store.api
-                          .send('PUT', '/api/rides/$_id/correct', body: {
-                        'ride_purpose': purpose,
-                        'start_place': from.text.trim(),
-                        'end_place': to.text.trim(),
-                        'note': note.text.trim(),
-                        'distance_source': _ride['distance_source'],
-                        'distance_m': _ride['distance_m'],
-                      });
+                      final r = await widget.store.api.send(
+                          'PUT', '/api/rides/$_id/correct',
+                          idemKey: entry,
+                          body: {
+                            'ride_purpose': purpose,
+                            'start_place': from.text.trim(),
+                            'end_place': to.text.trim(),
+                            'note': note.text.trim(),
+                            'distance_source': _ride['distance_source'],
+                            'distance_m': _ride['distance_m'],
+                          });
                       if (!ctx.mounted) return;
                       if (r.ok) {
                         Navigator.pop(ctx, true);
@@ -162,16 +164,17 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
         destructive: true)) {
       return;
     }
-    final r = await widget.store.api.send('DELETE', '/api/rides/$_id');
-    if (!mounted) return;
-    if (!r.ok) {
-      showSnack(context, r.error, error: true);
-      return;
+    final local = await LocalDb.ride(_id);
+    final serverId = local?['server_id']?.toString() ?? (_waiting ? null : _id);
+    if (serverId != null) {
+      final r = await widget.store.api.send('DELETE', '/api/rides/$serverId');
+      if (!mounted) return;
+      if (!r.ok) {
+        showSnack(context, r.error, error: true);
+        return;
+      }
     }
-    final local = (await LocalDb.listLocalRides(limit: 200))
-        .where((x) => x['server_id'] == _id)
-        .firstOrNull;
-    if (local != null) await LocalDb.deleteGpsPoints('${local['local_id']}');
+    if (local != null) await LocalDb.deleteRide('${local['local_id']}');
     if (!mounted) return;
     Navigator.pop(context);
     await widget.store.refresh();

@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:intl/intl.dart';
 import 'package:my_bike/api_client.dart';
 import 'package:my_bike/data/answer_cache.dart';
@@ -158,12 +159,27 @@ class FakeApi extends BikeApi {
     return ApiResult(200, true, _body(path));
   }
 
+  final uploads = <String>[];
+  @override
+  Future<ApiResult> upload(File file, String category,
+      {String? bikeId, String? uploadId}) async {
+    if (offline) {
+      return ApiResult(0, false, {'offline': true, 'error': 'Offline'});
+    }
+    uploads.add('$category/$uploadId');
+    return replies['/api/media/upload'] ??
+        ApiResult(201, true, {'ok': true, 'key': '$category/$uploadId.jpg'});
+  }
+
+  /// The ids each change was sent under.
+  final keys = <String?>[];
   @override
   Future<ApiResult> send(String method, String path,
       {Map<String, dynamic>? body,
       String? idemKey,
       Duration timeout = const Duration(seconds: 25)}) async {
     writes.add('$method $path');
+    keys.add(idemKey);
     bodies[path] = body ?? const {};
     if (offline) {
       return ApiResult(0, false, {'offline': true, 'error': 'Offline'});
@@ -370,9 +386,20 @@ class FakeApi extends BikeApi {
     }
     if (path.startsWith('/api/history')) {
       return {
+        'days': [
+          {'date': ymd(0), 'trips': 2, 'distance_m': 42600},
+          {'date': ymd(-1), 'trips': 1, 'distance_m': 31800},
+        ],
+        'totals': {
+          'trips': 3,
+          'days': 2,
+          'distance_m': 74400,
+          'fuel_cost_paise': 14136,
+        },
         'groups': [
           {
             'date': ymd(0),
+            'trips': 2,
             'total_distance_m': 42600,
             'items': [
               ...todayTrips,
@@ -380,6 +407,7 @@ class FakeApi extends BikeApi {
           },
           {
             'date': ymd(-1),
+            'trips': 1,
             'total_distance_m': 31800,
             'items': [
               _ride('r3', 'other_work', 'Kothrud', 'Wakad', 31800, 10, 15),
@@ -637,28 +665,14 @@ class FakeApi extends BikeApi {
       };
 }
 
-/// Sync engine without the SQLite outbox.
+/// The real queue on a database in memory; says what is still waiting in it.
 class FakeSync extends SyncEngine {
   FakeSync(super.api);
   int flushes = 0;
-  final queued = <Map<String, dynamic>>[];
 
   @override
-  Future<String> enqueue({
-    required String entityType,
-    String? entityId,
-    required String method,
-    required String path,
-    Map<String, dynamic>? body,
-    String? dependsOn,
-  }) async {
-    queued.add({'type': entityType, 'path': path, 'body': body});
-    return 'q${queued.length}';
+  Future<void> flush({bool force = false}) {
+    flushes++;
+    return super.flush(force: force);
   }
-
-  @override
-  Future<void> refreshCounts() async {}
-
-  @override
-  Future<void> flush({bool force = false}) async => flushes++;
 }

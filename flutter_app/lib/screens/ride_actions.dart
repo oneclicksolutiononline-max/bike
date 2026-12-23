@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 import '../l10n/strings.dart';
 import '../services/gps_tracker.dart';
+import '../services/sync_engine.dart';
 import '../services/maps_service.dart';
 import '../state/bike_store.dart';
 import '../theme.dart';
@@ -53,7 +54,24 @@ class RideActions {
     if (!await _locationReady(context)) return;
     final id = 'lride_${const Uuid().v4()}';
     final at = DateTime.now().toUtc().toIso8601String();
+    final body = {
+      'bike_id': bike['id'],
+      'client_ride_id': id,
+      'distance_mode': 'gps_only',
+      'ride_purpose': store.lastPurpose,
+      'at': at,
+      // A trip left open somewhere else is closed by this one.
+      'mode': 'rollover',
+      'planned_distance_m': way?.distanceM,
+      'planned_duration_sec': way?.durationSec,
+    };
     await gps.startRide(
+      announcement: await SyncEngine.row(
+          id: id,
+          type: 'ride_start',
+          entityId: id,
+          path: '/api/rides/start',
+          body: body),
       targetBikeId: '${bike['id']}',
       purpose: store.lastPurpose,
       mode: 'gps_only',
@@ -67,31 +85,10 @@ class RideActions {
       plannedPolyline: way?.line,
     );
     unawaited(HapticFeedback.mediumImpact());
-    final body = {
-      'bike_id': bike['id'],
-      'client_ride_id': id,
-      'distance_mode': 'gps_only',
-      'ride_purpose': store.lastPurpose,
-      'at': at,
-      // A trip left open somewhere else is closed by this one.
-      'mode': 'rollover',
-      'planned_distance_m': way?.distanceM,
-      'planned_duration_sec': way?.durationSec,
-    };
-    final r = await store.api
-        .send('POST', '/api/rides/start', body: body, idemKey: id);
-    final serverId = r.data['ride']?['id']?.toString();
-    if (r.ok && serverId != null) {
-      await gps.setServerId(serverId);
-    } else {
-      // The phone keeps tracking; the start is sent when it can be.
-      await store.sync.enqueue(
-          entityType: 'ride_start',
-          entityId: id,
-          method: 'POST',
-          path: '/api/rides/start',
-          body: body);
-    }
+    // Tracking goes on whether or not the server hears of it now.
+    final out = await store.sync.sendNow(id);
+    final serverId = (out.data['ride'] as Map?)?['id']?.toString();
+    if (serverId != null) await gps.setServerId(serverId);
     await store.refresh();
     if (context.mounted) await _offerBackground(context);
   }
@@ -149,10 +146,11 @@ class RideActions {
     if (!recordingHere) return;
     final localId = gps.localRideId!;
     final startedAt = gps.startWallAt;
-    final elapsed = gps.elapsedSec;
-    final at = DateTime.now().toUtc().toIso8601String();
-    await gps.stopAndFinalize();
-    final stats = gps.stats;
+    final entry = GpsTracker.closeId(localId);
+    // Its place names are still looked up; a crash meanwhile only loses them.
+    store.sync.hold(entry);
+    final body = await gps.stopAndFinalize();
+    if (body == null) return store.sync.release(entry);
     unawaited(HapticFeedback.heavyImpact());
     final from = gps.firstPoint, to = gps.lastPoint;
     final places = await Future.wait([
@@ -161,56 +159,28 @@ class RideActions {
           : GpsTracker.placeName(from.lat, from.lng),
       to == null ? Future.value(null) : GpsTracker.placeName(to.lat, to.lng),
     ]);
-    final body = <String, dynamic>{
-      'gps_distance_m': gps.distanceM.round(),
-      'distance_source': 'gps',
-      'elapsed_sec': elapsed,
-      'moving_sec': gps.movingSec,
-      'idle_sec': gps.idleSec,
-      'paused_sec': gps.pausedSec,
-      'gap_count': gps.gapCount,
-      'ride_purpose': gps.ridePurpose,
-      'start_place': places[0],
-      'place': places[1],
-      'start_lat': from?.lat,
-      'start_lng': from?.lng,
-      'end_lat': to?.lat,
-      'end_lng': to?.lng,
-      'stats': stats.toJson(),
-      'track_polyline': gps.encodedTrack,
-      'at': at,
-    };
-    var serverId = await gps.resolveServerId();
-    if (serverId == null) {
+    await store.sync
+        .amend(entry, {'start_place': places[0], 'place': places[1]});
+    // The start goes first, when it is still waiting.
+    if (await gps.resolveServerId() == null) {
       await store.sync.flush(force: true);
-      serverId = await gps.resolveServerId();
     }
-    final r = serverId == null
-        ? null
-        : await store.api.send('POST', '/api/rides/$serverId/close',
-            body: body, idemKey: 'close_$serverId');
-    if (r == null || !r.ok) {
-      await store.sync.enqueue(
-          entityType: 'ride_close',
-          entityId: localId,
-          method: 'POST',
-          path: '/api/rides/${serverId ?? '{{RIDE_ID:$localId}}'}/close',
-          body: body);
-    }
+    final out = await store.sync.sendNow(entry);
     final ride = <String, dynamic>{
       ...body,
-      'id': serverId ?? localId,
+      'id': await gps.resolveServerId() ?? localId,
       'distance_m': body['gps_distance_m'],
+      'start_place': places[0],
       'end_place': places[1],
       'business_date': Fmt.ymd(startedAt ?? DateTime.now()),
       'start_at': startedAt?.toUtc().toIso8601String(),
-      'end_at': at,
-      if (r?.ok == true) ...?(r!.data['ride'] as Map?)?.cast<String, dynamic>(),
+      'end_at': body['at'],
+      ...?(out.data['ride'] as Map?)?.cast<String, dynamic>(),
     };
     gps.clearClosed();
     unawaited(store.refresh());
     if (!context.mounted) return;
-    if (r?.ok != true) {
+    if (!out.sent) {
       showSnack(context, 'Trip saved on this phone. It will sync by itself.');
     }
     openTrip(context, ride);
@@ -224,6 +194,7 @@ class RideActions {
     final open = store.openRide;
     if (open == null) return;
     final km = TextEditingController();
+    final entry = 'close_${open['id']}';
     await showBikeSheet(
       context,
       'End trip',
@@ -246,13 +217,17 @@ class RideActions {
             FilledButton(
               onPressed: () async {
                 final v = AppStrings.parseNum(km.text);
-                final r = await store.api
-                    .send('POST', '/api/rides/${open['id']}/close', body: {
-                  if (v != null) ...{
-                    'distance_source': 'manual_review',
-                    'manual_distance_km': v,
-                  },
-                });
+                final r = await store.sync.submit(
+                    id: entry,
+                    type: 'trip_end',
+                    path: '/api/rides/${open['id']}/close',
+                    body: {
+                      'at': DateTime.now().toUtc().toIso8601String(),
+                      if (v != null) ...{
+                        'distance_source': 'manual_review',
+                        'manual_distance_km': v,
+                      },
+                    });
                 if (!ctx.mounted) return;
                 if (!r.ok) {
                   showSnack(ctx, r.error, error: true);
@@ -272,11 +247,11 @@ class RideActions {
   /// Runs [then] with the server id of the current trip.
   Future<void> _withTrip(
       BuildContext context, void Function(String id) then) async {
-    var id = store.openRide?['id']?.toString() ?? await gps.resolveServerId();
-    if (id == null) {
-      await store.sync.flush(force: true);
-      id = await gps.resolveServerId();
-    }
+    final local = recordingHere ? gps.localRideId : null;
+    final id = await gps.resolveServerId() ??
+        store.openRide?['id']?.toString() ??
+        // Not known to the server yet; filled in when it is.
+        (local == null ? null : '{{RIDE_ID:$local}}');
     if (!context.mounted) return;
     id == null
         ? showSnack(context, 'You can add this when you are online.',
@@ -286,7 +261,7 @@ class RideActions {
 
   void addStop(BuildContext context) => _withTrip(
       context,
-      (id) => openAddStopSheet(context, store.api,
+      (id) => openAddStopSheet(context, store.sync,
           rideId: id,
           lat: gps.lastLat,
           lng: gps.lastLng,
@@ -294,7 +269,7 @@ class RideActions {
 
   void addJob(BuildContext context) => _withTrip(
       context,
-      (id) => openJobSheet(context, store.api,
+      (id) => openJobSheet(context, store.sync,
           rideId: id,
           mileageKmpl: store.mileageKmpl,
           fuelPricePaise: store.fuelPricePaise,

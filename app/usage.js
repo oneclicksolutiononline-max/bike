@@ -13,7 +13,7 @@ export const USAGE_SCHEMA = [
 
 /** Requests that may be counted in memory only. */
 const LOOSE = 60;
-const SOON_MS = 5000, FIRST_MS = 60000, LATE_MS = 30 * 60000;
+const SOON_MS = 2000, FIRST_MS = 60000, LATE_MS = 30 * 60000;
 const paid = (metric) => metric.startsWith("claude.") || metric.startsWith("google.") || metric.startsWith("ai.");
 
 export class Meter {

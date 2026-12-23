@@ -32,7 +32,7 @@
 
   // ---- App State ----
   const state = {
-    auth: { checked: false, pin_set: true, authenticated: false },
+    auth: { checked: false, authenticated: false },
     tab: 'home',
     expenseSub: 'fuel',
     moreSection: null, // null | bikes | documents | services | masters | settings
@@ -53,9 +53,6 @@
     vendors: [],
     items: [],
     report: null,
-    pinBuffer: '',
-    pinConfirm: '',
-    pinStep: 1,
     listening: false,
     revealedDocs: {},
   };
@@ -277,53 +274,38 @@
     render();
   }
 
-  // ---- Auth / PIN Screen ----
-  function renderPinScreen() {
-    const isSetup = !state.auth.pin_set;
-    const title = isSetup ? (state.pinStep === 1 ? 'Set your 4-digit PIN' : 'Confirm your PIN') : 'Unlock My Bike';
-    const sub = isSetup ? 'Keeps your odometer logs, photos, RC & PUC private.' : 'Enter your 4-digit PIN to continue';
-    let dots = '';
-    for (let i = 0; i < 4; i++) dots += '<div class="pin-dot ' + (state.pinBuffer.length > i ? 'filled' : '') + '"></div>';
-    const keys = ['1','2','3','4','5','6','7','8','9','','0','⌫'];
-    let kHtml = '';
-    for (const k of keys) {
-      if (!k) kHtml += '<div></div>';
-      else kHtml += '<button class="key-btn" data-key="' + k + '">' + k + '</button>';
-    }
+  // ---- Sign in with a code by email, as in the app ----
+  function renderSignIn(email) {
     document.getElementById('app').innerHTML =
       '<div class="pin-screen">' +
         '<div class="pin-hero">' +
           '<img src="/icon.svg" width="68" height="68" alt="My Bike" />' +
-          '<h1>' + title + '</h1>' +
-          '<p>' + sub + '</p>' +
+          '<h1>' + (email ? 'Enter the code' : 'Sign in to My Bike') + '</h1>' +
+          '<p>' + (email ? 'It was sent to the address you typed and works for 10 minutes.' : 'Use the email of your My Bike account.') + '</p>' +
         '</div>' +
-        '<div class="pin-dots">' + dots + '</div>' +
-        '<div class="keypad">' + kHtml + '</div>' +
+        '<form id="sign-in" class="field" style="width:100%;max-width:340px">' +
+          (email ? '<input class="input big-num" id="si-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" aria-label="Code" required />'
+            : '<input class="input" id="si-email" type="email" autocomplete="email" aria-label="Email" required />') +
+          '<button class="btn btn-primary btn-block" style="margin-top:14px">' + (email ? 'Sign in' : 'Send code') + '</button>' +
+          (email ? '<button type="button" class="btn btn-outline btn-block" id="si-back" style="margin-top:10px">Use another email</button>' : '') +
+        '</form>' +
       '</div>';
-    document.querySelectorAll('.key-btn').forEach((btn) => {
-      btn.onclick = async () => {
-        const k = btn.getAttribute('data-key');
-        if (k === '⌫') { state.pinBuffer = state.pinBuffer.slice(0, -1); renderPinScreen(); return; }
-        if (state.pinBuffer.length >= 4) return;
-        state.pinBuffer += k;
-        renderPinScreen();
-        if (state.pinBuffer.length === 4) {
-          const entered = state.pinBuffer;
-          state.pinBuffer = '';
-          if (isSetup) {
-            if (state.pinStep === 1) { state.pinConfirm = entered; state.pinStep = 2; renderPinScreen(); return; }
-            if (entered !== state.pinConfirm) { toast('PINs do not match. Try again.'); state.pinStep = 1; state.pinConfirm = ''; renderPinScreen(); return; }
-            const r = await api('/api/auth/setup', { method: 'POST', body: { pin: entered } });
-            if (r.ok) { state.auth.pin_set = true; state.auth.authenticated = true; toast('PIN set! Welcome.'); await refreshCurrentTab(); }
-            else { toast(r.data.error || 'Error setting PIN'); state.pinStep = 1; renderPinScreen(); }
-          } else {
-            const r = await api('/api/auth/login', { method: 'POST', body: { pin: entered } });
-            if (r.ok) { state.auth.authenticated = true; await refreshCurrentTab(); }
-            else { toast(r.data.error || 'Incorrect PIN'); renderPinScreen(); }
-          }
-        }
-      };
-    });
+    const field = document.getElementById(email ? 'si-code' : 'si-email');
+    field.focus();
+    if (email) document.getElementById('si-back').onclick = () => renderSignIn('');
+    document.getElementById('sign-in').onsubmit = async (e) => {
+      e.preventDefault();
+      const v = field.value.trim();
+      if (!email) {
+        const r = await api('/api/auth/code', { method: 'POST', body: { email: v } });
+        if (r.ok) renderSignIn(v); else toast(r.data.error || 'The code could not be sent.');
+        return;
+      }
+      const r = await api('/api/auth/code/verify', { method: 'POST', body: { email: email, code: v } });
+      if (r.ok && r.data.new_user) { toast('There is no account with this email yet. Make one in the My Bike app.'); renderSignIn(''); }
+      else if (r.ok) { state.auth.authenticated = true; await refreshCurrentTab(); }
+      else { field.value = ''; toast(r.data.error || 'That code is wrong.'); }
+    };
   }
 
   // ---- Top Bar & Bottom Nav ----
@@ -767,7 +749,6 @@
       '<div class="card"><h3 class="card-title" style="margin-bottom:8px">Data & Security</h3>' +
         '<div class="list">' +
           '<a class="btn btn-soft btn-block" href="/api/backup/export" download>' + ICO.dl + ' Download Full JSON Backup</a>' +
-          '<button class="btn btn-outline btn-block" id="btn-change-pin">Change PIN</button>' +
           '<button class="btn btn-danger btn-block" id="btn-logout">Log Out</button>' +
         '</div>' +
       '</div>';
@@ -1487,7 +1468,7 @@
   // ---- Main Render & Event Wiring ----
   function render() {
     if (!state.auth.checked) return;
-    if (!state.auth.authenticated) { renderPinScreen(); return; }
+    if (!state.auth.authenticated) { renderSignIn(''); return; }
 
     let content = '';
     if (state.tab === 'home') content = renderHomeTab();
@@ -1609,16 +1590,6 @@
       el.onclick = () => { applyTheme(el.getAttribute('data-theme-set')); render(); };
     });
     const lo = document.getElementById('btn-logout'); if (lo) lo.onclick = async () => { await api('/api/auth/logout', { method: 'POST' }); state.auth.authenticated = false; render(); };
-    const cp = document.getElementById('btn-change-pin'); if (cp) cp.onclick = () => {
-      openModal('Change PIN',
-        '<div class="field"><label>Current PIN</label><input class="input big-num" type="password" inputmode="numeric" id="cp-old" maxlength="8" /></div>' +
-        '<div class="field"><label>New PIN (4–8 digits)</label><input class="input big-num" type="password" inputmode="numeric" id="cp-new" maxlength="8" /></div>',
-        '<button class="btn btn-primary btn-block" id="cp-save">Update PIN</button>');
-      document.getElementById('cp-save').onclick = async () => {
-        const r = await api('/api/auth/change-pin', { method: 'POST', body: { old_pin: document.getElementById('cp-old').value, new_pin: document.getElementById('cp-new').value } });
-        if (r.ok) { closeModal(); toast('PIN updated!'); } else toast(r.data.error || 'Error');
-      };
-    };
   }
 
   // ---- Boot ----
@@ -1626,7 +1597,6 @@
     const r = await api('/api/auth/status');
     state.auth.checked = true;
     if (r.ok) {
-      state.auth.pin_set = !!r.data.pin_set;
       state.auth.authenticated = !!r.data.authenticated;
     }
     if (state.auth.authenticated) await refreshCurrentTab();

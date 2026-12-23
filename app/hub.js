@@ -4,7 +4,7 @@
 import { HUB, daily, review } from "./admin.js";
 import { errRes, jsonRes, logEvent, todayIst } from "./user_api.js";
 
-const SOON_MS = 4000;
+const SOON_MS = 2000;
 /** Half past three in the morning in India. */
 const nextNight = () => { const d = new Date(Date.now() + 198e5); d.setUTCHours(3, 30, 0, 0); let t = d.getTime() - 198e5; while (t <= Date.now()) t += 864e5; return t; };
 

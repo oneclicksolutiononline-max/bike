@@ -1,8 +1,8 @@
-// The opening of the sign-in page: the machine in a bright hall, its lamp comes on, and the form follows.
+// The opening of the sign-in page: the machine rides through the morning and stops, and the form follows.
 import { html, tr, useEffect, useRef, useState } from "./core.js";
 
 /** Seconds into the film at which the light has reached the place of the form. */
-const LIT = 5.45;
+const LIT = 5.9;
 /** Whoever waits longer than this for the film has a slow line, and gets the last picture. */
 const PATIENCE = 3000;
 const wide = matchMedia("(min-width: 901px), (min-width: 640px) and (min-aspect-ratio: 3/2)");

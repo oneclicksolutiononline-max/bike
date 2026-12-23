@@ -1,0 +1,163 @@
+// Goes through My Bike Studio in a real browser, against the real server with made-up people:
+//   node app/test/studio.browser.mjs [looks|acts]      (needs Playwright with Chromium)
+// Every page, wide and narrow, in all languages: nothing may fail, stick out or be left in
+// English; and what an admin changes is really changed.
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import { createRequire } from "node:module";
+import { serve } from "./studio-server.mjs";
+import { made } from "./make-app-samples.mjs";
+
+const { chromium } = createRequire(import.meta.url)("playwright");
+const PAGES = ["", "people", "PERSON", "plans", "opens", "payments", "money", "bills", "limits", "storage", "keys", "app", "health", "record", "you"];
+const { url, env, close } = await serve(), person = made.people[0], db = made.accounts;
+console.log = () => {};
+const say = (t) => process.stdout.write(`${t}\n`), browser = await chromium.launch();
+const open = async ({ lang = "en", width = 1280, theme = "light", who = "" } = {}) => {
+  const c = await browser.newContext({ viewport: { width, height: 900 }, colorScheme: theme, reducedMotion: "reduce", acceptDownloads: true }), p = await c.newPage(), wrong = [];
+  p.setDefaultTimeout(8000);
+  await c.route(/accounts\.google\.com/, (r) => r.abort());
+  p.on("pageerror", (e) => wrong.push(e.message));
+  // This server has no live connection, and Google's button is not asked for.
+  p.on("console", (m) => { if (m.type() === "error" && !/WebSocket|ERR_FAILED|status of 40[34]/.test(m.text())) wrong.push(m.text()); });
+  await p.addInitScript((l) => localStorage.setItem("mb_language", l), lang);
+  await p.goto(`${url}/dev/login?${who}&to=/studio`);
+  return { p, c, wrong };
+};
+const at = (x) => `/studio${x ? `/${x.replace("PERSON", `people/${person.id}`)}` : ""}`;
+const ready = (p) => p.waitForFunction(() => document.querySelector("#page h1") && !document.querySelector("#page .wait"), null, { timeout: 15000 })
+  .catch(async () => { throw new Error(`${p.url()} shows only: ${(await p.innerText("body")).slice(0, 300)}`); });
+
+const looks = async (o) => {
+  const { p, c, wrong } = await open(o), english = [];
+  for (const x of PAGES) {
+    await p.goto(url + at(x));
+    await ready(p);
+    await p.waitForTimeout(120);
+    const wide = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+    assert.ok(wide <= 0, `${x || "home"} sticks out by ${wide} at ${o.width}`);
+    const left = (await p.evaluate(async () => [...(await import("/w/core.js")).missing])).filter((t) => !/^[^A-Za-z]*\d|example\.com|^[a-z_.]+$|^(Claude|Workers|Durable|D1|R2|Routes|Places|Emails|Geocoding|Navigation) |km|INV-|\u2060|Live |test-/.test(t));
+    if (o.lang !== "en") english.push(...left.map((t) => `${x || "home"}: ${t}`));
+  }
+  assert.deepEqual(english, [], `not in ${o.lang}`);
+  assert.deepEqual(wrong, [], JSON.stringify(o));
+  await c.close();
+  say(`ok  every page, ${o.lang}, ${o.width} px, ${o.theme || "light"}`);
+};
+
+const acts = async () => {
+  const { p, c, wrong } = await open(), go = async (x) => { await p.goto(url + at(x)); await ready(p); await p.evaluate(async () => { const t = await (await fetch("/dev/proof")).text(); (await import("/w/core.js")).app.proof = { token: t, until: Date.now() + 6e5 }; }); };
+  const button = (name) => p.getByRole("button", { name, exact: true }), one = (sql, ...a) => db.prepare(sql).get(...a), said = (t) => p.locator(".say", { hasText: t }).waitFor();
+  // Without the proof nothing is sent.
+  await p.goto(url + at("plans"));
+  await ready(p);
+  await p.getByRole("switch", { name: /Sell plans/ }).click();
+  await p.getByRole("dialog", { name: "Is it you?" }).waitFor();
+  await p.keyboard.press("Escape");
+  assert.equal(JSON.parse(one("SELECT value FROM business_settings WHERE key = 'plans'").value).open, true);
+
+  await go("plans");
+  await p.locator(".cell").first().click();
+  await p.getByLabel("Price in rupees").fill("149");
+  await button("Save").click();
+  await said("Saved");
+  assert.equal(one("SELECT amount_paise FROM plan_prices WHERE plan_id = 'basic' AND months = 1 ORDER BY version DESC").amount_paise, 14900);
+  await p.locator(".cell", { hasText: "₹149" }).waitFor();
+
+  await go("opens");
+  await p.getByLabel("Sufi, Basic, Limit").fill("7");
+  await p.getByLabel("Excel reports, Basic", { exact: true }).uncheck();
+  await button("Save").click();
+  await said("Saved");
+  const f = JSON.parse(one("SELECT value FROM business_settings WHERE key = 'features'").value);
+  assert.deepEqual([f.basic.sufi.limit, f.basic.excel.on, f.plus.sufi.limit, f.basic.bikes.limit], [7, false, 20, 1], "only what was changed");
+
+  await go(`people/${made.people[3].id}`);
+  await button("Give a plan for free").click();
+  await p.getByLabel("Days").fill("45");
+  await button("Give").click();
+  await p.locator(".wrong", { hasText: "Write down why" }).waitFor();
+  await p.getByLabel("Why").fill("Tester");
+  await button("Give").click();
+  await said("Saved");
+  assert.equal(one("SELECT note FROM subscriptions WHERE user_id = ? AND status = 'active' AND provider = 'manual'", made.people[3].id).note, "Tester");
+  await button("Pause the account").first().click();
+  await p.getByLabel("Why").fill("Asked for it");
+  await p.getByRole("dialog").getByRole("button", { name: "Pause the account" }).click();
+  await button("Open the account").waitFor();
+  assert.ok(one("SELECT suspended_at FROM users WHERE id = ?", made.people[3].id).suspended_at);
+
+  await go("limits");
+  await p.locator(".row", { hasText: "Each day" }).click();
+  await p.getByLabel("Rupees").fill("250");
+  await button("Save").click();
+  await said("Saved");
+  assert.equal(JSON.parse(one("SELECT value FROM business_settings WHERE key = 'budgets'").value).day_paise, 25000);
+
+  await go("bills");
+  await button("New rate").click();
+  await p.getByLabel("Rupees for 1 dollar").fill("91.25");
+  await button("Save").click();
+  await said("Saved");
+  assert.equal(one("SELECT inr_e4 FROM exchange_rates ORDER BY effective_from DESC").inr_e4, 912500);
+  await button("Add a bill").click();
+  await p.getByLabel("Amount without tax").fill("12.50");
+  await p.getByRole("combobox", { name: "From" }).selectOption("google");
+  await p.getByLabel("Bill number").fill("G-7");
+  await button("Save").click();
+  await said("Saved");
+  assert.equal(one("SELECT amount_minor FROM provider_bills WHERE reference = 'G-7'").amount_minor, 1250);
+  await p.locator(".alert", { hasText: "G-7" }).getByRole("button", { name: "Remove" }).click();
+  await p.getByRole("dialog").getByRole("button", { name: "Remove" }).click();
+  await said("Removed.");
+  assert.equal(one("SELECT COUNT(*) AS n FROM provider_bills WHERE reference = 'G-7'").n, 0);
+
+  await go("money");
+  await p.getByRole("tab", { name: "Last month" }).click();
+  await ready(p);
+  await button("Export").click();
+  const [file] = await Promise.all([p.waitForEvent("download"), p.getByRole("menuitem", { name: "Excel" }).click()]), bytes = fs.readFileSync(await file.path());
+  assert.equal(bytes.subarray(0, 2).toString(), "PK");
+  if (process.env.KEEP) fs.writeFileSync(process.env.KEEP, bytes);
+
+  await go("storage");
+  await p.locator(".tick").first().check();
+  await button("Remove 1 files").click();
+  await p.getByRole("dialog").getByRole("button", { name: "Remove", exact: true }).click();
+  await said("Removed.");
+  assert.equal(one("SELECT COUNT(*) AS n FROM stray_files").n, 0);
+
+  await go("record");
+  for (const t of ["Price entered", "Plan given for free", "Account paused", "Spending limits changed", "Bill removed", "Unused files removed"]) await p.getByText(t).first().waitFor();
+  await p.goto(url + at("people"));
+  await p.getByLabel("Find someone").fill("ravi");
+  await p.waitForFunction(() => document.querySelectorAll(".list tbody tr").length === 1);
+  await p.locator(".list tbody a").click();
+  await p.waitForURL(/people\/usr_/);
+  assert.deepEqual(wrong, []);
+  await c.close();
+  say("ok  prices, table, people, limits, rate, bills, export, files, record");
+};
+
+const others = async () => {
+  const { p, c } = await open({ who: "customer=1" });
+  await p.getByText("Studio is only for the owner of My Bike").waitFor();
+  const r = await p.evaluate(async () => Promise.all(["/api/admin/users", "/api/admin/app", "/api/admin/money?from=2026-12-01&to=2026-12-02"].map(async (x) => (await fetch(x)).status)));
+  assert.deepEqual(r, [404, 404, 404]);
+  await c.close();
+  say("ok  a customer gets nothing");
+};
+
+const only = process.argv[2];
+try {
+  if (only !== "acts") await Promise.all([["en", 1280, "light"], ["mr", 390, "dark"], ["hi", 1024, "light"], ["ur", 390, "light"], ["en", 320, "light"]].map(([lang, width, theme]) => looks({ lang, width, theme })));
+  if (only !== "looks") await others();
+  if (only !== "looks") await acts();
+  say("all passed");
+} catch (e) {
+  say(`FAILED ${e.stack || e}`);
+  process.exitCode = 1;
+}
+await browser.close();
+close();
+void env;

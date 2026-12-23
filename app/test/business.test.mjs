@@ -500,6 +500,23 @@ test("a search during a trip says what is open, and is counted at its own price"
   assert.deepEqual(priced.map((x) => [x.region, x.free_units]), [["GLOBAL", 1000], ["IN", 7000]]);
 });
 
+test("the versions of the app and who came when, for the admin alone", async () => {
+  const s = await setup(), p = await s.person("asha@example.com"), before = globalThis.fetch;
+  try {
+    globalThis.fetch = async (url) => {
+      assert.equal(new URL(url).host, "api.github.com");
+      return new Response(JSON.stringify([{ tag_name: "v9.9.9", published_at: "2026-12-01T00:00:00Z", draft: true, assets: [] }, { tag_name: "v3.9.0", published_at: "2026-12-23T07:38:39Z", html_url: "https://github.com/x", assets: [{ name: "MyBike-v3.9.0.apk", size: 9, download_count: 2 }, { name: "MyBike-v3.9.0-arm64.apk", size: 5, download_count: 3 }, { name: "update.json", size: 1, download_count: 70 }] }]));
+    };
+    s.accounts.prepare("UPDATE users SET last_seen_day = ? WHERE id = ?").run(new Date(Date.now() + 198e5).toISOString().slice(0, 10), p.id);
+    const r = (await s.boss("GET", "/api/admin/app")).json;
+    assert.deepEqual(r.versions.map((v) => [v.version, v.downloads, v.looked, v.bytes]), [["3.9.0", 5, 70, 5]]);
+    assert.ok(r.seen.at(-1).n >= 1);
+    globalThis.fetch = async () => new Response("busy", { status: 403 });
+    assert.equal((await s.boss("GET", "/api/admin/app")).json.versions, null, "said, not failed");
+    assert.equal((await p.call("GET", "/api/admin/app")).status, 404);
+  } finally { globalThis.fetch = before; }
+});
+
 test("a suspended account is shut and opened again with everything in it", async () => {
   const s = await setup(), p = await s.person("asha@example.com");
   await p.call("POST", "/api/bikes", bike());

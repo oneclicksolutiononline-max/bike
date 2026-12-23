@@ -1416,3 +1416,18 @@ test("a shared link leads to the newest signed file and nowhere else", async () 
     assert.equal(await to("/get/apk"), "https://github.com/oneclicksolutiononline-max/bike/releases/latest");
   } finally { globalThis.fetch = real; }
 });
+
+test("My Bike Studio: every address of it is one page, and its words are the phone app's", async () => {
+  const { env } = await setupEnv(), asked = [];
+  env.ASSETS = { fetch: async (r) => { const p = new URL(r.url).pathname; asked.push(p); return new Response(p, { status: ["/studio", "/index.html"].includes(p) ? 200 : 404 }); } };
+  const get = async (u) => { const r = await worker.fetch(new Request(u), env, {}); return [r.status, r.headers.get("Location") || (await r.text())]; };
+  assert.deepEqual(await get("https://bike-api.test/studio/people/usr_1"), [200, "/studio"]);
+  assert.deepEqual(await get("https://bike-api.test/studiox"), [200, "/index.html"]);
+  assert.deepEqual(await get("https://studio.bike.test/"), [302, "https://studio.bike.test/studio"]);
+  // Copies, so that both speak alike. After changing the app's: cp flutter_app/assets/lang/*.txt app/public/w/lang/
+  for (const l of ["en", "hi", "mr", "ur"]) assert.equal(fs.readFileSync(path.join(APP_DIR, `public/w/lang/${l}.txt`), "utf8"), fs.readFileSync(path.join(APP_DIR, `../flutter_app/assets/lang/${l}.txt`), "utf8"), l);
+  for (const line of fs.readFileSync(path.join(APP_DIR, "public/w/lang/web.tsv"), "utf8").trimEnd().split("\n")) {
+    const c = line.split("\t"), holes = (t) => (t.match(/\{#?\d?\}/g) || []).length;
+    assert.ok(c.length === 4 && c.every((x) => x && holes(x) === holes(c[0])), line);
+  }
+});

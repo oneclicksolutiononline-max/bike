@@ -105,6 +105,16 @@ Configure on the `bike-api` Worker via `wrangler secret put` (never in `wrangler
 
 Apply `0009_places_more.sql` (two prices), then deploy the Worker with its modules and public files, then release the app.
 
+### My Bike Studio (the admin panel on the web)
+
+`/studio` on the server, or `studio.<domain>`: plain files in `app/public/studio.html` and `app/public/w`, no build step. Only the Super Admin gets anything; every change asks for Google once more.
+
+1. Deploy the Worker with its modules and public files, `_headers` included. No migration.
+2. Give the Worker the custom domain `studio.<domain>` in Cloudflare.
+3. Google Cloud Console, Credentials, the *web* client of the app: add that address under *Authorised JavaScript origins*. Without it one can sign in with a code by email and look, but not change anything.
+4. To look at it here: `node app/test/studio-server.mjs`. To check it: `node app/test/studio.browser.mjs`.
+5. Its words are the phone app's (`flutter_app/assets/lang`, copied to `app/public/w/lang`) and `web.tsv` for the rest.
+
 ### Switching plans on
 
 Nothing changes for anyone until the admin does this in the app, in this order:

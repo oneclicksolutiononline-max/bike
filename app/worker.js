@@ -485,11 +485,14 @@ export default {
       if (path === "/pay") return page(PAY_PAGE, "default-src 'none'; script-src 'self' https://sdk.cashfree.com; style-src 'unsafe-inline'; connect-src https://*.cashfree.com; frame-src https://*.cashfree.com; form-action https://*.cashfree.com; img-src https://*.cashfree.com data:; base-uri 'none'");
       if (path === "/pay.js") return new Response(PAY_SCRIPT, { headers: { "Content-Type": "text/javascript; charset=utf-8", "Cache-Control": "no-store" } });
       if (path === "/pay/done") return page(PAID_PAGE, "default-src 'none'; style-src 'unsafe-inline'");
+      // studio.<domain> opens it without the rest of the address.
+      if (path === "/" && url.hostname.startsWith("studio.")) return Response.redirect(new URL("/studio", url.origin).href, 302);
       if (!path.startsWith("/api/")) {
         if (!env.ASSETS) return errRes("Not found", 404);
         const res = await env.ASSETS.fetch(request);
         if (res.status !== 404 || method !== "GET") return res;
-        return env.ASSETS.fetch(new Request(new URL("/index.html", url.origin), request));
+        // Every page of My Bike Studio is the same file; it draws what the address says.
+        return env.ASSETS.fetch(new Request(new URL(/^\/studio(\/|$)/.test(path) ? "/studio" : "/index.html", url.origin), request));
       }
       if (path === "/api/health" && method === "GET") return jsonRes({ ok: true, service: "bike-api", ts: nowIso() });
       if (path.startsWith("/api/auth/")) return await handleAuth(request, env, path, method);

@@ -2,6 +2,7 @@
 //
 // worker.js lets only the one Super Admin in here. Everything that changes something is written
 // down in admin_audit, and what is delicate needs a fresh proof of who is asking.
+import { releases } from "./get.js";
 import { ACTIVITY, METRICS, SERVICES, addDays, baseOf, daysOf, ledger, marksPassed, partOf, priceOn, projection, rateOn, serviceOf, shareOut, storageUsage, sums, unusual } from "./costs.js";
 import {
   COLUMNS, DEFAULTS, FEATURES, PLAN_IDS, TERMS, catalogOf, checkRefunds, columnOf, currentOf, gatewayOf, hasAccess, reconcile, refund, saveSetting, settingsOf, stopAutoPay, tellPerson,
@@ -540,6 +541,10 @@ export async function handleAdmin(request, env, admin, path, method, proven) {
       const [bound] = await all(DB, "SELECT bound_at FROM super_admin");
       return jsonRes({ ok: true, version: String(env.VERSION?.id || "dev").slice(0, 8), schema: (await DB.prepare("SELECT value FROM app_config WHERE key = 'schema_version'").first())?.value ?? null, d1_ms: d1, r2_ms: r2, email: !!env.EMAIL, keys, sync: await all(DB, "SELECT * FROM provider_sync"), hub: run, admin_since: bound?.bound_at ?? null,
         waiting: { payments: (await all(DB, "SELECT COUNT(*) AS n FROM subscriptions WHERE status = 'pending'"))[0].n, refunds: (await all(DB, "SELECT COUNT(*) AS n FROM refunds WHERE status = 'waiting'"))[0].n } });
+    }
+    if (what === "app") {
+      const phones = await all(DB, "SELECT last_seen_day AS day, COUNT(*) AS n FROM users WHERE last_seen_day >= ? GROUP BY last_seen_day", addDays(todayIst(), -29));
+      return jsonRes({ ok: true, seen: phones, versions: await releases().catch((e) => { logEvent("releases_unread", { error: String(e?.message || e).slice(0, 120) }); return null; }) });
     }
     if (what === "audit") return jsonRes({ ok: true, entries: await all(DB, "SELECT * FROM admin_audit WHERE (?1 IS NULL OR at < ?1) ORDER BY at DESC LIMIT 60", url.searchParams.get("before")) });
     return errRes("Not found", 404);

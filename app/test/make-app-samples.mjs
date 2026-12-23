@@ -84,6 +84,9 @@ env.MEDIA._age("u/usr_gone/bill/0b6f3a52-7c1d-4c0e-9a55-1f2e3d4c5b6a.jpg", new D
 await boss("POST", "/api/admin/strays/scan", {});
 await boss("POST", `/api/admin/users/${people[3].id}/gift`, { plan_id: "basic", days: 30, reason: "Helped to test" });
 
+/** Everything above, for whoever wants to look at it in a browser (studio-server.mjs). */
+export const made = { ...t, cookie, headers, people };
+
 const get = async (p, who = cookie) => (await callApi(env, "GET", p, { cookie: who })).json;
 const out = {
   today, first,
@@ -94,6 +97,8 @@ const out = {
   "/api/integrations": await get("/api/integrations?all=1"),
   "plan paid": await get("/api/plan", people[0].cookie), "plan trial": await get("/api/plan", people[2].cookie), "plan none": buying, "/api/plan/quote": quote.json,
 };
-fs.writeFileSync(path.join(APP_DIR, "../flutter_app/test/support/business.json"), JSON.stringify(out));
-console.log(Object.entries(out).map(([k, v]) => `${k} ${JSON.stringify(v).length}`).join("\n"));
-process.exit(0);
+if (process.argv[1]?.endsWith("make-app-samples.mjs")) {
+  fs.writeFileSync(path.join(APP_DIR, "../flutter_app/test/support/business.json"), JSON.stringify(out));
+  console.log(Object.entries(out).map(([k, v]) => `${k} ${JSON.stringify(v).length}`).join("\n"));
+  process.exit(0);
+}

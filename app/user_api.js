@@ -3,6 +3,7 @@
 
 import { ALERT_DEPS, DAY, monthsBetween, reportDates } from "./sync.js";
 import { handleSufi } from "./sufi.js";
+import { countClaude } from "./usage.js";
 
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
 const MAX_MEDIA_BYTES = 10 * 1024 * 1024; // 10 MB
@@ -18,7 +19,7 @@ export function toIstDateStr(isoStr) {
   return ist.toISOString().slice(0, 10);
 }
 
-function todayIst() {
+export function todayIst() {
   return toIstDateStr(null);
 }
 
@@ -1046,7 +1047,20 @@ const INTEGRATION_DEFS = {
   google_routes: { label: "Google Routes API", envFallback: "GOOGLE_ROUTES_API_KEY", defaultModel: null, requiresApkRebuild: false },
   google_places: { label: "Google Places API", envFallback: "GOOGLE_PLACES_API_KEY", defaultModel: null, requiresApkRebuild: false },
   google_geocoding: { label: "Google Geocoding API", envFallback: "GOOGLE_GEOCODING_API_KEY", defaultModel: null, requiresApkRebuild: false },
+  // Made of several parts, kept together as one secret. Only the Super Admin's pages ask for them.
+  cashfree: { label: "Cashfree payments", parts: ["client_id", "client_secret", "mode"], defaultModel: null, requiresApkRebuild: false },
+  cloudflare_analytics: { label: "Cloudflare usage", parts: ["account_id", "token"], defaultModel: null, requiresApkRebuild: false },
+  anthropic_admin: { label: "Claude costs", parts: ["token", "workspace_id"], optional: ["workspace_id"], defaultModel: null, requiresApkRebuild: false },
 };
+
+/** The parts of a secret from a request: {raw, masked} or {error}. */
+function readParts(def, body) {
+  const v = Object.fromEntries(def.parts.map((k) => [k, String(body[k] ?? "").trim()]));
+  if (def.parts.some((k) => !v[k] && !def.optional?.includes(k))) return { error: "Fill in every part." };
+  if (Object.values(v).some((x) => x.length > 400 || /[\s"\\]/.test(x))) return { error: "That does not look like a key." };
+  if (def.parts.includes("mode") && !["sandbox", "live"].includes(v.mode)) return { error: "Choose test or live." };
+  return { raw: JSON.stringify(v), masked: v.mode ? `${v.mode === "live" ? "Live" : "Test"} ${maskApiKey(v.client_id)}` : maskApiKey(v.token) };
+}
 
 /** A stored model that is no longer offered falls back to the default. */
 function claudeModel(id) {
@@ -1129,7 +1143,7 @@ async function getIntegrationRow(env, id) {
   }
 }
 
-async function getIntegrationSecret(env, id) {
+export async function getIntegrationSecret(env, id) {
   const def = INTEGRATION_DEFS[id];
   if (!def) return { key: null, enabled: false, row: null, source: "none" };
   const row = await getIntegrationRow(env, id);
@@ -1138,7 +1152,7 @@ async function getIntegrationSecret(env, id) {
     const dec = await decryptSecret(env, row.encrypted_key_b64, row.iv_b64);
     if (dec) return { key: dec, enabled: true, row, source: "vault" };
   }
-  const envKey = env[def.envFallback];
+  const envKey = def.envFallback && env[def.envFallback];
   if (envKey && String(envKey).trim().length > 0) {
     return { key: String(envKey).trim(), enabled: true, row, source: "env" };
   }
@@ -1216,6 +1230,17 @@ async function probeIntegrationKey(id, apiKey, modelId) {
       if (resp.ok) return { ok: true, status: "connected", error: null };
       return { ok: false, status: resp.status === 403 ? "invalid" : "error", error: `Places API returned HTTP ${resp.status}.` };
     }
+    if (INTEGRATION_DEFS[id]?.parts) {
+      const c = safeJsonParse(apiKey, {});
+      const [resp, name] = id === "cashfree"
+        // Asks for something that is not there: with good keys the answer is "not found".
+        ? [await fetch(`https://${c.mode === "live" ? "api" : "sandbox"}.cashfree.com/pg/subscriptions/my-bike-check`, { headers: { "x-api-version": "2026-01-01", "x-client-id": c.client_id, "x-client-secret": c.client_secret } }), "Cashfree"]
+        : id === "cloudflare_analytics"
+          ? [await fetch("https://api.cloudflare.com/client/v4/graphql", { method: "POST", headers: { Authorization: `Bearer ${c.token}`, "Content-Type": "application/json" }, body: JSON.stringify({ query: `{ viewer { accounts(filter: { accountTag: "${c.account_id.replace(/[^0-9a-f]/gi, "")}" }) { workersInvocationsAdaptive(limit: 1, filter: { date_geq: "${todayIst()}" }) { sum { requests } } } } }` }) }), "Cloudflare"]
+          : [await fetch(`https://api.anthropic.com/v1/organizations/analytics/cost?starting_at=${todayIst().slice(0, 7)}-01T00:00:00Z&limit=1`, { headers: { "x-api-key": c.token, "anthropic-version": "2026-10-21", "anthropic-beta": "analytics-usage-cost-2026-08-24" } }), "Claude"];
+      const wrong = id === "cloudflare_analytics" ? !(await resp.json().catch(() => null))?.data?.viewer?.accounts?.length : id === "cashfree" ? ![200, 400, 404].includes(resp.status) : !resp.ok;
+      return wrong ? { ok: false, status: "invalid", error: `${name} did not accept this (HTTP ${resp.status}).` } : { ok: true, status: "connected", error: null };
+    }
     return { ok: false, status: "error", error: "Unknown integration." };
   } catch (e) {
     return { ok: false, status: "error", error: `Connection test failed: ${String(e?.message || e).slice(0, 100)}` };
@@ -1238,9 +1263,10 @@ export async function getAiQuota(env) {
   const dateRow = await env.DB.prepare("SELECT value FROM app_config WHERE key = 'ai_used_date'").first();
   const usedRow = await env.DB.prepare("SELECT value FROM app_config WHERE key = 'ai_used_today'").first();
   // The owner pays, so the owner is not held back; every other person has a share per day.
-  const limit = env.ownerKeys ? GUEST_DAILY_AI : Number(limitRow?.value || 500);
+  const share = env.limits?.ai_per_user_day ?? GUEST_DAILY_AI;
+  const limit = env.ownerKeys ? share : Number(limitRow?.value || 500);
   const used = dateRow?.value === today ? Number(usedRow?.value || 0) : 0;
-  const monthlyLimit = env.ownerKeys ? GUEST_DAILY_AI * 31 : row?.monthly_limit ?? 500;
+  const monthlyLimit = env.ownerKeys ? share * 31 : row?.monthly_limit ?? 500;
   const monthlyUsed = env.ownerKeys
     ? (await env.DB.prepare("SELECT COUNT(*) AS n FROM ai_usage_logs WHERE month = ?").bind(month).first()).n
     : (row?.usage_month === month) ? (row?.used_this_month ?? 0) : 0;
@@ -1272,7 +1298,7 @@ export async function bumpAiQuota(env, today, prevUsed, feature = "ocr", modelId
   try {
     stmts.push(
       env.DB.prepare("INSERT INTO ai_usage_logs (id, month, feature, model_id, status, est_input_tokens, est_output_tokens, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-        .bind(uid("aiu"), month, feature, modelId, ok ? "ok" : "error", 450, 180, ts)
+        .bind(uid("aiu"), month, feature, modelId, ok ? "ok" : "error", ...(env.tokens ?? [0, 0]), ts)
     );
     stmts.push(
       env.DB.prepare(`UPDATE integrations SET
@@ -1294,6 +1320,9 @@ export async function askClaude(env, body) {
   const res = await postClaude(resolved.key, { model, ...body });
   const data = await res.json().catch(() => null);
   if (!res.ok || !data) throw new ClaudeError(res.status, String(data?.error?.message || "").slice(0, 180));
+  // Counted by the model that answered: a declined request may have gone to another one.
+  countClaude(env.meter, { ...data, model: data.model || model });
+  env.tokens = [Number(data.usage?.input_tokens || 0) + (env.tokens?.[0] || 0), Number(data.usage?.output_tokens || 0) + (env.tokens?.[1] || 0)];
   return { ...data, model };
 }
 
@@ -1497,7 +1526,7 @@ async function respond(request, env, strict = false) {
 
     try {
       if (path === "/api/sufi" || path.startsWith("/api/sufi/")) return await handleSufi(request, env, path, method);
-      if (env.ownerKeys && (path.startsWith("/api/integrations") || path === "/api/ai/settings")) {
+      if ((env.ownerKeys || env.admin === false) && (path.startsWith("/api/integrations") || path === "/api/ai/settings")) {
         return errRes("Only the owner of My Bike can see or change API keys.", 403);
       }
 
@@ -1602,6 +1631,8 @@ async function respond(request, env, strict = false) {
         const month = todayIst().slice(0, 7);
         const out = [];
         for (const [id, def] of Object.entries(INTEGRATION_DEFS)) {
+          // Earlier app versions know only keys of one piece.
+          if (def.parts && !url.searchParams.has("all")) continue;
           const row = await getIntegrationRow(env, id);
           const envFallback = !!(env[def.envFallback] && String(env[def.envFallback]).trim().length > 0);
           const hasVaultKey = !!(row && row.encrypted_key_b64 && row.iv_b64);
@@ -1614,6 +1645,7 @@ async function respond(request, env, strict = false) {
           out.push({
             id,
             label: def.label,
+            parts: def.parts,
             configured,
             source: hasVaultKey ? "vault" : (envFallback ? "worker_secret" : "none"),
             masked_key: row?.masked_key || (envFallback ? maskApiKey(env[def.envFallback]) : null),
@@ -1682,8 +1714,9 @@ async function respond(request, env, strict = false) {
           }, 503);
         }
         const body = await request.json();
-        const rawKey = String(body.api_key || "").trim();
-        const fmtErr = validateKeyFormat(id, rawKey);
+        const given = def.parts ? readParts(def, body) : null;
+        const rawKey = given ? given.raw ?? "" : String(body.api_key || "").trim();
+        const fmtErr = given ? given.error : validateKeyFormat(id, rawKey);
         if (fmtErr) return errRes(fmtErr, 400);
 
         const modelId = id === "anthropic" ? claudeModel(body.model_id) : null;
@@ -1704,7 +1737,7 @@ async function respond(request, env, strict = false) {
         }
 
         const enc = await encryptSecret(env, rawKey);
-        const masked = maskApiKey(rawKey);
+        const masked = given?.masked ?? maskApiKey(rawKey);
         const ts = nowIso();
         const existing = await getIntegrationRow(env, id);
         await env.DB.prepare(`INSERT OR REPLACE INTO integrations (
@@ -1815,6 +1848,8 @@ async function respond(request, env, strict = false) {
         }
         const body = await request.json();
         const task = body.task || "meter"; // a key of OCR_TASKS
+        const no = env.may?.(task === "document" ? "doc_scan" : "ocr");
+        if (no) return no;
         let mediaType = body.mime_type || "image/jpeg";
         let b64 = body.data_base64 || "";
         if (b64.includes(",")) {
@@ -3375,6 +3410,7 @@ async function respond(request, env, strict = false) {
             : { textQuery: q, maxResultCount: 8, languageCode: "en-IN", ...(placed ? { locationBias: circle(40000) } : {}) }),
         });
         if (!resp.ok) return errRes(`Places search failed (HTTP ${resp.status}).`, 502);
+        env.meter?.add(near ? "google.places_near" : "google.places_text");
         const data = await resp.json();
         const places = (data.places || []).map((p) => ({
           place_id: p.id,
@@ -3396,6 +3432,7 @@ async function respond(request, env, strict = false) {
         }
         const resp = await fetch(`https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(address)}&key=${encodeURIComponent(resolved.key)}`);
         if (!resp.ok) return errRes(`Geocoding failed (HTTP ${resp.status}).`, 502);
+        env.meter?.add("google.geocode");
         const data = await resp.json();
         const first = (data.results || [])[0];
         if (!first) return jsonRes({ ok: false, error: "Location not found." }, 404);
@@ -3472,13 +3509,14 @@ async function respond(request, env, strict = false) {
             const errTxt = await resp.text().catch(() => "");
             throw new Error(`Routes API HTTP ${resp.status}: ${errTxt.slice(0, 140)}`);
           }
+          env.meter?.add("google.routes");
           const data = await resp.json();
           return Array.isArray(data.routes) ? data.routes : [];
         };
 
         try {
           // Per specification: direct routes WITH alternatives, and via request SEPARATELY WITHOUT alternatives.
-          const directRoutes = await callRoutes(false, true, true).catch((err) => {
+          const directRoutes = await callRoutes(false, true, env.navigation !== false).catch((err) => {
             logEvent("routes_token_refused", { err: String(err?.message || err).slice(0, 160) });
             return callRoutes(false, true);
           });

@@ -2,9 +2,11 @@
 // signed-in person's own database (user_data.js).
 import {
   nowIso, toAsciiDigits, safeJsonParse, jsonRes, errRes, uid, logEvent, toHex, timingSafeEq, hashPin,
-  signToken, verifyToken, getCookie, checkRateLimit, getConfig, setConfig,
+  signToken, verifyToken, getCookie, checkRateLimit, getConfig, setConfig, todayIst,
 } from "./user_api.js";
 import { SESSION_DAYS } from "./sessions.js";
+import { handleAdmin } from "./admin.js";
+import { PAID_PAGE, PAY_PAGE, PAY_SCRIPT, handlePlan, handleWebhook } from "./plans.js";
 export { UserData } from "./user_data.js";
 
 const SESSION_COOKIE = "majhi_bike_session";
@@ -74,9 +76,10 @@ async function sessionToken(env, user, phone) {
 }
 
 async function startSession(request, env, user) {
+  if (user.suspended_at) return errRes("This account is paused. Write to My Bike to open it again.", 403, { suspended: true });
   const token = await sessionToken(env, user, await keeper(env, user, "open", { device: deviceOf(request) }));
   await env.DB.prepare("UPDATE users SET last_login_at = ? WHERE id = ?").bind(nowIso(), user.id).run();
-  return jsonRes({ ok: true, authenticated: true, user: publicUser(user) }, 200, { "Set-Cookie": sessionCookie(token) });
+  return jsonRes({ ok: true, authenticated: true, user: await publicUser(env, user) }, 200, { "Set-Cookie": sessionCookie(token) });
 }
 
 async function sessionOf(request, env) {
@@ -97,14 +100,41 @@ async function currentUser(request, env, payload = undefined) {
   return !payload.sid || (await keeper(env, user, "check", { sid: payload.sid, gen: payload.gen })).ok ? user : null;
 }
 
+// ---------- The Super Admin ----------
+// The one address that may become it, as a SHA-256 so that it is not spelled out here.
+const ADMIN_ADDRESS = "a8a87b4a026fa13c76e8b279e2c31de35e96e60149be181731129de0c0af7079";
+
+/**
+ * Whether [user] is the Super Admin. The first time the named, Google-confirmed address is seen
+ * its account and Google's own number for it are written down for good; from then on only those
+ * two count, not the address.
+ */
+async function isAdmin(env, user) {
+  if (!user?.google_sub) return false;
+  try {
+    let admin = await env.DB.prepare("SELECT user_id, google_sub FROM super_admin").first();
+    if (!admin && user.email_proven === 1 && toHex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(user.email))) === (env.ADMIN_ADDRESS || ADMIN_ADDRESS)) {
+      await env.DB.prepare("INSERT OR IGNORE INTO super_admin (one, user_id, google_sub, bound_at) VALUES (1, ?, ?, ?)").bind(user.id, user.google_sub, nowIso()).run();
+      logEvent("super_admin_bound");
+      admin = await env.DB.prepare("SELECT user_id, google_sub FROM super_admin").first();
+    }
+    return !!admin && admin.user_id === user.id && admin.google_sub === user.google_sub;
+  } catch {
+    // The accounts database has not been brought up to date yet.
+    return false;
+  }
+}
+
 // ---------- Profile ----------
 const PROFILE_FIELDS = ["first_name", "surname", "birth_date", "country", "phone", "photo_key"];
 const EXTRA_FIELDS = ["city", "blood_group", "emergency_name", "emergency_phone", "licence_number"];
 
-function publicUser(user) {
+async function publicUser(env, user) {
   const extra = safeJsonParse(user.extra_json, {});
   // The owner looks after the API keys that everyone's app uses.
-  const out = { id: user.id, email: user.email, admin: user.legacy === 1 };
+  const admin = await isAdmin(env, user);
+  // `admin` is read by app versions from before there was a Super Admin, for the page of keys.
+  const out = { id: user.id, email: user.email, admin: admin || user.legacy === 1, super_admin: admin };
   for (const f of PROFILE_FIELDS) out[f] = user[f] || null;
   for (const f of EXTRA_FIELDS) out[f] = extra[f] || null;
   const all = [...PROFILE_FIELDS, ...EXTRA_FIELDS];
@@ -186,6 +216,7 @@ async function sendCode(request, env, email, purpose) {
     .bind(email, purpose, await hashCode(env, email, purpose, code), Date.now() + CODE_TTL_MS).run();
   try {
     await env.EMAIL.send({ from: MAIL_FROM, to: email, ...codeMail(code, purpose, email, new URL(request.url).origin) });
+    await env.DB.prepare("INSERT INTO usage_total (day, metric, units) VALUES (?, 'cf.email', 1) ON CONFLICT (day, metric) DO UPDATE SET units = units + 1").bind(todayIst()).run().catch(() => {});
   } catch (e) {
     logEvent("code_mail_failed", { purpose, code: e?.code || "unknown" });
     return e?.code === "E_RECIPIENT_PLAN_RESTRICTED" || e?.code === "E_RECIPIENT_NOT_ALLOWED"
@@ -255,7 +286,7 @@ async function handleAuth(request, env, path, method) {
     return jsonRes({
       ok: true,
       authenticated: !!user,
-      user: user ? publicUser(user) : null,
+      user: user ? await publicUser(env, user) : null,
       google_client_id: env.GOOGLE_CLIENT_ID || null,
       email_login: !!env.EMAIL,
       // Read by app versions from before accounts.
@@ -346,7 +377,7 @@ async function handleAuth(request, env, path, method) {
       ? await keeper(env, user, "renew", { sid: session.sid, gen: session.gen })
       : await keeper(env, user, "open", { device: deviceOf(request) });
     if (!phone) return errRes("Please sign in.", 401, { needs_auth: true });
-    return jsonRes({ ok: true, user: publicUser(user) }, 200, { "Set-Cookie": sessionCookie(await sessionToken(env, user, phone)) });
+    return jsonRes({ ok: true, user: await publicUser(env, user) }, 200, { "Set-Cookie": sessionCookie(await sessionToken(env, user, phone)) });
   }
   if (path === "/api/auth/devices/sign-out") {
     await keeper(env, user, "close", { sid: String(body.id || "") });
@@ -390,6 +421,20 @@ async function handleAuth(request, env, path, method) {
   return errRes("Not found", 404);
 }
 
+/** The keys are kept with the records of the account that was here first. */
+const withKeys = (env) => ({
+  ...env,
+  ownerKeys: async () => {
+    const owner = await env.DB.prepare("SELECT id FROM users WHERE legacy = 1").first();
+    if (!owner) return [];
+    const res = await env.USERS.get(env.USERS.idFromName(owner.id)).fetch(new Request("https://bike-api/internal/keys", { headers: { "X-Internal-User": owner.id } }));
+    if (!res.ok) throw new Error("The keys could not be read.");
+    return res.json();
+  },
+});
+
+const page = (html, csp) => new Response(html, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "Content-Security-Policy": csp } });
+
 async function handleProfile(request, env, user, method) {
   if (method === "PUT") {
     const p = readProfile(await request.json());
@@ -403,7 +448,7 @@ async function handleProfile(request, env, user, method) {
       .bind(...PROFILE_FIELDS.map(next).map((v) => v ?? null), JSON.stringify(extra), nowIso(), user.id).run();
     user = await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(user.id).first();
   }
-  return jsonRes({ ok: true, profile: publicUser(user) });
+  return jsonRes({ ok: true, profile: await publicUser(env, user) });
 }
 
 /** The most a request may bring: photos and backups are large, everything else is small. */
@@ -441,6 +486,9 @@ export default {
       if (path === APP_LINK_PATH) {
         return new Response(OPEN_PAGE, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" } });
       }
+      if (path === "/pay") return page(PAY_PAGE, "default-src 'none'; script-src 'self' https://sdk.cashfree.com; style-src 'unsafe-inline'; connect-src https://*.cashfree.com; frame-src https://*.cashfree.com; form-action https://*.cashfree.com; img-src https://*.cashfree.com data:; base-uri 'none'");
+      if (path === "/pay.js") return new Response(PAY_SCRIPT, { headers: { "Content-Type": "text/javascript; charset=utf-8", "Cache-Control": "no-store" } });
+      if (path === "/pay/done") return page(PAID_PAGE, "default-src 'none'; style-src 'unsafe-inline'");
       if (!path.startsWith("/api/")) {
         if (!env.ASSETS) return errRes("Not found", 404);
         const res = await env.ASSETS.fetch(request);
@@ -449,13 +497,26 @@ export default {
       }
       if (path === "/api/health" && method === "GET") return jsonRes({ ok: true, service: "bike-api", ts: nowIso() });
       if (path.startsWith("/api/auth/")) return await handleAuth(request, env, path, method);
+      if (path === "/api/pay/cashfree" && method === "POST") return await handleWebhook(request, withKeys(env));
 
       const session = await sessionOf(request, env);
       // The keeper of the records checks the session version itself, without the accounts database.
-      const direct = session?.role === "user" && session.uid && path !== "/api/profile";
+      const central = path === "/api/profile" || path.startsWith("/api/admin/") || path.startsWith("/api/plan/");
+      const direct = session?.role === "user" && session.uid && !central;
       const user = direct ? { id: session.uid, session_version: session.sv } : session && (await currentUser(request, env, session));
       if (!user) return errRes("Please sign in.", 401, { needs_auth: true });
       if (path === "/api/profile") return await handleProfile(request, env, user, method);
+      if (central) {
+        const admin = await isAdmin(env, user);
+        if (path.startsWith("/api/plan/")) {
+          if (!(await checkRateLimit(env, `plan:${user.id}`, 40, WINDOW_SEC)).allowed) return errRes("Too many tries. Wait a few minutes.", 429);
+          return await handlePlan(request, withKeys(env), user, path, method, admin);
+        }
+        // To everyone else these addresses do not exist.
+        if (!admin) return errRes("Not found", 404);
+        const t = await verifyToken(request.headers.get("X-Step-Up-Token") || "", await getSessionSecret(env));
+        return await handleAdmin(request, withKeys(env), user, path, method, t?.scope === "credentials_write" && t.uid === user.id);
+      }
 
       // Only this worker may say who is asking, so any such header from outside is dropped.
       const headers = new Headers(request.headers);

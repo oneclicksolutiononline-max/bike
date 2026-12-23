@@ -26,6 +26,8 @@ export function createD1Shim(db) {
     },
     async run() {
       const stmt = db.prepare(sql);
+      // As D1 does it: a statement that gives rows back is asked for them.
+      if (/^\s*(SELECT|PRAGMA)/i.test(sql)) return { success: true, results: stmt.all(...params), meta: { changes: 0 } };
       const info = stmt.run(...params);
       return { success: true, meta: { changes: Number(info.changes || 0), last_row_id: Number(info.lastInsertRowid || 0) } };
     },
@@ -51,7 +53,7 @@ export function createMediaShim() {
   const map = new Map();
   return {
     async put(key, buf, opts = {}) {
-      map.set(key, { bytes: new Uint8Array(buf), contentType: opts.httpMetadata?.contentType || "application/octet-stream" });
+      map.set(key, { uploaded: new Date(), bytes: new Uint8Array(buf), contentType: opts.httpMetadata?.contentType || "application/octet-stream" });
     },
     async get(key) {
       const item = map.get(key);
@@ -69,6 +71,11 @@ export function createMediaShim() {
     async head(key) {
       return map.has(key) ? {} : null;
     },
+    async list({ limit = 1000, cursor } = {}) {
+      const keys = [...map.keys()].sort(), from = Number(cursor || 0), objects = keys.slice(from, from + limit).map((key) => ({ key, size: map.get(key).bytes.length, uploaded: map.get(key).uploaded }));
+      return { objects, truncated: from + limit < keys.length, cursor: String(from + limit) };
+    },
+    _age: (key, date) => { map.get(key).uploaded = date; },
     _keys: () => Array.from(map.keys()),
   };
 }
@@ -76,13 +83,19 @@ export function createMediaShim() {
 /** The storage a Durable Object gets, on a private in-memory database. */
 export function createObjectStorage() {
   const db = new DatabaseSync(":memory:");
-  let inTransaction = false;
+  let inTransaction = false, alarm = null;
   return {
     db,
+    getAlarm: async () => alarm,
+    setAlarm: async (t) => { alarm = Number(t); },
+    deleteAlarm: async () => { alarm = null; },
     sql: {
       exec(query, ...params) {
         const rows = db.prepare(query).all(...params);
-        return { toArray: () => rows };
+        return { toArray: () => rows, rowsRead: rows.length, rowsWritten: /^\s*(INSERT|UPDATE|DELETE|REPLACE)/i.test(query) ? 1 : 0, [Symbol.iterator]: () => rows[Symbol.iterator]() };
+      },
+      get databaseSize() {
+        return db.prepare("PRAGMA page_count").get().page_count * 4096;
       },
     },
     async transaction(run) {
@@ -162,7 +175,21 @@ export async function setupEnv({ seedV1 = "" } = {}) {
     return objects.get(id);
   };
   env.USERS = { idFromName: (id) => id, get: (id) => ({ fetch: (r) => open(id).object.fetch(r) }) };
-  return { accounts, sockets, objectOf: (id) => open(id).object, db: open("usr_owner").storage.db, dbOf: (id) => open(id).storage.db, env, mails };
+  /** Lets every alarm go off that is set, also those that are set by it. */
+  const alarms = async () => {
+    for (let round = 0; round < 6; round++) {
+      let any = false;
+      for (const { storage, object } of [...objects.values()]) {
+        const at = await storage.getAlarm();
+        if (at === null || at > Date.now() + 3600e3) continue;
+        await storage.deleteAlarm();
+        await object.alarm();
+        any = true;
+      }
+      if (!any) return;
+    }
+  };
+  return { accounts, sockets, alarms, objectOf: (id) => open(id).object, db: open("usr_owner").storage.db, dbOf: (id) => open(id).storage.db, env, mails };
 }
 
 export async function callApi(env, method, urlPath, { body, cookie, headers = {} } = {}) {

@@ -11,6 +11,7 @@ import 'package:latlong2/latlong.dart' as ll;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../theme.dart';
 import 'motion.dart';
+import 'near_by.dart';
 import 'words.dart';
 import '../l10n/tongue.dart';
 import '../layout.dart';
@@ -123,6 +124,9 @@ class RideMap extends StatefulWidget {
   /// Space covered by things lying on the map.
   final EdgeInsets padding;
 
+  /// Places near the rider. While they are shown the map does not follow.
+  final Pins? pins;
+
   const RideMap({
     super.key,
     this.segments = const [],
@@ -131,6 +135,7 @@ class RideMap extends StatefulWidget {
     this.bearing = 0,
     this.still = false,
     this.padding = EdgeInsets.zero,
+    this.pins,
   });
 
   @override
@@ -213,7 +218,16 @@ class _RideMapState extends State<RideMap> {
       ];
 
   void _moved() {
-    if (_follow && !widget.still) setState(() => _follow = false);
+    if (_follow && !widget.still && widget.pins == null) {
+      setState(() => _follow = false);
+    }
+  }
+
+  @override
+  void didUpdateWidget(RideMap old) {
+    super.didUpdateWidget(old);
+    // Back to the rider once the places are closed.
+    if (old.pins != null && widget.pins == null) _follow = true;
   }
 
   @override
@@ -253,10 +267,10 @@ class _RideMapState extends State<RideMap> {
       IgnorePointer(ignoring: widget.still, child: map),
       if (!widget.still)
         Positioned(
-          right: 12,
+          left: 12,
           bottom: widget.padding.bottom + 26,
           child: AnimatedScale(
-            scale: _follow ? 0 : 1,
+            scale: _follow || widget.pins != null ? 0 : 1,
             duration: const Duration(milliseconds: 220),
             curve: Curves.easeOutBack,
             child: Material(
@@ -333,6 +347,7 @@ class _GoogleRide extends StatefulWidget {
 class _GoogleRideState extends State<_GoogleRide> {
   static g.ImageDescriptor? _from, _to;
   g.GoogleMapViewController? _c;
+  GooglePins? _pins;
   List<g.Polyline> _lines = const [];
   int _drawn = -1;
 
@@ -344,11 +359,13 @@ class _GoogleRideState extends State<_GoogleRide> {
 
   Future<void> _created(g.GoogleMapViewController c) async {
     _c = c;
+    _pins = GooglePins(c);
     widget.onReady(_aim);
     try {
       if (widget.view.here != null) await c.setMyLocationEnabled(true);
       await c.setPadding(widget.view.padding);
       await _draw();
+      await _pins!.show(widget.view.pins);
       await _aim();
     } catch (_) {
       // The page was left while the map was being made.
@@ -433,7 +450,9 @@ class _GoogleRideState extends State<_GoogleRide> {
     if (c == null || !mounted) return;
     final v = widget.view;
     try {
-      if (v.here != null && !v.still) {
+      if (v.pins case final pins?) {
+        await c.animateCamera(GooglePins.view(pins, v.here?.lat, v.here?.lng));
+      } else if (v.here != null && !v.still) {
         // Google keeps the camera on the bike from here on.
         await c.followMyLocation(_view,
             zoomLevel: widget.look == MapLook.tilted ? 18 : 16.5);
@@ -466,6 +485,14 @@ class _GoogleRideState extends State<_GoogleRide> {
           await _aim();
         }
         final n = widget.all.length;
+        final v = widget.view, was = old.view;
+        if (v.padding != was.padding) await _c?.setPadding(v.padding);
+        if (v.pins == null ? was.pins != null : !v.pins!.sameAs(was.pins)) {
+          unawaited(_pins?.show(v.pins));
+          await _aim();
+        } else if (v.pins != null && v.padding != was.padding) {
+          await _aim();
+        }
         await _draw();
         if (widget.view.here == null && old.all.length != n) await _aim();
       } catch (_) {
@@ -494,6 +521,7 @@ class _GoogleRideState extends State<_GoogleRide> {
       initialTiltGesturesEnabled: !v.still,
       gestureRecognizers: v.still ? const {} : mapGestures,
       onCameraStoppedFollowingLocation: (_) => widget.onMoved(),
+      onMarkerClicked: (id) => _pins?.tapped(id),
     );
   }
 }
@@ -538,7 +566,15 @@ class _StreetRideState extends State<_StreetRide> {
   void _aim() {
     if (!_ready) return;
     final here = widget.view.here;
-    if (here == null) {
+    if (widget.view.pins case final pins?) {
+      _map.fitCamera(fm.CameraFit.coordinates(coordinates: [
+        if (here != null) _ll(here),
+        if (pins.picked == 0)
+          for (final p in pins.places.take(3)) ll.LatLng(p.lat, p.lng)
+        else
+          ll.LatLng(pins.places[pins.picked].lat, pins.places[pins.picked].lng),
+      ], padding: widget.view.padding + const EdgeInsets.all(60), maxZoom: 16));
+    } else if (here == null) {
       _map.fitCamera(_fit);
     } else {
       final pad = widget.view.padding;
@@ -551,7 +587,16 @@ class _StreetRideState extends State<_StreetRide> {
   @override
   void didUpdateWidget(_StreetRide old) {
     super.didUpdateWidget(old);
-    if ((widget.follow && old.view.here != widget.view.here) ||
+    final pins = widget.view.pins, was = old.view.pins;
+    if (pins == null
+        ? was != null
+        : !pins.sameAs(was) || old.view.padding != widget.view.padding) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _aim();
+      });
+    } else if ((widget.follow &&
+            pins == null &&
+            old.view.here != widget.view.here) ||
         (widget.view.here == null && old.all.length != widget.all.length)) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _aim();
@@ -647,6 +692,17 @@ class _StreetRideState extends State<_StreetRide> {
                   borderStrokeWidth: 2,
                 ),
           ]),
+          if (v.pins case final pins?)
+            fm.MarkerLayer(alignment: Alignment.topCenter, markers: [
+              for (final (i, at) in pins.places.indexed)
+                fm.Marker(
+                    point: ll.LatLng(at.lat, at.lng),
+                    width: PinPainter.size(i == pins.picked).width,
+                    height: PinPainter.size(i == pins.picked).height,
+                    child: GestureDetector(
+                        onTap: () => pins.onPick(i),
+                        child: CustomPaint(painter: PinPainter(pins.kind)))),
+            ]),
           fm.MarkerLayer(markers: [
             if (route.isNotEmpty)
               fm.Marker(
@@ -668,7 +724,7 @@ class _StreetRideState extends State<_StreetRide> {
       ),
       // Credit required by the map's licence.
       Positioned(
-        right: 0,
+        left: 0,
         bottom: v.padding.bottom,
         child: const IgnorePointer(
           child: ColoredBox(

@@ -748,10 +748,15 @@ class UpdaterService extends ChangeNotifier {
     notifyListeners();
   }
 
-  static Future<void> openExternalUrl(String url) async {
+  /// False when no app on the phone can open it.
+  static Future<bool> openExternalUrl(String url, {String? text}) async {
     try {
-      await _method.invokeMethod('openExternalUrl', {'url': url});
-    } catch (_) {}
+      return await _method.invokeMethod('openExternalUrl',
+              {'url': url, if (text != null) 'text': text}) !=
+          false;
+    } catch (_) {
+      return false;
+    }
   }
 
   Future<bool> _sha256Matches(

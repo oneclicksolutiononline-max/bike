@@ -3408,7 +3408,7 @@ async function respond(request, env, strict = false) {
         const near = url.searchParams.get("near");
         const here = { lat: parseNum(url.searchParams.get("lat")), lng: parseNum(url.searchParams.get("lng")) };
         const placed = here.lat !== null && here.lng !== null;
-        if (near && !(["gas_station", "car_repair", "parking", "hospital", "atm", "restaurant"].includes(near) && placed)) return errRes("Choose what to look for, with your location on.");
+        if (near && !(["gas_station", "car_repair", "parking", "hospital", "atm", "restaurant", "police"].includes(near) && placed)) return errRes("Choose what to look for, with your location on.");
         if (!q && !near) return errRes("Enter a search query.");
         const rl = await checkRateLimit(env, "places_owner", 25, 60);
         if (!rl.allowed) return errRes("Too many place searches. Please wait a minute.", 429);
@@ -3417,19 +3417,21 @@ async function respond(request, env, strict = false) {
           return jsonRes({ ok: false, needs_places_key: true, error: "Configure Google Places API in Settings > API & Integrations." }, 503);
         }
         const circle = (radius) => ({ circle: { center: { latitude: here.lat, longitude: here.lng }, radius } });
+        // During a trip it matters whether a place is open and can be called. Google charges more for that.
+        const more = near && url.searchParams.get("more") === "1";
         const resp = await fetch(`https://places.googleapis.com/v1/places:${near ? "searchNearby" : "searchText"}`, {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
             "X-Goog-Api-Key": resolved.key,
-            "X-Goog-FieldMask": "places.id,places.displayName,places.formattedAddress,places.location",
+            "X-Goog-FieldMask": "places.id,places.displayName,places.formattedAddress,places.location" + (more ? ",places.currentOpeningHours.openNow,places.rating,places.nationalPhoneNumber" : ""),
           },
           body: JSON.stringify(near
             ? { includedTypes: [near], maxResultCount: 12, rankPreference: "DISTANCE", languageCode: "en-IN", locationRestriction: circle(15000) }
             : { textQuery: q, maxResultCount: 8, languageCode: "en-IN", ...(placed ? { locationBias: circle(40000) } : {}) }),
         });
         if (!resp.ok) return errRes(`Places search failed (HTTP ${resp.status}).`, 502);
-        env.meter?.add(near ? "google.places_near" : "google.places_text");
+        env.meter?.add(more ? "google.places_more" : near ? "google.places_near" : "google.places_text");
         const data = await resp.json();
         const places = (data.places || []).map((p) => ({
           place_id: p.id,
@@ -3438,6 +3440,7 @@ async function respond(request, env, strict = false) {
           lat: p.location?.latitude,
           lng: p.location?.longitude,
           distance_m: placed && p.location ? Math.round(haversineM(here.lat, here.lng, p.location.latitude, p.location.longitude)) : null,
+          ...(more ? { open_now: p.currentOpeningHours?.openNow ?? null, rating: p.rating ?? null, phone: p.nationalPhoneNumber ?? null } : {}),
         }));
         return jsonRes({ ok: true, places });
       }

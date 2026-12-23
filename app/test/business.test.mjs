@@ -478,6 +478,28 @@ test("switched on, the server keeps to the table; what is recorded stays open", 
   assert.equal(s.dbOf(p.id).prepare("SELECT COUNT(*) AS n FROM fuel_logs").get().n, 1);
 });
 
+test("a search during a trip says what is open, and is counted at its own price", async () => {
+  const s = await setup(), p = await s.person("asha@example.com"), asked = [];
+  const before = globalThis.fetch;
+  try {
+    globalThis.fetch = async (url, init) => {
+      asked.push([init?.headers?.["X-Goog-FieldMask"], init?.body]);
+      return new Response(JSON.stringify({ places: [{ id: "a", displayName: { text: "Hotel" }, location: { latitude: 18.51, longitude: 73.8 }, currentOpeningHours: { openNow: true }, rating: 4.3, nationalPhoneNumber: "020 1" }] }), { status: 200 });
+    };
+    assert.equal((await s.boss("PUT", "/api/integrations/google", { api_key: "AIzaTestKeyTestKeyTestKeyTestKey1234567" })).status, 200);
+    asked.length = 0;
+    const r = await p.call("GET", "/api/places/search?near=police&more=1&lat=18.5&lng=73.8");
+    assert.deepEqual([r.json.places[0].open_now, r.json.places[0].rating, r.json.places[0].phone], [true, 4.3, "020 1"]);
+    assert.match(asked[0][0], /openNow/);
+    // The cheaper search asks for nothing more than before.
+    const plain = await p.call("GET", "/api/places/search?near=gas_station&lat=18.5&lng=73.8");
+    assert.equal("open_now" in plain.json.places[0], false);
+    assert.doesNotMatch(asked[1][0], /openNow|rating|Phone/);
+  } finally { globalThis.fetch = before; }
+  const priced = s.accounts.prepare("SELECT region, free_units FROM service_prices WHERE metric = 'google.places_more' ORDER BY region").all();
+  assert.deepEqual(priced.map((x) => [x.region, x.free_units]), [["GLOBAL", 1000], ["IN", 7000]]);
+});
+
 test("a suspended account is shut and opened again with everything in it", async () => {
   const s = await setup(), p = await s.person("asha@example.com");
   await p.call("POST", "/api/bikes", bike());

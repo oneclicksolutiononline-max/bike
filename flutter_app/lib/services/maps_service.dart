@@ -22,6 +22,11 @@ class Place {
   final int? slowestSec;
   final int? usualMinute;
 
+  /// Asked for only during a trip; null when Google does not say.
+  final bool? openNow;
+  final double? rating;
+  final String? phone;
+
   const Place({
     required this.label,
     this.address = '',
@@ -35,6 +40,9 @@ class Place {
     this.quickestSec,
     this.slowestSec,
     this.usualMinute,
+    this.openNow,
+    this.rating,
+    this.phone,
   });
 
   static Place? of(Object? j, {String kind = 'found'}) {
@@ -53,6 +61,9 @@ class Place {
       quickestSec: n('quickest_sec'),
       slowestSec: n('slowest_sec'),
       usualMinute: n('usual_minute'),
+      openNow: j['open_now'] as bool?,
+      rating: (j['rating'] as num?)?.toDouble(),
+      phone: j['phone'] as String?,
     );
   }
 }
@@ -117,6 +128,14 @@ class MapsService {
     return (places: _list(r, 'found'), error: r.ok ? null : _why(r));
   }
 
+  /// The same with opening hours, rating and phone number, for a trip.
+  static Future<PlaceResult> onTheWay(
+      BikeApi api, String type, double lat, double lng) async {
+    final r =
+        await api.get('/api/places/search?near=$type&more=1&lat=$lat&lng=$lng');
+    return (places: _list(r, 'found'), error: r.ok ? null : _why(r));
+  }
+
   static String _why(ApiResult r) => r.isOffline
       ? 'No internet connection.'
       : r.data['needs_places_key'] == true
@@ -176,6 +195,14 @@ class MapsService {
       return null;
     }
   }
+
+  /// The same search in the Google Maps app, which costs nothing.
+  static Future<void> searchInGoogleMaps(
+          String what, double? lat, double? lng) =>
+      UpdaterService.openExternalUrl(lat == null || lng == null
+          ? Uri.https('www.google.com', '/maps/search/',
+              {'api': '1', 'query': what}).toString()
+          : 'https://www.google.com/maps/search/${Uri.encodeComponent(what)}/@$lat,$lng,14z');
 
   /// Turn-by-turn directions in the Google Maps app.
   static Future<void> openGoogleMaps(Place to) =>

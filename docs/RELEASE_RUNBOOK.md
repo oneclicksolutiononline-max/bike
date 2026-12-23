@@ -101,6 +101,10 @@ Configure on the `bike-api` Worker via `wrangler secret put` (never in `wrangler
 5. Release the app. Versions before 3.8 keep working with the new server; 3.8 needs the new server.
 6. Going back: roll the Worker back in Cloudflare. The new tables stay unused. Never undo a migration.
 
+### Rollout of 3.9.0 (server first, then the app)
+
+Apply `0009_places_more.sql` (two prices), then deploy the Worker with its modules and public files, then release the app.
+
 ### Switching plans on
 
 Nothing changes for anyone until the admin does this in the app, in this order:

@@ -1498,3 +1498,51 @@ Send the app itself
 With Quick Share to a phone next to you, or as a file. No download from the internet.
 Send a friend the link: the download starts by itself. Or send the app itself to a phone next to you.
 Share My Bike with a link that downloads by itself
+A clear map during a trip, with petrol, food, hospitals and help one tap away
+Waiting for GPS. Try again in a moment.
+Nothing found near you.
+Help
+Food
+Hospital
+Garage
+Police
+{} km to {}
+{} km left, there at {}
+{} km in {}
+{} on the way
+Show less
+Show more
+km so far
+Voice on
+Voice off
+Skip the stop
+Stop directions
+Look in Google Maps
+Open now
+Closed now
+Stop there first
+Go there
+Call
+{} ahead
+{} to the right
+{} behind you
+{} to the left
+This phone cannot call. The number is {}.
+Call 112
+Police, fire and ambulance
+Call 108
+Ambulance
+Send where I am
+Choose who gets it. You can add an emergency contact in your profile.
+As a message to your emergency contact
+As a message to {}
+Call your emergency contact
+Call {}
+Nearest hospital
+Shown on the map
+Nearest police station
+Puncture or breakdown
+Garages near you
+Nothing is called or sent until you press it yourself.
+I need help. I am here:
+Finish

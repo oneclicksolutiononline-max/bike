@@ -285,6 +285,28 @@ class FakeApi extends BikeApi {
         ],
       };
     }
+    if (path.contains('near=restaurant')) {
+      return {
+        'places': [
+          {
+            'label': 'Hotel Shreyas',
+            'address': 'Baner Road',
+            'lat': 18.506,
+            'lng': 73.8,
+            'open_now': true,
+            'rating': 4.3,
+            'phone': '020 1234 5678',
+          },
+          {
+            'label': 'Vaishali',
+            'address': 'FC Road',
+            'lat': 18.49,
+            'lng': 73.81,
+            'open_now': false,
+          },
+        ],
+      };
+    }
     if (path.startsWith('/api/places')) {
       return {
         'places': path.contains('search')

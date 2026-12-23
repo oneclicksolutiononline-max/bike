@@ -1,3 +1,4 @@
+import 'riding_view.dart';
 import 'dart:math' as math;
 import 'dart:async';
 import 'package:flutter/cupertino.dart' hide Text;
@@ -477,15 +478,19 @@ class _HomeShellState extends State<HomeShell>
             mainAxisSize: MainAxisSize.min,
             children: [
               ListenableBuilder(
-                listenable: Listenable.merge([widget.updater, widget.account]),
-                builder: (_, __) => _TabBar(
-                  account: widget.account,
-                  index: _tab,
-                  labels: titles,
-                  badgeOnLast: widget.updater.availableUpdate != null,
-                  onTap: _select,
-                  onAdd: _add,
-                ),
+                listenable: Listenable.merge(
+                    [widget.updater, widget.account, RidingView.clear]),
+                // A trip has the screen; its line, pulled up, brings the tabs.
+                builder: (_, __) => _tab == 0 && RidingView.clear.value
+                    ? const SizedBox(width: double.infinity)
+                    : _TabBar(
+                        account: widget.account,
+                        index: _tab,
+                        labels: titles,
+                        badgeOnLast: widget.updater.availableUpdate != null,
+                        onTap: _select,
+                        onAdd: _add,
+                      ),
               ),
             ],
           ),

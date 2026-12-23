@@ -190,7 +190,7 @@ void main() {
           'speed': 11.0,
         }
     ];
-    await t.tap(find.text('End trip'));
+    await t.tap(find.text('End'));
     await t.pumpAndSettle();
     await t.tap(find.text('End trip').last);
     await t.pumpAndSettle();
@@ -204,6 +204,103 @@ void main() {
     expect(find.text('Trip 3').hitTestable(), findsWidgets);
     expect(app.gps.localRideId, isNull);
     await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('during a trip the map stays clear, with what is near and help',
+      (t) async {
+    final opened = <String>[];
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        const MethodChannel('com.mybike.my_bike/updater'), (c) async {
+      if (c.method != 'openExternalUrl') return null;
+      final a = c.arguments as Map;
+      opened.add('${a['url']} ${a['text'] ?? ''}'.trim());
+      return true;
+    });
+    final app = await _open(t);
+    await t.drag(find.text('Slide to start trip'), const Offset(340, 0));
+    await t.pumpAndSettle();
+    final now = DateTime.now().millisecondsSinceEpoch;
+    pendingFixes = [
+      for (var i = 0; i < 20; i++)
+        {
+          'ride_id': app.gps.localRideId,
+          'time_ms': now + i * 2000,
+          'mono_ms': 1000 + i * 2000,
+          'lat': 18.5 + i * 0.0002,
+          'lng': 73.8,
+          'accuracy': 6.0,
+          'speed': 11.0,
+          'bearing': 0.0,
+        }
+    ];
+    await app.gps.catchUp();
+    pendingFixes = [];
+    await t.pumpAndSettle();
+
+    // One line; the rest comes when it is pressed, and goes again.
+    expect(find.text('Pause'), findsNothing);
+    expect(find.text('Reports').hitTestable(), findsNothing);
+    final low = t.getTopLeft(find.text('End'));
+    expect(low.dy, greaterThan(760), reason: 'the map keeps the screen');
+    await t.tap(find.byIcon(CupertinoIcons.chevron_up));
+    await t.pumpAndSettle();
+    expect(find.text('Reports').hitTestable(), findsOneWidget);
+    await t.tap(find.text('Pause'));
+    await t.pumpAndSettle();
+    expect(find.text('Paused'), findsWidgets);
+    await t.tap(find.text('Resume'));
+    await t.pumpAndSettle();
+    await t.tap(find.byIcon(CupertinoIcons.chevron_down));
+    await t.pumpAndSettle();
+    expect(find.text('Pause'), findsNothing);
+
+    // Food: asked for once, though it is opened twice.
+    int asked() =>
+        app.api.requests.where((r) => r.contains('near=restaurant')).length;
+    await t.tap(find.text('Food'));
+    await t.pumpAndSettle();
+    expect(app.api.requests.where((r) => r.contains('near=restaurant')).single,
+        contains('more=1'));
+    expect(find.text('Hotel Shreyas'), findsOneWidget);
+    expect(find.text('250 m ahead'), findsOneWidget);
+    expect(find.textContaining('Open now', findRichText: true), findsOneWidget);
+    await t.tap(find.byTooltip('Call').first);
+    await t.pumpAndSettle();
+    expect(opened.single, 'tel:02012345678');
+    await t.drag(find.text('Hotel Shreyas'), const Offset(-320, 0));
+    await t.pumpAndSettle();
+    expect(find.text('Vaishali').hitTestable(), findsOneWidget);
+    expect(find.textContaining('behind you'), findsOneWidget);
+    await t.tap(find.text('Food'));
+    await t.pumpAndSettle();
+    expect(find.text('Vaishali'), findsNothing);
+    await t.tap(find.text('Food'));
+    await t.pumpAndSettle();
+    expect(find.text('Hotel Shreyas'), findsOneWidget);
+    expect(asked(), 1);
+    // Riding on, the line comes back by itself.
+    await t.pump(const Duration(seconds: 46));
+    await t.pumpAndSettle();
+    expect(find.text('Hotel Shreyas'), findsNothing);
+
+    await app.account.set({...sampleUser, 'emergency_phone': '98000 00000'});
+    await t.pumpAndSettle();
+    await t.tap(find.text('Help'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Call 112'));
+    await t.pumpAndSettle();
+    expect(opened.last, 'tel:112');
+    await t.ensureVisible(find.text('Send where I am'));
+    await t.tap(find.text('Send where I am'));
+    await t.pumpAndSettle();
+    expect(opened.last, startsWith('smsto:9800000000 I need help.'));
+    expect(opened.last, contains('query=18.503800,73.800000'));
+    await t.ensureVisible(find.text('Nearest hospital'));
+    await t.tap(find.text('Nearest hospital'));
+    await t.pumpAndSettle();
+    expect(app.api.requests.last, contains('near=hospital'));
+    await t.pumpWidget(const SizedBox());
+    app.gps.dispose();
   });
 
   testWidgets('a usual place opens its ways and starts the trip there',
@@ -237,7 +334,7 @@ void main() {
     expect(app.api.bodies['/api/rides/start']!['planned_distance_m'], 12900);
     expect(app.api.bodies['/api/rides/start'],
         isNot(contains('planned_polyline')));
-    expect(find.text('End trip').hitTestable(), findsOneWidget);
+    expect(find.text('End').hitTestable(), findsOneWidget);
     expect(app.gps.destination!.label, 'Sample Fuels');
     expect(app.gps.destination!.token, 'pashan');
     await t.pumpWidget(const SizedBox());
@@ -266,7 +363,7 @@ void main() {
     await t.drag(find.text('Slide to start trip'), const Offset(340, 0));
     await t.pumpAndSettle();
     final id = app.gps.localRideId;
-    await t.tap(find.text('End trip'));
+    await t.tap(find.text('End'));
     await t.pumpAndSettle();
     await t.tap(find.text('End trip').last);
     await t.pumpAndSettle();

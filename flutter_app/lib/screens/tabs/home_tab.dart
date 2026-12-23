@@ -156,7 +156,8 @@ class _HomeTabState extends State<HomeTab> {
                         key: const ValueKey('riding'),
                         store: store,
                         gps: widget.gps,
-                        actions: widget.actions)
+                        actions: widget.actions,
+                        account: widget.account)
                     : _page(context),
               ),
             ),

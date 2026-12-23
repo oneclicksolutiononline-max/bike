@@ -7,8 +7,8 @@ abstract final class Type {
   /// The one figure a page is about.
   static const figure = 42.0;
 
-  /// The figure while riding, read from the handlebar.
-  static const ride = 64.0;
+  /// The speed on the map.
+  static const speed = 33.0;
   static const display = 28.0;
   static const title = 26.0;
   static const large = 21.0;

@@ -60,7 +60,7 @@ class TripSpeed extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis),
               ),
-              Text('End'),
+              Text('Finish'),
             ]),
           ),
         ],

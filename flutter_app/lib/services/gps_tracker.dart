@@ -78,9 +78,18 @@ class GpsTracker extends ChangeNotifier {
   String plannedLine = '';
   Destination? destination;
 
+  /// A stop on the way there. Only while the app runs.
+  Destination? stop;
+
+  void stopFirst(Destination? at) {
+    stop = at;
+    notifyListeners();
+  }
+
   /// Changes where the trip goes, or ends the directions with null.
   Future<void> headFor(Destination? to) async {
     destination = to;
+    stop = null;
     notifyListeners();
     if (localRideId != null) {
       await LocalDb.updateLocalRide(localRideId!,
@@ -388,6 +397,7 @@ class GpsTracker extends ChangeNotifier {
     _points.clear();
     segments.add([]);
     plannedLine = plannedPolyline ?? '';
+    stop = null;
     destination = destLat == null || destLng == null
         ? null
         : (

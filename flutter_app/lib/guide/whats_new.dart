@@ -13,10 +13,10 @@ class WhatsNew {
   static const seenKey = 'mb_guide_seen';
 
   static const lines = [
+    'A clear map during a trip, with petrol, food, hospitals and help one tap away',
     'Updates run by themselves in one popup, with live progress',
     'The number on the bell goes away once you have read the alerts',
     'Share My Bike with a link that downloads by itself',
-    'A backup file with your photos, locked with your own password',
   ];
   static const adminLines = ['Admin: costs, income, people, plans and keys'];
 

@@ -254,7 +254,15 @@ class MainActivity : FlutterFragmentActivity() {
                 "openExternalUrl" -> {
                     val url = call.argument<String>("url") ?: ""
                     try {
-                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                        val uri = Uri.parse(url)
+                        // The dialler and the message app open with it filled in; nothing is called or sent.
+                        val action = when (uri.scheme) {
+                            "tel" -> Intent.ACTION_DIAL
+                            "smsto" -> Intent.ACTION_SENDTO
+                            else -> Intent.ACTION_VIEW
+                        }
+                        val intent = Intent(action, uri).apply {
+                            call.argument<String>("text")?.let { putExtra("sms_body", it) }
                             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         }
                         startActivity(intent)

@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart' hide Text;
 import '../api_client.dart';
+import '../guide/guide.dart';
 import '../theme.dart';
 import '../utils.dart';
 import 'motion.dart';
@@ -21,6 +22,9 @@ class BikeHero extends StatelessWidget {
   final double? fuelFraction;
   final num? odoM;
   final num? todayM;
+
+  /// One line under the petrol.
+  final String? note;
   final Widget header;
   final Widget action;
   final VoidCallback? onTapBike;
@@ -34,6 +38,7 @@ class BikeHero extends StatelessWidget {
     this.fuelFraction,
     this.odoM,
     this.todayM,
+    this.note,
     required this.header,
     required this.action,
     this.onTapBike,
@@ -87,62 +92,79 @@ class BikeHero extends StatelessWidget {
     final p = context.palette;
     final bold = TextStyle(
         color: p.text, fontWeight: FontWeight.w700, letterSpacing: -.2);
-    final litres = fuelMl == null ? null : '${Fmt.litresShort(fuelMl)} L';
-    return Column(mainAxisSize: MainAxisSize.min, children: [
-      if (fuelFraction != null)
-        DecoratedBox(
-          decoration: BoxDecoration(boxShadow: [
-            if (p.isDark)
-              const BoxShadow(
-                  color: Color(0x66FF5A1F), blurRadius: 16, spreadRadius: -4)
-          ]),
-          child: GrowBar(
-              fraction: fuelFraction!,
-              height: 9,
-              track: p.track,
-              gradient: const LinearGradient(
-                  colors: [Color(0xFFFF9D3F), BikeColors.primary])),
-        )
-      else
-        Container(
-            height: 3,
-            decoration: BoxDecoration(
-                color: p.track, borderRadius: BorderRadius.circular(2))),
-      const SizedBox(height: 8),
-      DefaultTextStyle.merge(
-        style: TextStyle(fontSize: Type.label, color: p.muted),
-        child:
-            Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-          Flexible(
-            child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text.rich(TextSpan(children: [
-                  if (withRange && rangeKm != null) ...[
-                    TextSpan(text: '${rangeKm!.round()} km', style: bold),
-                    TextSpan(text: litres == null ? ' left' : ' left, $litres'),
-                  ] else if (withRange)
-                    TextSpan(text: _caption)
-                  else if (litres != null) ...[
-                    TextSpan(text: litres, style: bold),
-                    const TextSpan(text: ' in the tank'),
+    final litres = fuelMl == null ? null : '${Fmt.litres(fuelMl)} L';
+    return GuideTarget(
+        id: 'home_range',
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          if (fuelFraction != null)
+            DecoratedBox(
+              decoration: BoxDecoration(boxShadow: [
+                if (p.isDark)
+                  const BoxShadow(
+                      color: Color(0x66FF5A1F),
+                      blurRadius: 16,
+                      spreadRadius: -4)
+              ]),
+              child: GrowBar(
+                  fraction: fuelFraction!,
+                  height: 9,
+                  track: p.track,
+                  gradient: const LinearGradient(
+                      colors: [Color(0xFFFF9D3F), BikeColors.primary])),
+            )
+          else
+            Container(
+                height: 3,
+                decoration: BoxDecoration(
+                    color: p.track, borderRadius: BorderRadius.circular(2))),
+          const SizedBox(height: 8),
+          DefaultTextStyle.merge(
+            style: TextStyle(fontSize: Type.label, color: p.muted),
+            child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Flexible(
+                    child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text.rich(TextSpan(children: [
+                          if (withRange && rangeKm != null) ...[
+                            TextSpan(
+                                text: '${rangeKm!.round()} km', style: bold),
+                            TextSpan(
+                                text: litres == null
+                                    ? ' left'
+                                    : ' left, $litres'),
+                          ] else if (withRange)
+                            TextSpan(text: _caption)
+                          else if (litres != null) ...[
+                            TextSpan(text: litres, style: bold),
+                            const TextSpan(text: ' in the tank'),
+                          ],
+                        ]))),
+                  ),
+                  if (odoM != null) ...[
+                    const SizedBox(width: 10),
+                    Flexible(
+                        child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text.rich(TextSpan(children: [
+                              TextSpan(
+                                  text: Fmt.rsWhole(odoM! / 10)
+                                      .replaceFirst('₹', ''),
+                                  style: bold),
+                              const TextSpan(text: ' km run'),
+                            ])))),
                   ],
-                ]))),
+                ]),
           ),
-          if (odoM != null) ...[
-            const SizedBox(width: 10),
-            Flexible(
-                child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text.rich(TextSpan(children: [
-                      TextSpan(
-                          text: Fmt.rsWhole(odoM! / 10).replaceFirst('₹', ''),
-                          style: bold),
-                      const TextSpan(text: ' km run'),
-                    ])))),
+          if (note != null) ...[
+            const SizedBox(height: 3),
+            Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: Text(note!,
+                    style: TextStyle(fontSize: Type.small, color: p.muted))),
           ],
-        ]),
-      ),
-    ]);
+        ]));
   }
 
   // ---------- Light ----------

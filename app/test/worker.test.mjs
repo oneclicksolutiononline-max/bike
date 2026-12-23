@@ -7,6 +7,7 @@ import worker, { UserData } from "../worker.js";
 import { handleUserRequest, hashPin } from "../user_api.js";
 import { USER_SCHEMA } from "../user_schema.js";
 import { Lru, SYNC_SCHEMA } from "../sync.js";
+import { SHARE_SCHEMA } from "../shares.js";
 import { render } from "../scripts/build-user-schema.mjs";
 import { APP_DIR, createD1Shim, setupEnv, callApi, authCookie, newPerson } from "./support.mjs";
 
@@ -1255,7 +1256,7 @@ test("what is kept stays small, and older app versions still get their one numbe
 
 test("months, newest readings and newest trips are found by an index", async () => {
   const { db } = await setupEnv();
-  for (const s of SYNC_SCHEMA) db.exec(s);
+  for (const s of [...SHARE_SCHEMA, ...SYNC_SCHEMA]) db.exec(s);
   const plan = (q, ...a) => db.prepare(`EXPLAIN QUERY PLAN ${q}`).all(...a).map((r) => r.detail).join("; ");
   assert.match(plan("SELECT SUM(distance_m) FROM rides WHERE bike_id = ? AND business_date >= ? AND business_date < ?", "b", "2026-12", "2026-12~"), /SEARCH rides USING INDEX idx_rides_bike_date \(bike_id=\? AND business_date>\? AND business_date<\?\)/);
   assert.match(plan("SELECT * FROM readings WHERE bike_id = ? ORDER BY odo_m DESC, reading_at DESC LIMIT 1", "b"), /USING INDEX idx_readings_bike_odo \(bike_id=\?\)$/);

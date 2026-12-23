@@ -21,6 +21,7 @@ import '../../widgets/ride_map.dart';
 import '../../widgets/shell_actions.dart';
 import '../garage_screens.dart';
 import '../garage_sheets.dart';
+import '../lend.dart';
 import '../modals.dart';
 import '../ride_actions.dart';
 import '../riding_view.dart';
@@ -151,14 +152,19 @@ class _HomeTabState extends State<HomeTab> {
                     child: ScaleTransition(
                         scale: Tween(begin: 1.06, end: 1.0).animate(t),
                         child: child)),
-                child: riding
-                    ? RidingView(
-                        key: const ValueKey('riding'),
+                child: riding && store.lent && !widget.actions.recordingHere
+                    ? LentView(
+                        key: ValueKey('lent ${store.openRide!['id']}'),
                         store: store,
-                        gps: widget.gps,
-                        actions: widget.actions,
-                        account: widget.account)
-                    : _page(context),
+                        actions: widget.actions)
+                    : riding
+                        ? RidingView(
+                            key: const ValueKey('riding'),
+                            store: store,
+                            gps: widget.gps,
+                            actions: widget.actions,
+                            account: widget.account)
+                        : _page(context),
               ),
             ),
           );
@@ -334,12 +340,14 @@ class _HomeTabState extends State<HomeTab> {
       fuelFraction: pct == null ? null : pct / 100,
       odoM: store.currentOdoM,
       todayM: dash['today_completed_m'] as num?,
+      note: _lastUse(),
       header: _header(context),
       action: Column(children: [
         SlideAction(
             label: 'Slide to start trip',
             onDone: () => widget.actions.startTrip(context)),
         const _LocationOff(),
+        GuideTarget(id: 'home_lend', child: LendRow(store: store)),
       ]),
     );
     final room = Room.of(context);
@@ -373,6 +381,16 @@ class _HomeTabState extends State<HomeTab> {
                 horizontal: room.wide ? room.side(Room.page) : 12),
             child: c),
     ];
+  }
+
+  /// What the newest trip of today took out of the tank. A short one takes so
+  /// little that the figure above hardly moves.
+  String? _lastUse() {
+    final t = store.todaysTrips.firstOrNull;
+    final ml = t?['est_fuel_ml'] as num?;
+    return ml == null || store.rangeKm == null
+        ? null
+        : 'The last trip took ${Fmt.litres(ml)} L for ${Fmt.km(t!['distance_m'] as num?)} km';
   }
 
   // ---------- Where to? ----------

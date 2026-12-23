@@ -1,0 +1,226 @@
+// The page of whoever has been lent a vehicle: start the one trip, then say where it is until
+// the owner ends it. Positions wait on this phone while there is no internet.
+const TEXT = {
+  en: {
+    who: "{owner} lends you {vehicle}", someone: "The owner", r1: "The trip starts when you tap Start. Ride wherever you need to go.", r2: "Until {owner} ends the trip, {owner} sees where the vehicle is, its route, distance and speed.", r3: "Keep this page open and the screen on. Only {owner} can end the trip.",
+    name: "Your name", start: "Start the trip", starting: "Finding where you are", going: "{owner} can see this trip", weak: "Looking for GPS", offline: "No internet. It is sent when it is back.", unit: "km", time: "since the start",
+    keep: "Keep this page open", keepWhy: "With the screen off or another app open, the phone stops telling where the vehicle is. {owner} ends the trip when you bring it back.",
+    offT: "Turn on location", offD: "This trip needs the location of your phone all the time. Turn on Location in the quick settings, and allow it for this page if you are asked.", again: "Location is on now",
+    denied: "Location is blocked for this page. Tap the sign next to the address, then Permissions, and allow Location.", needs: "The trip cannot start without location. Turn it on and tap again.", old: "This browser cannot tell where you are. Open the link in Chrome.",
+    busy: "Another trip is running on this vehicle. Ask {owner} to end it first.", other: "This trip is already running on another phone.", resume: "Go on with the trip here", net: "No internet. Try again.",
+    overT: "The trip has ended", overD: "Thank you. Your location is no longer sent, and this link no longer works.", goneT: "This link no longer works", goneD: "It was used already, taken back or too old. Ask the owner for a new one.",
+  },
+  hi: {
+    who: "{owner} ने आपको {vehicle} दी है", someone: "मालिक", r1: "शुरू करें दबाते ही ट्रिप शुरू होगी। जहाँ जाना है जाइए।", r2: "{owner} ट्रिप खत्म करे तब तक उसे गाड़ी कहाँ है, रास्ता, दूरी और स्पीड दिखेगी।", r3: "यह पेज खुला और स्क्रीन चालू रखें। ट्रिप सिर्फ़ {owner} खत्म कर सकता है।",
+    name: "आपका नाम", start: "ट्रिप शुरू करें", starting: "आप कहाँ हैं, ढूँढ रहे हैं", going: "{owner} यह ट्रिप देख सकता है", weak: "GPS ढूँढ रहे हैं", offline: "इंटरनेट नहीं है। आते ही भेजा जाएगा।", unit: "km", time: "शुरू से",
+    keep: "यह पेज खुला रखें", keepWhy: "स्क्रीन बंद हो या दूसरा ऐप खुला हो, तो फ़ोन गाड़ी की जगह बताना बंद कर देता है। गाड़ी लौटाने पर {owner} ट्रिप खत्म करेगा।",
+    offT: "लोकेशन चालू करें", offD: "इस ट्रिप में आपके फ़ोन की लोकेशन हर समय चाहिए। ऊपर की क्विक सेटिंग से Location चालू करें, और पूछे तो इस पेज को इजाज़त दें।", again: "लोकेशन चालू कर दी",
+    denied: "इस पेज के लिए लोकेशन बंद है। पते के पास का निशान दबाएँ, फिर Permissions, और Location को Allow करें।", needs: "लोकेशन के बिना ट्रिप शुरू नहीं होगी। चालू करके फिर दबाएँ।", old: "यह ब्राउज़र आपकी जगह नहीं बता सकता। लिंक Chrome में खोलें।",
+    busy: "इस गाड़ी पर दूसरी ट्रिप चालू है। पहले {owner} से उसे खत्म करने को कहें।", other: "यह ट्रिप दूसरे फ़ोन पर चालू है।", resume: "ट्रिप यहाँ जारी रखें", net: "इंटरनेट नहीं है। फिर कोशिश करें।",
+    overT: "ट्रिप खत्म हुई", overD: "धन्यवाद। अब आपकी लोकेशन नहीं भेजी जाती, और यह लिंक अब नहीं चलेगा।", goneT: "यह लिंक अब नहीं चलता", goneD: "यह इस्तेमाल हो चुका है, वापस लिया गया है या पुराना है। मालिक से नया लिंक माँगें।",
+  },
+  mr: {
+    who: "{owner} यांनी तुम्हाला {vehicle} दिली आहे", someone: "मालक", r1: "सुरू करा दाबले की ट्रिप सुरू होते. जिकडे जायचे तिकडे जा.", r2: "{owner} ट्रिप संपवेपर्यंत त्यांना गाडी कुठे आहे, रस्ता, अंतर आणि स्पीड दिसेल.", r3: "हे पान उघडे आणि स्क्रीन चालू ठेवा. ट्रिप फक्त {owner} संपवू शकतात.",
+    name: "तुमचे नाव", start: "ट्रिप सुरू करा", starting: "तुम्ही कुठे आहात ते शोधत आहे", going: "{owner} यांना ही ट्रिप दिसते", weak: "GPS शोधत आहे", offline: "इंटरनेट नाही. आले की पाठवले जाईल.", unit: "km", time: "सुरू झाल्यापासून",
+    keep: "हे पान उघडे ठेवा", keepWhy: "स्क्रीन बंद झाली किंवा दुसरे ॲप उघडले, तर गाडी कुठे आहे ते फोन सांगत नाही. गाडी परत दिली की {owner} ट्रिप संपवतील.",
+    offT: "लोकेशन चालू करा", offD: "या ट्रिपला तुमच्या फोनचे लोकेशन सतत लागते. वरच्या क्विक सेटिंगमधून Location चालू करा, आणि विचारले तर या पानाला परवानगी द्या.", again: "लोकेशन चालू केले",
+    denied: "या पानासाठी लोकेशन बंद आहे. पत्त्याशेजारचे चिन्ह दाबा, मग Permissions, आणि Location ला Allow करा.", needs: "लोकेशनशिवाय ट्रिप सुरू होत नाही. ते चालू करा आणि पुन्हा दाबा.", old: "हा ब्राउझर तुम्ही कुठे आहात ते सांगू शकत नाही. लिंक Chrome मध्ये उघडा.",
+    busy: "या गाडीवर दुसरी ट्रिप चालू आहे. आधी {owner} यांना ती संपवायला सांगा.", other: "ही ट्रिप दुसऱ्या फोनवर चालू आहे.", resume: "ट्रिप इथे पुढे चालू ठेवा", net: "इंटरनेट नाही. पुन्हा प्रयत्न करा.",
+    overT: "ट्रिप संपली", overD: "धन्यवाद. आता तुमचे लोकेशन पाठवले जात नाही, आणि ही लिंक आता चालणार नाही.", goneT: "ही लिंक आता चालत नाही", goneD: "ती वापरली गेली आहे, मागे घेतली आहे किंवा जुनी आहे. मालकाकडून नवीन लिंक मागा.",
+  },
+  ur: {
+    who: "{owner} نے آپ کو {vehicle} دی ہے", someone: "مالک", r1: "شروع کریں دباتے ہی ٹرپ شروع ہو گی۔ جہاں جانا ہے جائیں۔", r2: "جب تک {owner} ٹرپ ختم نہ کریں، انہیں گاڑی کی جگہ، راستہ، فاصلہ اور رفتار نظر آئے گی۔", r3: "یہ صفحہ کھلا اور اسکرین چالو رکھیں۔ ٹرپ صرف {owner} ختم کر سکتے ہیں۔",
+    name: "آپ کا نام", start: "ٹرپ شروع کریں", starting: "آپ کی جگہ ڈھونڈ رہے ہیں", going: "{owner} یہ ٹرپ دیکھ سکتے ہیں", weak: "GPS ڈھونڈ رہے ہیں", offline: "انٹرنیٹ نہیں ہے۔ آتے ہی بھیجا جائے گا۔", unit: "km", time: "شروع سے",
+    keep: "یہ صفحہ کھلا رکھیں", keepWhy: "اسکرین بند ہو یا دوسری ایپ کھلی ہو تو فون گاڑی کی جگہ بتانا بند کر دیتا ہے۔ گاڑی واپس کرنے پر {owner} ٹرپ ختم کریں گے۔",
+    offT: "لوکیشن چالو کریں", offD: "اس ٹرپ کو آپ کے فون کی لوکیشن ہر وقت چاہیے۔ اوپر کی کوئیک سیٹنگ سے Location چالو کریں، اور پوچھے تو اس صفحے کو اجازت دیں۔", again: "لوکیشن چالو کر دی",
+    denied: "اس صفحے کے لیے لوکیشن بند ہے۔ پتے کے پاس کا نشان دبائیں، پھر Permissions، اور Location کو Allow کریں۔", needs: "لوکیشن کے بغیر ٹرپ شروع نہیں ہو گی۔ چالو کر کے دوبارہ دبائیں۔", old: "یہ براؤزر آپ کی جگہ نہیں بتا سکتا۔ لنک Chrome میں کھولیں۔",
+    busy: "اس گاڑی پر دوسری ٹرپ چالو ہے۔ پہلے {owner} سے اسے ختم کرنے کو کہیں۔", other: "یہ ٹرپ دوسرے فون پر چالو ہے۔", resume: "ٹرپ یہاں جاری رکھیں", net: "انٹرنیٹ نہیں ہے۔ دوبارہ کوشش کریں۔",
+    overT: "ٹرپ ختم ہو گئی", overD: "شکریہ۔ اب آپ کی لوکیشن نہیں بھیجی جاتی، اور یہ لنک اب نہیں چلے گا۔", goneT: "یہ لنک اب نہیں چلتا", goneD: "یہ استعمال ہو چکا ہے، واپس لیا گیا ہے یا پرانا ہے۔ مالک سے نیا لنک مانگیں۔",
+  },
+};
+const id = (x) => document.getElementById(x), token = location.hash.slice(1);
+const store = {
+  get: (k) => { try { return JSON.parse(localStorage.getItem(`ride:${token}:${k}`)); } catch { return null; } },
+  set: (k, v) => { try { localStorage.setItem(`ride:${token}:${k}`, JSON.stringify(v)); } catch { /* full or private: it stays in memory */ } },
+  clear: () => { try { for (const k of ["key", "wait"]) localStorage.removeItem(`ride:${token}:${k}`); } catch { /* nothing kept */ } },
+};
+let lang = new URLSearchParams(location.search).get("l") || (navigator.languages || [navigator.language]).map((l) => l.slice(0, 2)).find((l) => TEXT[l]) || "en";
+if (!TEXT[lang]) lang = "en";
+const makeKey = () => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
+const key = store.get("key") || makeKey();
+let trip = null, page = "", why = "", busy = false, waiting = store.get("wait") || [], sending = false, watch = null, lock = null;
+let lastFix = 0, speed = 0, offline = false, off = null, startedAt = 0, metres = 0;
+
+const say = (k) => (TEXT[lang][k] || "").replaceAll("{owner}", trip?.owner || TEXT[lang].someone).replaceAll("{vehicle}", trip?.vehicle || "My Bike");
+function draw() {
+  document.documentElement.lang = lang;
+  document.documentElement.dir = lang === "ur" ? "rtl" : "ltr";
+  id("lang").value = lang;
+  for (const p of ["ready", "riding", "over"]) id(p).hidden = page !== p;
+  id("off").hidden = !(page === "riding" && off);
+  if (page === "ready") {
+    for (const [e, k] of [["who", "who"], ["r1", "r1"], ["r2", "r2"], ["r3", "r3"], ["askName", "name"]]) id(e).textContent = say(k);
+    id("number").textContent = trip.number || "";
+    id("ask").hidden = !!trip.rider_name || trip.status === "riding";
+    id("start").textContent = say(busy ? "starting" : trip.status === "riding" ? "resume" : "start");
+    id("start").disabled = busy;
+    id("why").textContent = why && say(why);
+  } else if (page === "riding") {
+    const quiet = Date.now() - lastFix > 20000, sec = Math.max(0, Math.floor((Date.now() - startedAt) / 1000)), two = (n) => String(n).padStart(2, "0");
+    id("signal").textContent = say(offline ? "offline" : quiet ? "weak" : "going");
+    id("riding").classList.toggle("weak", offline || quiet);
+    id("km").textContent = (metres / 1000).toFixed(metres < 99950 ? 1 : 0);
+    id("time").textContent = sec < 3600 ? `${Math.floor(sec / 60)}:${two(sec % 60)}` : `${Math.floor(sec / 3600)}:${two(Math.floor(sec / 60) % 60)}:${two(sec % 60)}`;
+    id("speed").textContent = quiet ? "0" : Math.round(speed * 3.6);
+    for (const [e, k] of [["unit", "unit"], ["timeT", "time"], ["keep", "keep"], ["keepWhy", "keepWhy"], ["offT", "offT"], ["again", "again"]]) id(e).textContent = say(k);
+    id("offD").textContent = say(off === "denied" ? "denied" : "offD");
+  } else if (page === "over") {
+    id("overT").textContent = say(trip?.ended ? "overT" : "goneT");
+    id("overD").textContent = say(trip?.ended ? "overD" : "goneD");
+  }
+}
+
+async function ask(what, body, more = {}) {
+  const r = await fetch(`/api/ride${what}`, {
+    method: body ? "POST" : "GET", cache: "no-store", ...more,
+    headers: { "X-Ride": token, ...(body ? { "Content-Type": "application/json" } : { "X-Ride-Phone": key }) }, body: body && JSON.stringify({ key, now: Date.now(), ...body }),
+  });
+  const d = await r.json().catch(() => ({}));
+  if (r.status === 410) finish(page === "riding" || trip?.mine);
+  return { ok: r.ok, status: r.status, ...d };
+}
+
+function finish(ended) {
+  if (watch !== null) navigator.geolocation.clearWatch(watch);
+  watch = null;
+  lock?.release?.().catch(() => {});
+  store.clear();
+  waiting = [];
+  trip = { ...trip, ended };
+  page = "over";
+  draw();
+}
+
+const fixOf = (p) => [Math.min(p.timestamp, Date.now()), p.coords.latitude, p.coords.longitude, p.coords.speed ?? null, p.coords.accuracy];
+const where = () => new Promise((ok, no) => navigator.geolocation.getCurrentPosition(ok, no, { enableHighAccuracy: true, timeout: 25000, maximumAge: 5000 }));
+
+async function start() {
+  if (!navigator.geolocation) { why = "old"; return draw(); }
+  busy = true; why = "";
+  // Asked for while the tap is still fresh, which some browsers insist on.
+  stayAwake();
+  draw();
+  try {
+    const p = await where(), r = await ask("/start", { name: id("name").value, fixes: [fixOf(p)] });
+    if (r.ok) { store.set("key", key); await look(); } else if (page !== "over") why = r.busy ? "busy" : r.other ? "other" : r.location ? "needs" : "net";
+  } catch (e) {
+    why = e?.code === 1 ? "denied" : e?.code ? "needs" : "net";
+  }
+  busy = false;
+  draw();
+}
+
+function ride() {
+  page = "riding";
+  startedAt = Date.now() - (Date.parse(trip.now) - Date.parse(trip.started_at));
+  metres = trip.distance_m;
+  lastFix = Date.now();
+  store.set("key", key);
+  follow();
+  stayAwake();
+  draw();
+}
+
+function follow() {
+  if (watch !== null) navigator.geolocation.clearWatch(watch);
+  watch = navigator.geolocation.watchPosition((p) => {
+    const f = fixOf(p), last = waiting.at(-1);
+    if (off) { off = null; send(); }
+    lastFix = Date.now();
+    speed = f[3] ?? 0;
+    // Two a second tell nothing more than one every two seconds.
+    if (!last || f[0] - last[0] >= 2000) {
+      waiting.push(f);
+      // A whole day without internet still fits; then every other one is enough.
+      if (waiting.length > 20000) waiting = waiting.filter((_, i) => i % 2);
+      if (waiting.length % 5 === 0) store.set("wait", waiting);
+    }
+    draw();
+  }, (e) => {
+    // 3 is only slow; the others mean that somebody has to do something.
+    if (e.code === 3) return;
+    if (!off) { navigator.vibrate?.([500, 200, 500]); setTimeout(send, 0); }
+    off = e.code === 1 ? "denied" : "off";
+    draw();
+  }, { enableHighAccuracy: true, maximumAge: 2000, timeout: 30000 });
+}
+
+async function send(signal) {
+  if (page !== "riding" || sending) return;
+  sending = true;
+  const part = waiting.slice(0, 400);
+  try {
+    const r = await ask("/fixes", { fixes: part, signal: typeof signal === "string" ? signal : off ? "off" : "ok" });
+    offline = false;
+    if (r.ok) {
+      waiting = waiting.slice(part.length);
+      store.set("wait", waiting);
+      metres = r.distance_m;
+    } else if (r.other) {
+      trip = { ...trip, mine: false, quiet: false, status: "riding" };
+      navigator.geolocation.clearWatch(watch);
+      page = "ready"; why = "other";
+    }
+  } catch { offline = true; }
+  sending = false;
+  draw();
+  if (waiting.length >= 400 && !offline) setTimeout(send, 300);
+}
+
+async function stayAwake() {
+  try { if (!lock || lock.released) lock = await navigator.wakeLock?.request("screen"); } catch { /* the page says to keep the screen on */ }
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (page !== "riding") return;
+  if (document.visibilityState === "hidden") {
+    store.set("wait", waiting);
+    ask("/fixes", { fixes: [], signal: "closed" }, { keepalive: true }).catch(() => {});
+  } else {
+    stayAwake();
+    follow();
+    send();
+  }
+});
+addEventListener("online", () => send());
+id("start").addEventListener("click", start);
+id("again").addEventListener("click", async () => {
+  try { await where(); off = null; follow(); send(); } catch (e) { off = e?.code === 1 ? "denied" : "off"; navigator.vibrate?.(200); }
+  draw();
+});
+id("lang").addEventListener("change", (e) => { lang = e.target.value; draw(); });
+
+async function look() {
+  try {
+    const r = await ask("");
+    if (page === "over") return;
+    if (!r.ok) throw new Error();
+    trip = r;
+    if (r.status === "riding" && r.mine) return ride();
+    page = "ready";
+    if (r.status === "riding" && !r.quiet) why = "other";
+    if (r.status === "waiting" && r.busy) why = "busy";
+  } catch {
+    trip ||= { owner: null, vehicle: null, status: "waiting" };
+    if (!page) page = "ready";
+    why = "net";
+  }
+  draw();
+}
+
+if (/^[A-Za-z0-9_-]{22}$/.test(token)) {
+  look();
+  setInterval(() => { if (page === "riding" && document.visibilityState === "visible") send(); }, 10000);
+  setInterval(() => { if (page === "riding") draw(); }, 1000);
+} else { page = "over"; draw(); }
+addEventListener("hashchange", () => location.reload());

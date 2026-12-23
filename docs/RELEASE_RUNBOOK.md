@@ -115,6 +115,15 @@ Apply `0009_places_more.sql` (two prices), then deploy the Worker with its modul
 4. To look at it here: `node app/test/studio-server.mjs`. To check it: `node app/test/studio.browser.mjs`.
 5. Its words are the phone app's (`flutter_app/assets/lang`, copied to `app/public/w/lang`) and `web.tsv` for the rest.
 
+### Lending a vehicle
+
+`/ride#<link>` is the page of whoever has the vehicle (`app/public/ride.html`, `ride.js`), `app/shares.js` everything behind it. The link is only in the part after `#`, so it is in no log; the shared database keeps a hash of it.
+
+1. Migration `0010_vehicle_links.sql` goes first, then the Worker, then the app (3.10.0 and later show the button).
+2. A browser gives positions only while the page is open and the screen is on. What is missing is counted in a straight line and said, in the app and on the trip.
+3. Only the owner ends the trip; `/api/ride` has no address for it. App versions before 3.10.0 can end it too, from "End trip" on Home.
+4. To check it: `node --test app/test/shares.test.mjs` and `node app/test/ride-page.browser.mjs`.
+
 ### Switching plans on
 
 Nothing changes for anyone until the admin does this in the app, in this order:

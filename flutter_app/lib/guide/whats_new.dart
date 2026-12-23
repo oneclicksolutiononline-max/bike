@@ -9,54 +9,30 @@ import 'guide.dart';
 /// What the guide after an update shows. With a new version that brings
 /// something to show: raise [version] and replace the steps.
 class WhatsNew {
-  static const version = 30900;
+  static const version = 31000;
   static const seenKey = 'mb_guide_seen';
 
   static const lines = [
-    'A clear map during a trip, with petrol, food, hospitals and help one tap away',
-    'Updates run by themselves in one popup, with live progress',
-    'The number on the bell goes away once you have read the alerts',
-    'Share My Bike with a link that downloads by itself',
+    'Share your vehicle with a link: see on the map where it is, and only you end the trip',
+    'The petrol that is left goes down during the trip and after every trip',
+    'Petrol filled into a nearly full tank is now counted correctly',
   ];
-  static const adminLines = ['Admin: costs, income, people, plans and keys'];
+  static const adminLines = ['Admin: also on the computer, as My Bike Studio'];
 
   static List<GuideStep> steps({required bool admin}) => [
-        const GuideStep('home_alerts', 'Alerts',
-            'Service and papers that are due show up here. The number counts only what you have not read, and goes away once you open it.',
+        const GuideStep('home_range', 'Petrol left',
+            'How far the petrol in the tank should last. It goes down while you ride, and below it you see what the last trip took.',
             tab: 0),
+        const GuideStep('home_lend', 'Share vehicle',
+            'Someone takes your bike? Send them a link. They start the trip in their browser, you see it live here, and only you can end it.'),
         const GuideStep('tab_profile', 'Your page',
             'Your details, your bike and all settings are here. Tap it.',
             tap: true),
-        const GuideStep('row_phones', 'Signed-in phones',
-            'See every phone that uses your account, and sign one out from here, also when it is lost.'),
-        const GuideStep('row_updates', 'App updates',
-            'Press Update once and My Bike does the rest. The popup shows the download and the installation live.'),
-        const GuideStep('row_share', 'Share My Bike',
-            'Send a friend the link: the download starts by itself. Or send the app itself to a phone next to you.'),
-        const GuideStep('row_double', 'Find double entries',
-            'Finds bills and petrol that were saved twice, so that you can remove them.'),
-        const GuideStep('row_backup', 'Backup and restore',
-            'Puts all records and photos in one file, locked with your password. You can bring them back on any phone.'),
-        if (admin) ...const [
-          GuideStep('row_admin', 'Admin',
-              'Only you see this. Tap it to see what My Bike costs and earns.',
-              tap: true),
-          GuideStep('admin_money', 'Income and costs',
-              'What Cloudflare, Google Maps and Claude cost day by day, and what is left over.'),
-          GuideStep('admin_bills', 'Costs and bills',
-              'Enter the dollar rate here first. Costs in dollars are then counted in rupees.'),
-          GuideStep('admin_limits', 'Limits and warnings',
-              'Set the most you want to spend. You are warned in time, and what costs money can be stopped.'),
-          GuideStep('admin_people', 'People',
-              'Everyone who uses My Bike, with their plan, their use and what they cost.'),
-          GuideStep('admin_plans', 'Plans and prices',
-              'Enter your own prices for Basic, Plus and Premium. Nothing is sold until you switch it on.'),
-          GuideStep('admin_keys', 'API keys',
-              'The keys of Google, Claude and Cashfree are kept here, locked. Nobody else sees them.'),
-        ],
-        GuideStep('row_guide', 'What is new',
-            'You can open this guide again here whenever you like.',
-            tab: admin ? 4 : null),
+        if (admin)
+          const GuideStep('row_admin', 'Admin',
+              'All of this is on the computer too. Open studio.oneclicksolution.online there and sign in with the same Google account.'),
+        const GuideStep('row_guide', 'What is new',
+            'You can open this guide again here whenever you like.'),
       ];
 }
 

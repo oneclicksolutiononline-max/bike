@@ -7,6 +7,7 @@ import { Hub, isHub } from "./hub.js";
 import { wakeHub } from "./admin.js";
 import { DEFAULTS, FEATURES, columnOf, featureFor, gatewayOf, paidService, planPage, policyOf } from "./plans.js";
 import { Meter, USAGE_SCHEMA, roomOf } from "./usage.js";
+import { SHARE_SCHEMA, Shares } from "./shares.js";
 import { DAY, Lru, Revisions, SYNC_SCHEMA, depsOf, difference } from "./sync.js";
 
 /** The part of the D1 interface that user_api.js uses, on this object's own SQLite. */
@@ -57,9 +58,9 @@ function mediaOf(bucket, userId, meter) {
 }
 
 // Columns added after the first accounts were made.
-const ADDED_COLUMNS = [["rides", "stats_json", "TEXT"], ["maintenance_bills", "client_id", "TEXT"], ["idempotency_keys", "path", "TEXT"]];
+const ADDED_COLUMNS = [["rides", "stats_json", "TEXT"], ["rides", "rider_name", "TEXT"], ["rides", "gap_m", "INTEGER"], ["maintenance_bills", "client_id", "TEXT"], ["idempotency_keys", "path", "TEXT"]];
 
-const SCHEMA_MARK = String([...JSON.stringify([USER_SCHEMA, ADDED_COLUMNS, SYNC_SCHEMA, SUFI_SCHEMA, SESSION_SCHEMA, USAGE_SCHEMA])].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) | 0, 7));
+const SCHEMA_MARK = String([...JSON.stringify([USER_SCHEMA, ADDED_COLUMNS, SHARE_SCHEMA, SYNC_SCHEMA, SUFI_SCHEMA, SESSION_SCHEMA, USAGE_SCHEMA])].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) | 0, 7));
 
 // Copied once for the account that owns the data from before accounts existed.
 const LEGACY_TABLES = [
@@ -98,6 +99,7 @@ export class UserData {
     this.writing = 0;
     this.session = null;
     this.sessionChecks = 0;
+    this.shares = new Shares(state.storage, env.DB);
     this.sessions = new Sessions(state.storage.sql);
     this.minute = { at: 0, n: 0 };
     this.held = new Map();
@@ -128,7 +130,7 @@ export class UserData {
         // An index can be on a column that has only just been added.
         for (const s of USER_SCHEMA.filter((x) => !isTable(x))) sql.exec(s);
         for (const t of sql.exec("SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'sync_%'").toArray()) sql.exec(`DROP TRIGGER ${t.name}`);
-        for (const s of [...SYNC_SCHEMA, ...SUFI_SCHEMA, ...SESSION_SCHEMA, ...USAGE_SCHEMA]) sql.exec(s);
+        for (const s of [...SHARE_SCHEMA, ...SYNC_SCHEMA, ...SUFI_SCHEMA, ...SESSION_SCHEMA, ...USAGE_SCHEMA]) sql.exec(s);
         sql.exec("INSERT OR REPLACE INTO app_config (key, value, updated_at) VALUES ('schema', ?, ?)", SCHEMA_MARK, new Date().toISOString()).toArray();
       });
       const done = sql.exec("SELECT value FROM app_config WHERE key = 'legacy_import'").toArray()[0];
@@ -378,6 +380,24 @@ export class UserData {
     }
   }
 
+  /** Someone with a link to a lent vehicle. They can start its one trip and say where it is. */
+  async riderWork(what, request, userId) {
+    const q = await request.json();
+    await this.prepare(false);
+    this.meter.add("cf.worker.requests");
+    this.meter.add("cf.do.requests");
+    if ((await this.policy(userId)).suspended) return errRes("This link is over.", 410, { gone: true });
+    this.writing++;
+    try {
+      return await this.shares.rider(what, q);
+    } finally {
+      this.writing--;
+      this.settle();
+      this.remember(userId);
+      await this.meter.keep();
+    }
+  }
+
   tooBusy() {
     const at = Math.floor(Date.now() / 60000);
     if (this.minute.at !== at) this.minute = { at, n: 0 };
@@ -485,6 +505,7 @@ export class UserData {
       if (this.state.getWebSockets?.().length) { await this.prepare(false); this.announce("admin"); }
       return jsonRes({ ok: true });
     }
+    if (path.startsWith("/internal/rider/")) return this.riderWork(path.split("/")[3], request, userId);
     if (path.startsWith("/internal/files/")) return this.files(path.split("/")[3], request, userId);
     if (path === "/internal/sign-out-everywhere") return this.signOutEverywhere();
     if (path === "/internal/keys") return this.handOutKeys();
@@ -565,7 +586,7 @@ export class UserData {
   }
 
   async run(request, url, { policy, admin, media, keys, feature, may }) {
-    const make = () => handleUserRequest(request, {
+    const make = () => url.pathname.startsWith("/api/shares") ? this.shares.owner(request, url, request.headers.get("X-Internal-User")) : handleUserRequest(request, {
       DB: this.db,
       MEDIA: media,
       CREDENTIALS_MASTER_KEY: this.env.CREDENTIALS_MASTER_KEY,
@@ -596,6 +617,7 @@ export class UserData {
       news = this.settle();
     }
     if (res.ok && feature()) this.wasUsed(feature());
+    if (res.ok && /^\/api\/rides\/[^/]+(\/close)?$/.test(url.pathname)) await this.shares.forget();
     const out = new Response(res.body, res);
     out.headers.set("X-Data-Tag", this.globalTag());
     if (news) {

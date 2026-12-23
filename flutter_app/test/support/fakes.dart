@@ -22,6 +22,9 @@ class FakeApi extends BikeApi {
   final List<String> writes = [];
   num latestOdoM = 24863400;
   Map<String, dynamic>? openRide;
+
+  /// A lent vehicle, as Home and as the live page of it get it.
+  Map<String, dynamic>? share, lentNow, lentDone;
   bool hasBike = true;
   bool failGets = false;
   bool offline = false;
@@ -67,6 +70,30 @@ class FakeApi extends BikeApi {
           },
         ],
       };
+    }
+    if (path == '/api/shares') {
+      share = {
+        'id': 'share_1',
+        'status': 'waiting',
+        'rider_name':
+            '${body['rider_name']}'.isEmpty ? null : body['rider_name'],
+        'url': 'https://bike.example/ride#abc',
+        'expires_at': isoAt(1, 14, 30),
+      };
+      return {'ok': true, 'share': share};
+    }
+    if (path.endsWith('/cancel')) share = null;
+    if (path.endsWith('/close') && openRide?['rider_name'] != null) {
+      final ride = {
+        ..._ride('srv_9', 'personal', '${body['start_place']}',
+            '${body['place']}', 5400, 9, 0),
+        'trip_no': 3,
+        'rider_name': openRide!['rider_name'],
+        'gap_m': 900,
+      };
+      openRide = share = lentNow = null;
+      lentDone = ride;
+      return {'ok': true, 'ride': ride};
     }
     if (path.endsWith('/close')) {
       return {
@@ -388,6 +415,12 @@ class FakeApi extends BikeApi {
         ],
       };
     }
+    if (path == '/api/rides/srv_9' && lentDone != null) {
+      return {'ok': true, 'ride': lentDone};
+    }
+    if (path.startsWith('/api/shares/live')) {
+      return lentNow ?? {'ok': true, 'share': null};
+    }
     if (path.startsWith('/api/dashboard')) {
       if (!hasBike) {
         return {'ok': true, 'bikes': [], 'selected_bike': null, 'alerts': []};
@@ -399,6 +432,7 @@ class FakeApi extends BikeApi {
         'latest_reading': {'reading_at': isoAt(0, 9, 12)},
         'latest_odo_m': latestOdoM,
         'open_ride': openRide,
+        'share': share,
         'today': indiaToday(),
         'today_trips': todayTrips,
         'last_trip': todayTrips.first,
@@ -712,6 +746,7 @@ class FakeApi extends BikeApi {
         'status': 'closed',
         'trip_no': no,
         'est_fuel_cost_paise': (m * 0.19).round(),
+        'est_fuel_ml': (m / 55.2).round(),
         'end_at': isoAt(0, hour, minute + 40),
         'start_at': isoAt(0, hour, minute),
         'business_date': ymd(0),

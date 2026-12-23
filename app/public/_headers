@@ -6,3 +6,9 @@
   X-Robots-Tag: noindex, nofollow
 /w/*
   X-Content-Type-Options: nosniff
+/ride*
+  X-Frame-Options: DENY
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+  Permissions-Policy: geolocation=(self), screen-wake-lock=(self), camera=(), microphone=()
+  X-Robots-Tag: noindex, nofollow

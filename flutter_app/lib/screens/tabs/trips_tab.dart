@@ -20,6 +20,7 @@ Widget tripTile(BuildContext context, BikeStore store, Map<String, dynamic> r) {
   return RowTile(
     title: Fmt.trip(r),
     subtitle: [
+      if ('${r['rider_name'] ?? ''}'.isNotEmpty) Fmt.rider(r['rider_name']),
       if (Fmt.route(r) != null) Fmt.route(r)!,
       [
         Fmt.timeSpan(r['start_at'], r['end_at']),

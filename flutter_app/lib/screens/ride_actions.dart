@@ -14,6 +14,7 @@ import '../theme.dart';
 import '../utils.dart';
 import '../widgets/ios_ui.dart';
 import 'garage_sheets.dart';
+import 'lend.dart';
 import 'modals.dart';
 import 'money_forms.dart';
 import 'trip_detail_screen.dart';
@@ -53,6 +54,11 @@ class RideActions {
       {Place? to, RouteOption? way}) async {
     final bike = store.bike;
     if (bike == null || recordingHere) return;
+    if (store.lent) {
+      return showSnack(context,
+          '${store.openRide!['rider_name']} has the vehicle now. End that trip first.',
+          error: true);
+    }
     if (!await allow(context, store.plans, 'gps')) return;
     if (!context.mounted || !await _locationReady(context)) return;
     final id = 'lride_${const Uuid().v4()}';
@@ -376,6 +382,9 @@ class RideActions {
                     'Fare, fees and distance', addJob),
               ]),
             Section(header: 'Bike', children: [
+              if (!rideInProgress)
+                row(CupertinoIcons.person_badge_plus, 'Share vehicle',
+                    'Give it to someone and see where it is', lend),
               row(CupertinoIcons.bell_fill, 'Service reminder',
                   'By date or by distance', (c) => openServiceSheet(c, store)),
               row(CupertinoIcons.doc_fill, 'Document', 'RC, PUC or insurance',
@@ -395,6 +404,9 @@ class RideActions {
     );
     if (pick != null && context.mounted) pick(context);
   }
+
+  void lend(BuildContext context) =>
+      _if(context, 'gps', () => lendVehicle(context, store));
 
   void offerCalculator(BuildContext context) =>
       openOfferCalculatorSheet(context,

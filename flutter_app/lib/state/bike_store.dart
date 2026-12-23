@@ -197,6 +197,26 @@ class BikeStore extends ChangeNotifier {
     return ml == null || kmpl == null ? null : ml / 1000 * kmpl;
   }
 
+  /// The same after [metres] more.
+  double? rangeAfter(num metres) {
+    final now = rangeKm;
+    return now == null ? null : (now - metres / 1000).clamp(0, now).toDouble();
+  }
+
+  /// A link to the vehicle that is out, or null.
+  Map<String, dynamic>? get share {
+    final s = dash?['share'] as Map<String, dynamic>?;
+    final until = DateTime.tryParse('${s?['expires_at']}');
+    return s?['status'] == 'waiting' &&
+            until != null &&
+            until.isBefore(DateTime.now())
+        ? null
+        : s;
+  }
+
+  /// Someone else has the vehicle now.
+  bool get lent => openRide?['rider_name'] != null;
+
   Map<String, dynamic> get fuelAnalytics =>
       (dash?['fuel_analytics'] as Map<String, dynamic>?) ?? {};
   double? get mileageKmpl =>

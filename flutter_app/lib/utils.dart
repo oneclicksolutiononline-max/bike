@@ -1,5 +1,6 @@
 import 'package:intl/intl.dart';
 import '../l10n/strings.dart';
+import '../l10n/tongue.dart';
 
 class Fmt {
   static final _num1 = NumberFormat('#,##0.0', 'en_IN');
@@ -70,6 +71,16 @@ class Fmt {
     final d = DateTime.tryParse(iso)?.toLocal();
     return d == null ? '—' : _timeFmt.format(d);
   }
+
+  /// "24 Dec, 2:30 PM"
+  static String moment(String? iso) {
+    final d = DateTime.tryParse(iso ?? '')?.toLocal();
+    return d == null ? '—' : '${dayMonth(d)}, ${_timeFmt.format(d)}';
+  }
+
+  /// Who rode a lent vehicle, in their own spelling.
+  static String rider(Object? name) =>
+      name == 'Someone else' ? 'Someone else' : own('${name ?? ''}');
 
   static String todayRelativeTime(String? iso) {
     if (iso == null || iso.isEmpty) return 'No verified reading';

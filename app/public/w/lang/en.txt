@@ -1546,3 +1546,48 @@ Garages near you
 Nothing is called or sent until you press it yourself.
 I need help. I am here:
 Finish
+Share vehicle
+Open this link in Chrome, tap Start and ride. Keep the page open until you bring {} back.
+They open the link in their browser and start the trip. They do not need My Bike.
+You see on the map where the vehicle is and how far it went. It does not start without location.
+Only you can end the trip. The link is over then.
+Who takes it (you can leave this empty)
+Their browser gives the location only while the page is open and the screen is on. The link works for one trip and must be started within a day.
+Take the link back?
+It cannot be used any more.
+Take back
+Send again
+The link has not been used yet
+{} has not started yet
+The link works until {}
+{} km. The link stops working, and the location of the other phone is no longer sent.
+No internet on this phone
+{} has switched location off
+{} has closed the page
+Looking for the vehicle
+No news from {} for {}
+{} has the vehicle
+{} has the vehicle now. End that trip first.
+{} has this vehicle now. End that trip first.
+A trip is still open on this vehicle. End it first.
+The trip has already started. End it instead.
+Someone else
+km of petrol left
+{} km of it was ridden without location, counted in a straight line.
+Give it to someone and see where it is
+The last trip took {} L for {} km
+{} on the way, petrol for {} km
+Petrol left now
+Before this trip it was enough for {} km
+{} L, {} km
+Ridden by
+Without location
+Counted in a straight line; it can be more
+Share your vehicle with a link: see on the map where it is, and only you end the trip
+The petrol that is left goes down during the trip and after every trip
+Petrol filled into a nearly full tank is now counted correctly
+Admin: also on the computer, as My Bike Studio
+Petrol left
+How far the petrol in the tank should last. It goes down while you ride, and below it you see what the last trip took.
+Someone takes your bike? Send them a link. They start the trip in their browser, you see it live here, and only you can end it.
+All of this is on the computer too. Open studio.oneclicksolution.online there and sign in with the same Google account.

@@ -417,6 +417,7 @@ class _RidingViewState extends State<RidingView> {
     final p = context.palette;
     final l = AppLocalizations.of(context);
     final a = _ahead, stop = gps.stop;
+    final range = store.rangeAfter(gps.distanceM);
     final km = Fmt.km2(gps.distanceM), time = minutesText(gps.elapsedSec);
     final (String big, String small, Color ink) = _stopped
         ? (
@@ -434,7 +435,13 @@ class _RidingViewState extends State<RidingView> {
                         : '${Fmt.km(a.metres)} km left, there at ${Fmt.clock(DateTime.now().add(Duration(seconds: a.sec)))}',
                     p.success
                   )
-                : ('$km km', '$time on the way', p.text);
+                : (
+                    '$km km',
+                    range == null
+                        ? '$time on the way'
+                        : '$time on the way, petrol for ${range.round()} km',
+                    p.text
+                  );
     final line = Row(children: [
       Expanded(
         child: Semantics(
@@ -538,6 +545,7 @@ class _RidingViewState extends State<RidingView> {
     final p = context.palette;
     final kmpl = store.mileageKmpl;
     final rate = store.fuelPricePaise;
+    final range = store.rangeAfter(gps.distanceM);
     final cost = kmpl == null || kmpl <= 0 || rate == null
         ? null
         : gps.distanceM / 1000 / kmpl * rate;
@@ -548,6 +556,7 @@ class _RidingViewState extends State<RidingView> {
         if (gps.movingSec > 30)
           ('${(gps.distanceM / gps.movingSec * 3.6).round()}', 'average'),
         if (cost != null) (Fmt.rsWhole(cost), 'petrol'),
+        if (range != null) ('${range.round()}', 'km of petrol left'),
       ])
         Expanded(
           child: Padding(

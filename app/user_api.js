@@ -4,6 +4,7 @@
 import { ALERT_DEPS, DAY, monthsBetween, reportDates } from "./sync.js";
 import { handleSufi } from "./sufi.js";
 import { countClaude } from "./usage.js";
+import { closingOf, endingOf, shareOf } from "./shares.js";
 
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
 const MAX_MEDIA_BYTES = 10 * 1024 * 1024; // 10 MB
@@ -627,42 +628,35 @@ function computeFuelAnalytics(bike, fuelLogsDesc, latestOdoM) {
     .sort((a, b) => a.pos - b.pos || (a.filled_at || "").localeCompare(b.filled_at || ""));
   const lastFullLog = [...placed].reverse().find((l) => l.is_full_tank === 1);
 
-  if (latestOdoM !== null && latestOdoM !== undefined && lastFullLog && tankCapMl) {
-    const addedAfterMl = placed
-      .filter((l) => l.pos > lastFullLog.pos || (l.pos === lastFullLog.pos && (l.filled_at || "") > (lastFullLog.filled_at || "")))
-      .reduce((sum, l) => sum + l.qty_ml, 0);
-    const drivenM = Math.max(0, latestOdoM - lastFullLog.pos);
-    if (activeMileageKmpl && activeMileageKmpl > 0) {
-      const usedMl = Math.round(((drivenM / 1000) / activeMileageKmpl) * 1000);
-      estFuelMl = tankCapMl + addedAfterMl - usedMl;
-      estBasis = measuredMileageKmpl ? "full_tank_measured" : "full_tank_estimated_mileage";
-    } else {
-      estFuelMl = tankCapMl + addedAfterMl;
-      estBasis = "no_mileage_yet";
+  const known = (v) => v !== null && v !== undefined;
+  const kmpl = activeMileageKmpl > 0 ? activeMileageKmpl : null;
+  // From where the petrol was known: what was driven is taken off and each fill added, in that
+  // order. More than a full tank never fits, so what was over is not counted as still there.
+  const leftFrom = (startMl, startM, fills) => {
+    let ml = startMl, at = startM;
+    for (const f of fills) {
+      ml = Math.max(0, ml - (kmpl ? Math.max(0, f.pos - at) / kmpl : 0)) + f.qty_ml;
+      if (tankCapMl && ml > tankCapMl * 1.15) needsCheck = true;
+      if (tankCapMl) ml = Math.min(ml, tankCapMl);
+      at = Math.max(at, f.pos);
     }
-  } else if (latestOdoM !== null && latestOdoM !== undefined && bike.initial_fuel_ml !== null && bike.initial_fuel_ml !== undefined) {
-    const addedAfterMl = placed.reduce((sum, l) => sum + l.qty_ml, 0);
-    const drivenM = Math.max(0, latestOdoM - (bike.initial_odo_m || 0));
-    if (activeMileageKmpl && activeMileageKmpl > 0) {
-      const usedMl = Math.round(((drivenM / 1000) / activeMileageKmpl) * 1000);
-      estFuelMl = bike.initial_fuel_ml + addedAfterMl - usedMl;
-      estBasis = measuredMileageKmpl ? "initial_fuel_measured" : "initial_fuel_estimated_mileage";
-    } else {
-      estFuelMl = bike.initial_fuel_ml + addedAfterMl;
-      estBasis = "no_mileage_yet";
-    }
-  } else if (latestOdoM !== null && latestOdoM !== undefined && placed.length > 0 && activeMileageKmpl > 0) {
+    return Math.round(ml - (kmpl ? Math.max(0, latestOdoM - at) / kmpl : 0));
+  };
+  if (known(latestOdoM) && lastFullLog && tankCapMl) {
+    const after = placed.filter((l) => l.pos > lastFullLog.pos || (l.pos === lastFullLog.pos && (l.filled_at || "") > (lastFullLog.filled_at || "")));
+    estFuelMl = leftFrom(tankCapMl, lastFullLog.pos, after);
+    estBasis = !kmpl ? "no_mileage_yet" : measuredMileageKmpl ? "full_tank_measured" : "full_tank_estimated_mileage";
+  } else if (known(latestOdoM) && known(bike.initial_fuel_ml)) {
+    estFuelMl = leftFrom(bike.initial_fuel_ml, bike.initial_odo_m || 0, placed);
+    estBasis = !kmpl ? "no_mileage_yet" : measuredMileageKmpl ? "initial_fuel_measured" : "initial_fuel_estimated_mileage";
+  } else if (known(latestOdoM) && placed.length > 0 && kmpl) {
     // Only part fills so far: count from the first one, as if the tank was empty before it.
-    const addedMl = placed.reduce((sum, l) => sum + l.qty_ml, 0);
-    const drivenM = Math.max(0, latestOdoM - placed[0].pos);
-    estFuelMl = Math.max(0, addedMl - Math.round((drivenM / activeMileageKmpl)));
+    estFuelMl = Math.max(0, leftFrom(0, placed[0].pos, placed));
     estBasis = "part_fills_only";
   }
 
   if (estFuelMl !== null) {
-    if (estFuelMl < 0 || (tankCapMl && estFuelMl > tankCapMl * 1.15)) {
-      needsCheck = true;
-    }
+    if (estFuelMl < 0) needsCheck = true;
     const clampedMl = Math.max(0, tankCapMl ? Math.min(tankCapMl, estFuelMl) : estFuelMl);
     estFuelMl = clampedMl;
     if (activeMileageKmpl && activeMileageKmpl > 0) {
@@ -742,7 +736,7 @@ function computeJobEconomics(input, mileageKmpl, fuelPricePaise) {
   };
 }
 
-function haversineM(lat1, lng1, lat2, lng2) {
+export function haversineM(lat1, lng1, lat2, lng2) {
   const R = 6371000;
   const toRad = (d) => (d * Math.PI) / 180;
   const dLat = toRad(lat2 - lat1);
@@ -788,7 +782,7 @@ async function pastTrips(env) {
   const since = new Date(Date.now() - 183 * 864e5).toISOString();
   const { results } = await env.DB.prepare(`SELECT id, start_at, start_place, end_place, distance_m, elapsed_sec, moving_sec, idle_sec,
     start_lat, start_lng, end_lat, end_lng, substr(track_polyline, 1, 24) AS head
-    FROM rides WHERE status != 'open' AND end_lat IS NOT NULL AND distance_m >= 300 AND start_at >= ? ORDER BY start_at DESC LIMIT 800`).bind(since).all();
+    FROM rides WHERE status != 'open' AND rider_name IS NULL AND end_lat IS NOT NULL AND distance_m >= 300 AND start_at >= ? ORDER BY start_at DESC LIMIT 800`).bind(since).all();
   return (results || []).flatMap((r) => {
     const from = r.start_lat !== null ? { lat: r.start_lat, lng: r.start_lng } : firstPoint(r.head);
     return from ? [{ ...r, from, to: { lat: r.end_lat, lng: r.end_lng }, ...clockOf(r.start_at) }] : [];
@@ -2144,12 +2138,13 @@ async function respond(request, env, strict = false) {
 
         const [place, todayRides, lastTrip, monthRides, monthFuel, monthMaint, monthJobs, todayJobs, monthIncome, todayIncome, monthOther, monthPapers,
           fuelLogs, life, recRides, recFuel, recBills] = await Promise.all([
-          env.part(`dash:place:${bike.id}`, [`${bike.id}|bikes|*`, `${bike.id}|readings|*`, `${bike.id}|rides|*`], async () => {
+          env.part(`dash:place:${bike.id}`, [`${bike.id}|bikes|*`, `${bike.id}|readings|*`, `${bike.id}|rides|*`, `${bike.id}|shares|*`], async () => {
             const latest = await getLatestReading(env, bike.id);
             const open = await getOpenRide(env, bike.id);
             return {
               latest, current: await getCurrentOdoM(env, bike, latest),
               open: open ? { ...open, trip_no: await getTripNo(env, open) } : null,
+              share: await shareOf(env.DB, bike.id),
             };
           }),
           of("today", "rides", monthPrefix, "SELECT * FROM rides WHERE bike_id = ? AND business_date = ? ORDER BY start_at DESC, id DESC", { all: true, args: [today], day: true })
@@ -2203,6 +2198,7 @@ async function respond(request, env, strict = false) {
           total_gps_m: totalGpsM,
           virtual_odo_m: virtualOdoM,
           open_ride: place.open,
+          share: place.share && { ...place.share, url: place.share.token && `${new URL(request.url).origin}/ride#${place.share.token}`, token: undefined },
           today_completed_m: todayCompletedM,
           today_ride_count: todayRides.length,
           today_est_fuel_paise: todayEstFuelPaise,
@@ -2272,6 +2268,7 @@ async function respond(request, env, strict = false) {
         const businessDate = body.business_date || toIstDateStr(ts);
         const openRide = await getOpenRide(env, bikeId);
         const mode = body.mode || "auto"; // auto | rollover | keep_open
+        if (openRide?.rider_name) return errRes(`${openRide.rider_name} has this vehicle now. End that trip first.`, 409, { shared: true });
 
         if (openRide && mode === "auto") {
           const prevDistM = (odoM !== null && openRide.start_odo_m !== null && openRide.start_odo_m !== undefined)
@@ -2426,6 +2423,9 @@ async function respond(request, env, strict = false) {
         }
         const body = await request.json();
         const bike = await env.DB.prepare("SELECT * FROM bikes WHERE id = ?").bind(ride.bike_id).first();
+        // Someone else had the vehicle: what their phone recorded counts, not this one.
+        const lent = await closingOf(env.DB, rideId, body.at || nowIso());
+        if (lent) Object.assign(body, lent.figures, body.distance_source === "manual_review" ? { distance_source: "manual_review" } : {});
         const hasOdoInput = body.odo_km !== undefined && body.odo_km !== null && String(body.odo_km).trim() !== "";
         const gpsDistM = body.gps_distance_m !== undefined && body.gps_distance_m !== null ? Math.max(0, Math.round(parseNum(body.gps_distance_m) ?? 0)) : ride.gps_distance_m;
 
@@ -2522,6 +2522,7 @@ async function respond(request, env, strict = false) {
             ts, rideId
           )
         );
+        if (lent) stmts.push(...lent.after);
         await env.DB.batch(stmts);
         const updated = await env.DB.prepare("SELECT * FROM rides WHERE id = ?").bind(rideId).first();
         updated.trip_no = await getTripNo(env, updated);
@@ -2544,6 +2545,7 @@ async function respond(request, env, strict = false) {
           env.DB.prepare("UPDATE ride_expenses SET ride_id = NULL WHERE ride_id = ?").bind(rideId),
           env.DB.prepare("UPDATE income_entries SET ride_id = NULL WHERE ride_id = ?").bind(rideId),
           env.DB.prepare("UPDATE fuel_logs SET ride_id = NULL WHERE ride_id = ?").bind(rideId),
+          ...endingOf(env.DB, rideId, nowIso()),
           env.DB.prepare("DELETE FROM rides WHERE id = ?").bind(rideId),
         ]);
         await logAudit(env, "ride", rideId, "delete", { ...ride, track_polyline: undefined, planned_polyline: undefined }, null, "Deleted in app");

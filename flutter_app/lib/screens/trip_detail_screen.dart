@@ -210,8 +210,25 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
     return '$head Today it was ${min(gap)} ${longer ? 'longer' : 'quicker'}: $why.';
   }
 
+  /// What is in the tank after the newest trip, once Home has counted it.
+  (double, num)? _left(Map ride) {
+    final store = widget.store;
+    final km = store.rangeKm;
+    final ml = store.fuelAnalytics['estimated_fuel_ml'] as num?;
+    return km == null ||
+            ml == null ||
+            ride['id'] == null ||
+            ride['bike_id'] != null && ride['bike_id'] != store.bike?['id'] ||
+            store.todaysTrips.firstOrNull?['id'] != ride['id']
+        ? null
+        : (km, ml);
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      ListenableBuilder(listenable: widget.store, builder: _page);
+
+  Widget _page(BuildContext context, Widget? _) {
     final p = context.palette;
     final ride = _ride;
     final route = _route;
@@ -319,6 +336,19 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
                       ? 'Estimate'
                       : 'Estimate, at the ${Fmt.rs(rate)} per litre of that day',
                   value: '${Fmt.litres(ride['est_fuel_ml'] as num?)} L'),
+            if (_left(ride) case (final double after, final num ml)?)
+              RowTile(
+                  title: 'Petrol left now',
+                  subtitle:
+                      'Before this trip it was enough for ${(after + m / 1000).round()} km',
+                  value: '${Fmt.litres(ml)} L, ${after.round()} km'),
+            if ('${ride['rider_name'] ?? ''}'.isNotEmpty)
+              RowTile(title: 'Ridden by', value: Fmt.rider(ride['rider_name'])),
+            if (((ride['gap_m'] as num?) ?? 0) > 0)
+              RowTile(
+                  title: 'Without location',
+                  subtitle: 'Counted in a straight line; it can be more',
+                  value: '${Fmt.km(ride['gap_m'] as num?)} km'),
             if (((ride['gap_count'] as num?) ?? 0) > 0)
               RowTile(title: 'GPS signal lost', value: '${ride['gap_count']}×'),
             if ('${ride['note'] ?? ''}'.isNotEmpty)

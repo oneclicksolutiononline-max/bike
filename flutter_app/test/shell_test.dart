@@ -696,18 +696,20 @@ void main() {
       await t.tap(find.text('Show me where'));
       await lit(t, 1);
       // Everything else is covered.
-      await t.tapAt(const Offset(200, 500));
+      await t.tapAt(const Offset(200, 200));
       await t.pumpAndSettle();
       expect(find.textContaining('1 / '), findsOneWidget);
-      await t.tap(find.text('Next'));
-      await lit(t, 2);
+      for (final n in [2, 3]) {
+        await t.tap(find.text('Next'));
+        await lit(t, n);
+      }
       await t.tapAt(t.getCenter(find.byWidgetPredicate(
           (w) => w is GuideTarget && w.id == 'tab_profile')));
-      await lit(t, 3);
-      expect(find.textContaining('3 / '), findsOneWidget);
+      await lit(t, 4);
+      expect(find.textContaining('4 / '), findsOneWidget);
       expect(find.text('Asha Patil'), findsOneWidget);
       await _back(t);
-      expect(find.textContaining('3 / '), findsNothing);
+      expect(find.textContaining('4 / '), findsNothing);
       // Nothing about the admin for anyone else.
       expect(
           WhatsNew.steps(admin: false).where((s) => s.target.contains('admin')),

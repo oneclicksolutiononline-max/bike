@@ -58,6 +58,9 @@ export const SYNC_SCHEMA = [
   }),
   ...[["added", "INSERT", ["NEW"]], ["changed", `UPDATE OF ${MOVED}`, ["NEW", "OLD"]], ["removed", "DELETE", ["OLD"]]].map(([name, on, rows]) =>
     `CREATE TRIGGER IF NOT EXISTS sync_rides_moved_${name} AFTER ${on} ON rides BEGIN ${rows.map((r) => mark(r, ["moves", bike, month])).join(" ")} END`),
+  // A lent vehicle: when it is taken, given back or loses its signal. Not every position.
+  ...[["added", "INSERT", ["NEW"]], ["changed", "UPDATE OF status, signal, rider_name, expires_at", ["NEW"]], ["removed", "DELETE", ["OLD"]]].map(([name, on, rows]) =>
+    `CREATE TRIGGER IF NOT EXISTS sync_shares_${name} AFTER ${on} ON shares BEGIN ${rows.map((r) => mark(r, ["shares", bike, "''"])).join(" ")} END`),
   // The newest reading and the newest trips of a bike are asked for on every change.
   "CREATE INDEX IF NOT EXISTS idx_readings_bike_odo ON readings (bike_id, odo_m, reading_at)",
   "CREATE INDEX IF NOT EXISTS idx_rides_bike_start ON rides (bike_id, start_at)",
@@ -155,7 +158,7 @@ export const ALERT_DEPS = [...over(ANY, ["bikes", "readings", "moves", "document
 
 const ANSWERS = [
   [/^\/api\/dashboard$/, (b) => [
-    ...ALERT_DEPS, ...over(b, ["rides", "fuel", "bills", "expenses", "jobs", "income"]), ...over("-", ["conflicts", "config", "integrations"]),
+    ...ALERT_DEPS, ...over(b, ["rides", "fuel", "bills", "expenses", "jobs", "income", "shares"]), ...over("-", ["conflicts", "config", "integrations"]),
   ]],
   [/^\/api\/alerts$/, () => ALERT_DEPS],
   // With pages it holds trips only; earlier app versions read everything of a month.

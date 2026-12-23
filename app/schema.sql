@@ -105,6 +105,8 @@ CREATE TABLE IF NOT EXISTS rides (
   trace_deleted_at TEXT,
   track_polyline TEXT,
   stats_json TEXT,
+  rider_name TEXT,
+  gap_m INTEGER,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   FOREIGN KEY (bike_id) REFERENCES bikes(id) ON DELETE CASCADE
@@ -468,4 +470,3 @@ CREATE TABLE IF NOT EXISTS income_entries (
 
 CREATE INDEX IF NOT EXISTS idx_income_bike_date ON income_entries(bike_id, business_date);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_income_client_id ON income_entries(client_id) WHERE client_id IS NOT NULL;
-

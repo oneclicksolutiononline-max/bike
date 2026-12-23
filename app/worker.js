@@ -7,6 +7,7 @@ import {
 import { OLD_TOKENS_UNTIL, SESSION_DAYS } from "./sessions.js";
 import { handleAdmin } from "./admin.js";
 import { handleGet } from "./get.js";
+import { hashOf, isToken } from "./shares.js";
 import { PAID_PAGE, PAY_PAGE, PAY_SCRIPT, handlePlan, handleWebhook } from "./plans.js";
 export { UserData } from "./user_data.js";
 
@@ -430,6 +431,33 @@ async function handleAuth(request, env, path, method) {
 
 const page = (html, csp) => new Response(html, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "Content-Security-Policy": csp } });
 
+// ---------- Whoever has a lent vehicle ----------
+const lenders = new Map();
+/** Whose records a link belongs to. It is asked every few seconds during a trip, so it is remembered for a minute. */
+async function lenderOf(env, token) {
+  const hash = await hashOf(token), known = lenders.get(hash);
+  if (known && known.until > Date.now()) return known;
+  const row = await env.DB.prepare("SELECT v.user_id, u.first_name FROM vehicle_links v JOIN users u ON u.id = v.user_id WHERE v.hash = ?").bind(hash).first();
+  if (lenders.size > 500) lenders.clear();
+  if (!row) return null;
+  const found = { ...row, until: Date.now() + 60000 };
+  lenders.set(hash, found);
+  return found;
+}
+
+async function handleRider(request, env, path, method) {
+  const what = { "GET /api/ride": "state", "POST /api/ride/start": "start", "POST /api/ride/fixes": "fixes" }[`${method} ${path}`];
+  if (!what) return errRes("Not found", 404);
+  const token = request.headers.get("X-Ride") || "", lender = isToken(token) ? await lenderOf(env, token) : null;
+  if (!lender) {
+    if (!(await checkRateLimit(env, `ride:${clientIp(request)}`, 60, WINDOW_SEC)).allowed) return errRes(TOO_MANY, 429);
+    return errRes("This link is over.", 410, { gone: true });
+  }
+  const said = method === "POST" ? await request.json().catch(() => ({})) : { key: request.headers.get("X-Ride-Phone") };
+  const body = JSON.stringify({ key: said?.key, name: said?.name, now: said?.now, fixes: said?.fixes, signal: said?.signal, token, owner: lender.first_name });
+  return env.USERS.get(env.USERS.idFromName(lender.user_id)).fetch(new Request(`https://bike-api/internal/rider/${what}`, { method: "POST", headers: { "X-Internal-User": lender.user_id }, body }));
+}
+
 async function handleProfile(request, env, user, method) {
   if (method === "PUT") {
     const p = readProfile(await request.json());
@@ -496,6 +524,7 @@ export default {
       }
       if (path === "/api/health" && method === "GET") return jsonRes({ ok: true, service: "bike-api", ts: nowIso() });
       if (path.startsWith("/api/auth/")) return await handleAuth(request, env, path, method);
+      if (path === "/api/ride" || path.startsWith("/api/ride/")) return await handleRider(request, env, path, method);
       if (path === "/api/pay/cashfree" && method === "POST") return await handleWebhook(request, withKeys(env));
 
       const session = await sessionOf(request, env);

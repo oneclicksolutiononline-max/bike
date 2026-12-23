@@ -13,6 +13,7 @@ import '../utils.dart';
 import '../widgets/ios_ui.dart';
 import '../widgets/words.dart';
 import 'modals.dart' show showBikeSheet;
+import 'plan_screens.dart' show allow;
 
 /// Every phone this account is signed in on.
 class DevicesScreen extends StatefulWidget {
@@ -161,6 +162,7 @@ class _BackupScreenState extends State<BackupScreen> {
   }
 
   Future<void> _make() async {
+    if (!await allow(context, widget.store.plans, 'backup')) return;
     if (!await _sure() || !mounted) return;
     final password = await _askPassword(context, twice: true);
     if (password == null) return;

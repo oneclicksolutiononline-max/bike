@@ -14,6 +14,7 @@ import 'motion.dart';
 import 'words.dart';
 import '../l10n/tongue.dart';
 import '../layout.dart';
+import '../state/plans.dart';
 
 typedef GeoPoint = ({double lat, double lng});
 
@@ -41,9 +42,16 @@ class MapLooks {
       chosen.value = MapLook.values[i];
   }
 
-  static MapLook of(BuildContext context) =>
-      chosen.value ??
-      (context.palette.isDark ? MapLook.satellite : MapLook.map);
+  static MapLook of(BuildContext context) {
+    final want = chosen.value ??
+        (context.palette.isDark ? MapLook.satellite : MapLook.map);
+    return may(want) ? want : MapLook.map;
+  }
+
+  /// Whether the plan has this look of the map.
+  static bool may(MapLook v) =>
+      v == MapLook.map ||
+      (Plans.now?.may(v == MapLook.satellite ? 'satellite' : 'maps3d') ?? true);
 
   static Future<void> choose(MapLook v) async {
     chosen.value = v;
@@ -68,7 +76,7 @@ class MapLookPicker extends StatelessWidget {
           decoration: BoxDecoration(
               color: p.glass, borderRadius: BorderRadius.circular(22)),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
-            for (final v in MapLook.values)
+            for (final v in MapLook.values.where(MapLooks.may))
               Semantics(
                 button: true,
                 selected: v == now,

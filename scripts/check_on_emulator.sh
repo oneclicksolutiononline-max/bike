@@ -26,4 +26,4 @@ adb shell dumpsys meminfo "$APP" | grep -E "TOTAL PSS|TOTAL RSS" || true
 adb uninstall "$APP"
 
 cd flutter_app
-flutter drive --release --driver=test_driver/integration_test.dart --target=integration_test/plugins_test.dart -d emulator-5554
+flutter drive --release --driver=test_driver/integration_test.dart --use-application-binary=../out/plugins.apk --target=integration_test/plugins_test.dart -d emulator-5554

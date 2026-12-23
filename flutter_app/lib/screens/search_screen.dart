@@ -7,7 +7,6 @@ import '../state/bike_store.dart';
 import '../theme.dart';
 import '../utils.dart';
 import '../widgets/ios_ui.dart';
-import 'api_integrations_screen.dart';
 import 'garage_screens.dart';
 import 'language_screen.dart';
 import 'profile_screen.dart';
@@ -17,6 +16,7 @@ import 'trip_detail_screen.dart';
 import '../widgets/words.dart';
 import '../l10n/tongue.dart';
 import '../layout.dart';
+import 'admin/admin_screen.dart';
 
 Future<void> openSearch(BuildContext context,
         {required BikeStore store,
@@ -175,13 +175,16 @@ class _SearchScreenState extends State<SearchScreen> {
       open: (c) => pushPage(
           c, 'My details', ProfileScreen(account: widget.account, store: store))
     ),
-    if (widget.account.isOwner)
+    if (widget.account.isAdmin)
       (
-        icon: Icons.key_rounded,
-        title: 'API keys',
-        words: 'claude google maps connect',
-        open: (c) => pushPage(c, 'API keys',
-            ApiIntegrationsScreen(api: store.api, email: widget.account.email))
+        icon: CupertinoIcons.gauge,
+        title: 'Admin',
+        words: 'costs money people plans prices api keys claude google storage',
+        open: (c) => pushPage(
+            c,
+            'Admin',
+            AdminScreen(
+                api: store.api, account: widget.account, bikeId: store.bikeId))
       ),
     (
       icon: CupertinoIcons.globe,

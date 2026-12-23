@@ -14,6 +14,7 @@ import '../../widgets/words.dart';
 import '../../l10n/tongue.dart';
 import '../../widgets/freshness.dart';
 import '../../layout.dart';
+import '../plan_screens.dart' show allow;
 
 /// Distance per bar for the chart, chosen to suit the period.
 ({List<double> values, List<String> labels}) reportBuckets(
@@ -245,9 +246,10 @@ class ReportsTab extends StatelessWidget {
   void _export(BuildContext context, AppLocalizations l) {
     final report = store.report!;
     final name = store.bike?['name']?.toString() ?? 'Bike';
-    Future<void> run(BuildContext ctx,
+    Future<void> run(BuildContext ctx, String feature,
         Future<void> Function(Map<String, dynamic>, String) export) async {
       Navigator.pop(ctx);
+      if (!await allow(context, store.plans, feature)) return;
       try {
         await export(report, name);
       } catch (e) {
@@ -265,11 +267,11 @@ class ReportsTab extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             FilledButton(
-                onPressed: () => run(ctx, ExportService.shareExcel),
+                onPressed: () => run(ctx, 'excel', ExportService.shareExcel),
                 child: Text(l.exportExcel)),
             const SizedBox(height: 10),
             OutlinedButton(
-                onPressed: () => run(ctx, ExportService.printPdf),
+                onPressed: () => run(ctx, 'pdf', ExportService.printPdf),
                 child: Text(l.exportPdf)),
             const SizedBox(height: 12),
             Text(l.privacyOmitNote,

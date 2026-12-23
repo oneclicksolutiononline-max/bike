@@ -10,8 +10,6 @@ import '../../theme.dart';
 import '../../widgets/ios_ui.dart';
 import '../../widgets/motion.dart';
 import '../../widgets/profile_header.dart';
-import '../ai_assistant_screen.dart';
-import '../api_integrations_screen.dart';
 import '../app_lock_screen.dart';
 import '../garage_screens.dart';
 import '../language_screen.dart';
@@ -25,6 +23,8 @@ import '../records_check_screens.dart';
 import '../account_screens.dart';
 import '../../services/ai_consent.dart';
 import '../../layout.dart';
+import '../admin/admin_screen.dart';
+import '../plan_screens.dart';
 
 /// The person first, then their bike and papers, then the app's settings.
 class ProfileTab extends StatefulWidget {
@@ -151,6 +151,7 @@ class _ProfileTabState extends State<ProfileTab> {
           widget.gps,
           AppLock.enabled,
           AppLock.after,
+          store.plans,
         ]),
         builder: (context, _) {
           final p = context.palette;
@@ -290,6 +291,20 @@ class _ProfileTabState extends State<ProfileTab> {
         ],
       ]),
       const SizedBox(height: 14),
+      if (store.plans.worthShowing)
+        Section(children: [
+          RowTile(
+              icon: CupertinoIcons.star,
+              title: 'My plan',
+              value: store.plans.current == null
+                  ? store.plans.trial != null
+                      ? 'Try it free'
+                      : 'None'
+                  : own('${store.plans.current!['name']}'),
+              chevron: true,
+              onTap: () => pushPage(
+                  context, 'My plan', MyPlanScreen(plans: store.plans))),
+        ]),
       Section(children: [
         RowTile(
             icon: CupertinoIcons.moon,
@@ -376,30 +391,21 @@ class _ProfileTabState extends State<ProfileTab> {
             onTap: () => pushPage(
                 context, 'Backup and restore', BackupScreen(store: store))),
       ]),
-      if (account.isOwner)
+      if (account.isAdmin)
         Section(
-          footer:
-              'Only you see this. Everyone who uses My Bike uses these keys.',
+          footer: 'Only you see this.',
           children: [
             RowTile(
-                icon: Icons.key_outlined,
-                title: 'API keys',
+                icon: CupertinoIcons.gauge,
+                title: 'Admin',
+                subtitle: 'Costs, plans, people and keys',
                 chevron: true,
                 onTap: () => pushPage(
                     context,
-                    'API keys',
-                    ApiIntegrationsScreen(
-                        api: store.api, email: account.email))),
-            RowTile(
-                icon: CupertinoIcons.sparkles,
-                title: 'Sufi: model and limit',
-                chevron: true,
-                onTap: () => pushPage(
-                    context,
-                    'Sufi settings',
-                    AiAssistantScreen(
+                    'Admin',
+                    AdminScreen(
                         api: store.api,
-                        email: account.email,
+                        account: account,
                         bikeId: store.bikeId))),
           ],
         ),

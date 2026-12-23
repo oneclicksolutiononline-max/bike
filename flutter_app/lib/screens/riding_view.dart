@@ -57,7 +57,8 @@ class _RidingViewState extends State<RidingView> {
         ? (lat: gps.lastLat!, lng: gps.lastLng!)
         : null;
     final goal = gps.destination;
-    final guided = hasGoogleMap && goal != null;
+    final guided =
+        hasGoogleMap && goal != null && store.plans.may('navigation');
     return Stack(fit: StackFit.expand, children: [
       if (here && guided)
         GuidedMap(

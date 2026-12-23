@@ -204,6 +204,54 @@ class ExportService {
     await Share.shareXFiles([XFile(path)], text: 'My Bike Report — $bikeName');
   }
 
+  /// A receipt for one payment, with what was really paid.
+  static Future<pw.Document> receipt(Map<String, dynamic> x,
+      {required String plan}) async {
+    final font = pw.Font.ttf(await rootBundle.load('assets/fonts/Inter.ttf'));
+    final doc =
+        pw.Document(theme: pw.ThemeData.withFont(base: font, bold: font));
+    final back = (x['refunded_paise'] as num?) ?? 0;
+    final at = DateTime.tryParse('${x['paid_at']}')?.toLocal();
+    doc.addPage(pw.Page(
+      pageFormat: PdfPageFormat.a5,
+      build: (_) => pw.Column(
+        crossAxisAlignment: pw.CrossAxisAlignment.start,
+        children: [
+          pw.Text('My Bike', style: const pw.TextStyle(fontSize: 22)),
+          pw.Text('Receipt ${x['receipt_no']}'),
+          if (x['mode'] == 'sandbox')
+            pw.Text('TEST. No money was taken.',
+                style: const pw.TextStyle(color: PdfColors.red)),
+          pw.SizedBox(height: 20),
+          for (final (a, b) in [
+            ('Plan', plan),
+            ('Paid on', at == null ? '' : Fmt.date(Fmt.ymd(at))),
+            ('Paid by', 'UPI AutoPay'),
+            ('Payment number', '${x['id']}'),
+            ('Amount', Fmt.rs(x['amount_paise'] as num)),
+            if (back > 0) ('Given back', Fmt.rs(back)),
+          ])
+            pw.Padding(
+              padding: const pw.EdgeInsets.symmetric(vertical: 4),
+              child: pw.Row(
+                  mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                  children: [pw.Text(a), pw.Text(b)]),
+            ),
+        ],
+      ),
+    ));
+    return doc;
+  }
+
+  static Future<void> shareReceipt(Map<String, dynamic> x,
+      {required String plan}) async {
+    final doc = await receipt(x, plan: plan);
+    AppLock.excuseOnce();
+    await Printing.sharePdf(
+        bytes: await doc.save(),
+        filename: 'my-bike-receipt-${x['receipt_no']}.pdf');
+  }
+
   static Future<void> printPdf(
       Map<String, dynamic> report, String bikeName) async {
     final doc = await buildPdf(report, bikeName);

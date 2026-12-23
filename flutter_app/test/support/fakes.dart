@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'package:intl/intl.dart';
 import 'package:my_bike/api_client.dart';
@@ -26,6 +27,15 @@ class FakeApi extends BikeApi {
   bool offline = false;
   final Map<String, Map<String, dynamic>> bodies = {};
   final Map<String, ApiResult> replies = {};
+
+  /// Answers of the real server about made-up people (make-app-samples.mjs).
+  static final Map<String, dynamic> business =
+      jsonDecode(File('test/support/business.json').readAsStringSync())
+          as Map<String, dynamic>;
+
+  /// Which of the sample plans this person has: 'plan paid', 'plan trial',
+  /// 'plan none', or nothing.
+  String plan = '';
 
   Map<String, dynamic> _reply(String path, Map<String, dynamic> body) {
     if (path == '/api/rides/start') {
@@ -187,7 +197,28 @@ class FakeApi extends BikeApi {
     return replies[path] ?? ApiResult(200, true, _reply(path, body ?? {}));
   }
 
+  /// With which proof each change was sent.
+  final proofs = <String>[];
+  @override
+  Future<ApiResult> sendWithExtraHeaders(String method, String path,
+      {Map<String, dynamic>? body,
+      required Map<String, String> extraHeaders,
+      String? idemKey}) async {
+    proofs.add('$method $path ${extraHeaders['X-Step-Up-Token']}');
+    bodies[path] = body ?? const {};
+    return replies[path] ?? ApiResult(200, true, const {'ok': true});
+  }
+
   Map<String, dynamic> _body(String path) {
+    if (path == '/api/plan') return business[plan] ?? const {'ok': true};
+    if (path.startsWith('/api/admin/') ||
+        path.startsWith('/api/integrations')) {
+      final p = path.split('?').first;
+      return (business[p.startsWith('/api/admin/users/')
+              ? '/api/admin/person'
+              : p] as Map<String, dynamic>?) ??
+          const {'ok': false};
+    }
     if (path.startsWith('/api/search')) {
       final q = Uri.parse(path).queryParameters['q']!.toLowerCase();
       return {

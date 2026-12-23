@@ -14,6 +14,7 @@ import '../services/sync_engine.dart';
 import 'package:uuid/uuid.dart';
 import '../services/ai_consent.dart';
 import '../layout.dart';
+import 'plan_screens.dart' show allow;
 
 const _docTypes = {
   'RC': 'Registration (RC)',
@@ -42,6 +43,9 @@ Future<void> openDocumentSheet(BuildContext context, BikeStore store,
     {Map<String, dynamic>? renew}) async {
   final bike = store.bike;
   if (bike == null) return;
+  if (!await allow(context, store.plans, 'documents') || !context.mounted) {
+    return;
+  }
   final l = AppLocalizations.of(context);
   var type = _docTypes.containsKey(renew?['doc_type'])
       ? renew!['doc_type'].toString()
@@ -187,6 +191,9 @@ Future<void> openServiceSheet(BuildContext context, BikeStore store) async {
   final entry = const Uuid().v4();
   final bike = store.bike;
   if (bike == null) return;
+  if (!await allow(context, store.plans, 'reminders') || !context.mounted) {
+    return;
+  }
   final l = AppLocalizations.of(context);
   final title = TextEditingController();
   final date = TextEditingController();

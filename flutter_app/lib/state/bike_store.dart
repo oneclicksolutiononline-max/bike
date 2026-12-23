@@ -7,6 +7,7 @@ import '../data/answer_cache.dart';
 import '../services/notification_service.dart';
 import '../services/sync_engine.dart';
 import '../utils.dart';
+import 'plans.dart';
 
 /// How far what a page shows can be trusted.
 enum Freshness {
@@ -49,6 +50,9 @@ class BikeStore extends ChangeNotifier {
   final VoidCallback? onSessionExpired;
 
   BikeStore({required this.api, required this.sync, this.onSessionExpired});
+
+  /// What this person's plan opens.
+  late final plans = Plans(api);
 
   String? bikeId;
   String lastPurpose = 'personal';
@@ -152,6 +156,7 @@ class BikeStore extends ChangeNotifier {
     await sync.refreshCounts();
     await refresh();
     startLive();
+    unawaited(plans.load());
   }
 
   void startLive() {
@@ -551,6 +556,7 @@ class BikeStore extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    plans.dispose();
     stopLive();
     status.dispose();
     super.dispose();

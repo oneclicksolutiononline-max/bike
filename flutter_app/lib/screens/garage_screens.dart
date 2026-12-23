@@ -12,6 +12,7 @@ import 'garage_sheets.dart';
 import 'modals.dart';
 import '../widgets/words.dart';
 import '../l10n/tongue.dart';
+import 'plan_screens.dart' show allow;
 
 /// List row for one alert; opens the page where it can be dealt with.
 Widget alertTile(BuildContext context, BikeStore store, Map a) {
@@ -124,8 +125,12 @@ class VehiclesScreen extends StatelessWidget {
         title: 'Vehicles',
         trailing: _AddButton(
             tooltip: tr(l.addBikeBtn),
-            onPressed: () =>
-                openBikeSheet(context, store.api, onSaved: store.refresh)),
+            onPressed: () async {
+              if (await allow(context, store.plans, 'bikes') &&
+                  context.mounted) {
+                await openBikeSheet(context, store.api, onSaved: store.refresh);
+              }
+            }),
         children: [
           if (store.bikes.isEmpty)
             EmptyState(

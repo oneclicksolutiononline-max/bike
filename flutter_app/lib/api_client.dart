@@ -57,6 +57,14 @@ class BikeApi {
     if (n != null) cache.hear(n);
   }
 
+  /// Rise when the admin changed what this person may do, and when there are
+  /// new numbers for the admin's pages.
+  final plansChanged = ValueNotifier(0), adminNews = ValueNotifier(0);
+  void _alsoTell(News n) {
+    if (n.changed?.contains('-|plan|') ?? true) plansChanged.value++;
+    if (n.changed?.contains('-|admin|') ?? false) adminNews.value++;
+  }
+
   /// Asks which records changed since the last time, not for the records.
   /// Used when there is no live connection. Returns null when it cannot be
   /// reached, otherwise whether anything changed.
@@ -68,7 +76,9 @@ class BikeApi {
     final n = News.fromJson(r.data);
     if (n == null) return null;
     _checkedAt = DateTime.now();
-    return cache.hear(n).news;
+    final news = cache.hear(n).news;
+    if (news) _alsoTell(n);
+    return news;
   }
 
   // ---------- Live connection ----------
@@ -135,6 +145,7 @@ class BikeApi {
     _live = ws;
     _tries = 0;
     final heard = cache.hear(n);
+    if (heard.news) _alsoTell(n);
     if (heard.gap) unawaited(check().then((_) => _onChange?.call()));
     if (heard.news) _onChange?.call();
   }

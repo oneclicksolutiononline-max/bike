@@ -430,9 +430,11 @@ export async function planPage(DB, policy, { userId, isAdmin, used, mode }) {
   const names = Object.fromEntries(((await DB.prepare("SELECT id, name FROM plans").all()).results || []).map((p) => [p.id, p.name]));
   const pays = (await DB.prepare("SELECT id, kind, amount_paise, status, failure, paid_at, due_at, created_at, refunded_paise, receipt_no, mode, subscription_id FROM payments WHERE user_id = ? ORDER BY COALESCE(paid_at, due_at, created_at) DESC LIMIT 60").bind(userId).all()).results || [];
   return {
-    ok: true, enforced: policy.enforced, can_buy: show, test_mode: mode === "sandbox",
+    ok: true, enforced: policy.enforced && !isAdmin, super_admin: isAdmin === true, can_buy: show, test_mode: mode === "sandbox",
     current: tidy(policy.current), next: tidy(policy.next), valid_until: policy.until,
-    features: Object.entries(FEATURES).map(([id, [name, unit]]) => ({ id, name, unit: unit || null, on: !policy.enforced || policy.features[id].on, limit: policy.enforced ? policy.features[id].limit : null, used: used[id] ?? null })),
+    features: Object.entries(FEATURES).map(([id, [name, unit]]) => ({ id, name, unit: unit || null, on: !policy.enforced || isAdmin || policy.features[id].on, limit: policy.enforced && !isAdmin ? policy.features[id].limit : null, used: used[id] ?? null })),
+    // What is left when the plan ends while the phone is offline.
+    without: Object.entries(columnOf(settings.features, "none")).filter(([, f]) => f.on).map(([id]) => id),
     plans: show || (policy.enforced && settings.plans.open) ? catalog.map((p) => ({ ...p, features: columnOf(settings.features, p.id) })) : [],
     trial: settings.trial.on && (!had || had.allowed_again_at) && !policy.current ? { days: settings.trial.days, plans: settings.trial.plans } : null,
     payments: pays,

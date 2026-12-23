@@ -47,8 +47,9 @@ class Account extends ChangeNotifier {
         : n.join();
   }
 
-  /// The owner of My Bike, whose API keys everyone's app uses.
-  bool get isOwner => _user?['admin'] == true;
+  /// The one who runs My Bike. The server checks it for every request; this
+  /// only decides what is shown.
+  bool get isAdmin => _user?['super_admin'] == true;
 
   int get completion => (_user?['completion'] as num?)?.toInt() ?? 0;
   List<String> get missing => [

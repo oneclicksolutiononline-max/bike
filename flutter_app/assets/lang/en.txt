@@ -908,3 +908,528 @@ This update does not run on this phone.
 This update does not match the My Bike on this phone, so Android refused it.
 The downloaded file is damaged. Download it again.
 The download stopped. Check the internet and try again.
+Saved.
+Not up to date. {}
+Admin
+Seen
+Costs this month
+Enter the dollar rate in Costs and bills
+Whole month, about
+People
+Active
+On trial
+Paying
+Income and costs
+Costs and bills
+Prices, invoices, dollar rate
+Limits and warnings
+Payments
+Customers
+Plans and prices
+What each plan opens
+Free trial
+Behind the scenes
+Storage
+Health
+What was done here
+Confirmed by bills
+Estimated: {}
+₹ Rupees
+$ Dollars
+Dollar rate
+Most providers bill in dollars. Without a rate their costs cannot be added up in rupees.
+Not entered yet
+1 dollar = ₹{}
+Since {}
+Bills
+A bill takes the place of the estimate for its days. Enter the invoice, or paste several lines.
+From the provider itself
+Not final
+My Bike: {}%
+Add a bill
+Paste several bills
+Every month or year
+For example the Workers plan or the domain.
+Every year
+Every month
+Until {}
+End this cost?
+It stays in the months it was paid for.
+End today
+Add a regular cost
+Numbers from the providers
+Asked once every night. It needs a key for each, in API keys.
+Cloudflare usage
+Claude costs
+Not asked yet
+Complete until {}
+Ask now
+Up to date.
+List prices
+Read from the providers' own pages. A new price counts from its day on; the days before keep the old one.
+Google price list
+Everywhere else
+Free: {}
+Credit
+Refund
+Correction
+Rupees for 1 dollar
+Counts from
+What it is
+Currency
+Amount without tax
+Tax
+First day
+Last day
+My Bike's part of it, in %
+Bill number
+One bill on each line, in this order:
+Lines
+A line cannot be read.
+{} bills
+Remove this bill?
+Its days are estimated again. The removal is written down under What was done here.
+How often
+New price
+Cheaper in {} steps for more
+New price in dollars for 1,000
+Free units each month
+Where it is written
+Not set
+Megabytes
+Rupees
+Enter 0 for no limit.
+Not known
+Percent
+It is in your contract with Cashfree.
+Stopped until next month
+Set its limit first
+Spending limits
+You are warned at {} percent, here and by email.
+Each month
+Each day
+Claude AI, each month
+Google Maps, each month
+Warn at
+Percent, with commas
+Stop at 100%
+Only what costs money for every use stops, until the month is over. Trips, records and signing in always go on. A provider can still bill a little more, because some of it is counted late.
+Sufi and photo reading
+Map search and routes
+For each person
+You yourself are not held back.
+AI questions a day
+How many
+Map searches a day
+Fees of the payment company
+Used to estimate them until each payment's own fee is known.
+Fee
+Tax on the fee
+Export
+Costs
+Only estimated
+Given back
+Payment fees
+Profit, estimated
+Not yet
+Profit, confirmed
+Margin
+The payment fee is not known yet. Enter it in Limits and warnings.
+Cost per active person
+Cost per paying person
+Used, but without a price
+These are not in the sums. Add a price for them.
+Costs by service
+By service
+Profit
+New people
+Joined
+First payment
+Claude tokens
+Read
+Written
+From the cache
+Google Maps requests
+Routes
+Places
+Addresses
+Records
+Photos and routes
+Cost per person
+Billed
+We had estimated
+Difference
+For other projects
+On the same bill, not counted here
+Asked the provider
+What was used
+Free units are for the whole month and for everything on the same account.
+Free left: {}
+Measured by the provider
+No price
+Trial
+Payment failed
+Stopped, runs out
+Starts later
+Waiting for the bank
+Not set up
+Ended
+Name or email
+Nobody found
+Page {}
+Why
+Person
+Paused since {}
+Left over, about
+Account
+Confirmed
+Not confirmed
+Last here
+Plan
+No plan
+Given by you
+Test
+Trial ends
+Runs until
+Paid
+Not used
+Allowed again
+Used
+What you can do
+Everything is written down with your reason.
+Give a plan for free
+Add days
+Days
+Allow another free trial
+Stop the plan
+AutoPay ends, so nothing more is charged. What is paid for can still be used.
+Open the account
+Pause the account
+They cannot use My Bike until you open it again. Nothing is deleted. Payments go on until you stop the plan.
+What was done
+Basic
+Plus
+Premium
+Give
+Did not go through
+Check of the UPI account, given back
+{} given back
+Give money back
+It goes back to the account it came from. At most {}.
+Give back
+On its way.
+Account paused
+Account opened
+Plan given for free
+Days added
+Another trial allowed
+Plan stopped
+Money given back
+Giving money back was refused
+Plan changed
+Price entered
+Price withdrawn
+Provider price entered
+Dollar rate entered
+Regular cost added
+Regular cost ended
+Bill added
+Bill removed
+Unused files removed
+What plans open was changed
+Sale of plans changed
+Free trial changed
+Limits for each person changed
+Spending limits changed
+Billing settings changed
+Sale
+First add your Cashfree keys in API keys.
+Test keys: only you see the plans, and no money is taken.
+Live keys: payments are real.
+Prices entered
+Sell plans to everyone
+Works with live keys only
+Plans decide what is open
+Off: everyone has everything, as until now
+Let plans decide?
+From now on people without a plan have only what the table gives them. Their records stay readable. You can switch it off again at any time.
+Switch on
+Days of grace after a failed payment
+Days of grace
+A new price is for new customers. Whoever pays already keeps the price they agreed to.
+One person
+{} people
+Not published
+Edit plan
+Description
+What is good about it, one on each line
+Price in rupees
+Normal price
+Offer
+Last day of the offer
+Prices until now
+Withdrawn
+Withdraw
+Enter
+Offer until {}
+Without
+Tap a mark to switch it, and a number to limit how much. The server keeps to this at once.
+Plans do not decide yet, so this table has no effect. Tap a mark to switch it, and a number to limit how much.
+What
+Premium always has everything; only how much can be limited. Reading, correcting and deleting one's own records is always possible.
+Enter 0 for as much as they like.
+A trial begins only after the bank confirms UPI AutoPay. Everyone can have one, once. The first payment comes when it ends.
+Offer a free trial
+How long
+{} days
+With these plans
+What is open during a trial
+Limits for the trial are below.
+The same as in the plan that was chosen.
+Smaller limits during the trial
+Failed
+No payments yet
+They appear here as soon as someone pays.
+Refused
+Messages from Cashfree
+Each one only says that it is time to look; what counts is what Cashfree answers when asked.
+Geocoding
+Server
+Accounts database
+Answers in {} ms
+Photo storage
+Not reachable
+Budgets last looked at
+Nightly check
+{} plans checked, {} reminders sent
+Version
+Database version
+Keys
+Switched off
+AutoPay not confirmed by the bank yet
+Money on its way back
+Tied to your Google account for good. Nobody else can become it.
+You are the Super Admin since
+Every change to plans, prices, people and bills is written down here and cannot be removed.
+Bike photos
+Profile photos
+Meter photos
+GPS points
+Its account is gone
+Sent, but never saved
+No entry uses it
+Looking
+{} files looked at
+Other files
+Everything together
+{} files of {} people
+This month
+Cost this month, estimated
+Where it is
+The free room is for everything on the same Cloudflare account.
+Records of everyone
+Photos, papers and GPS
+Accounts and payments
+Growth
+What it is, by kind
+By person
+{} files
+Files that nothing uses
+Nothing is removed by itself. Before a file is removed the server looks once more whether an entry uses it.
+Look for them
+Choose none
+Choose all
+Remove {} files?
+They cannot be brought back.
+Removed.
+Remove {} files
+Takes payments for plans by UPI AutoPay
+In the Cashfree dashboard: Payment Gateway, Developers, API Keys. Begin with test keys. There, also enter this address for webhooks:
+Client ID
+Secret key
+Measures requests, rows and storage of My Bike
+Make an API token at dash.cloudflare.com with only "Account Analytics: Read". The account ID is on the same page.
+Account ID
+API token
+Reads what Claude really charged
+Make an Admin key at platform.claude.com. If other projects use the same account, give My Bike its own workspace and enter its ID.
+Admin key
+Workspace ID, if there is one
+Live
+Live keys take real money from customers.
+Test keys never take money.
+Payments and real costs
+Switched on
+Off: nobody can use it, and it costs nothing. The key stays.
+The key that shows maps on the phone is part of the app and only works in it. It is changed with a new version, not here.
+1 month
+1 year
+{} months
+every month
+every year
+every {} months
+Your plan has {#} {}.
+{} is not part of your plan.
+Everything you have recorded stays yours, with or without a plan.
+Compare plans
+On
+Waiting for your bank
+Paused in your UPI app
+On hold
+Stopped
+Stop AutoPay?
+Nothing will be charged. Your trial goes on until {}.
+Nothing more will be charged. Your plan goes on until {}.
+Stop AutoPay
+AutoPay is stopped.
+Free trial, {} days left
+The last payment did not go through
+Ends on {}
+Test payment, no money is taken
+Next payment
+My plan
+No plan yet
+What you have recorded stays yours. A plan opens the rest.
+Everything in My Bike is open for you right now.
+On its way
+Approve it in your UPI app. Nothing is active until your bank confirms it.
+Starts on {}
+Check now
+You can also pause or stop it in your UPI app. My Bike never asks for your UPI PIN.
+UPI AutoPay
+AutoPay
+Left for you
+{#} of {#} {}
+Start a free trial
+Renew or change plan
+Change plan
+Your bank has not confirmed it yet.
+AutoPay was not set up.
+Your plan is ready.
+Your plan is ready
+Your plan
+Not offered for this length.
+Offer until {}. Normally {}. You keep the price you start with.
+Try {} days free
+Choose
+Test mode: only you see this page, and no money is taken.
+What is different
+Payments are made by UPI AutoPay through Cashfree. You are told before each one and can stop at any time.
+No
+Your free trial has started
+AutoPay is set up
+AutoPay was not set up
+You can see and stop it in Profile, My plan.
+Nothing was charged. You can try again.
+Approve it in your UPI app and come back. Nothing is active until your bank confirms it.
+{} days free
+From the moment your bank confirms AutoPay.
+Today {}
+Your bank checks the account with it. It is given back.
+Your first payment.
+{} days on top
+For what is left of your present plan.
+Your present plan stays until then.
+Before every payment
+You are told at least a day before. Stop it any time in My plan or in your UPI app.
+I agree to these payments by UPI AutoPay until I stop them.
+Go to my UPI app
+You approve it with your UPI PIN in your own UPI app. My Bike never sees or asks for it.
+Your first payment, then
+The next payment, then
+Try it free
+None
+Only you see this.
+Costs, plans, people and keys
+This can cost money or concern others, so choose your Google account once more.
+Nothing to show for these days yet
+Show the chart
+Show as a table
+This
+1 bike
+bikes
+documents
+searches a day
+a day
+questions a day
+a month
+Finding a route
+Directions while riding
+Trip recording
+Trip history
+Service reminders
+Satellite map
+3D map
+AI analysis
+Reading bills
+Reading documents
+Room for photos
+PDF reports
+Excel reports
+Sharing data
+Expenses
+Bikes
+Email and codes
+Payment gateway
+Domain
+Sufi questions
+Bills and papers read
+Voice entries
+AI analyses
+Maps opened (free)
+Workers requests
+Workers CPU time
+Durable Object requests
+Durable Object duration
+Durable Object rows read
+Durable Object rows written
+Durable Object storage
+D1 rows read
+D1 rows written
+D1 storage
+R2 storage
+R2 writes (Class A)
+R2 reads (Class B)
+Emails sent
+Routes API, two-wheeler
+Places text search
+Places nearby search
+Claude input, {}
+Claude output, {}
+Claude cache written, {}
+Claude cache read, {}
+requests
+rows
+operations
+emails
+destinations
+tokens
+{}: {} of {} ({}%)
+Google Maps this month
+Claude AI this month
+Today costs far more than usual: {}
+This account is paused. Write to My Bike to open it again.
+Sufi and photo reading are paused until next month.
+Map search is paused until next month. Trips are recorded as always.
+That was the most map searches for today. They are back tomorrow.
+This plan is not available right now.
+The price has just changed. Look at it again.
+Add your mobile number in My details first.
+Plans cannot be bought yet.
+The payment page could not be opened. Try again.
+Payments cannot be reached right now. Try again.
+Clear
+{#} questions a day
+{#} searches a day
+{#} a day
+{#} a month
+{#} documents
+{#} requests
+{#} rows
+{#} operations
+{#} emails
+{#} destinations
+{#} tokens
+India
+{} of {} ({}%)
+{} GB

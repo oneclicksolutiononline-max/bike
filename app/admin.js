@@ -73,7 +73,7 @@ async function peopleOf(DB, from, to) {
     WHERE p.mode = 'live' AND p.status = 'paid' AND (p.kind = 'charge' OR p.amount_paise > 100) GROUP BY s.user_id) WHERE day BETWEEN ? AND ? GROUP BY 1`, from, to);
   return {
     total: Number(n.total), active: Number(n.active || 0), suspended: Number(n.suspended || 0),
-    trial: people(live.filter((s) => s.status === "trial" && s.mode === "live")), paid: people(live.filter((s) => s.status !== "trial" && s.mode === "live")), gifts: people(live.filter((s) => s.provider === "manual")),
+    trial: people(live.filter((s) => s.status === "trial" && s.mode === "live")), paid: people(live.filter((s) => s.status !== "trial" && s.mode === "live" && s.provider !== "manual")), gifts: people(live.filter((s) => s.provider === "manual")),
     joined: Object.fromEntries(joined.map((j) => [j.day, Number(j.n)])), first_paid: Object.fromEntries(paying.map((j) => [j.day, Number(j.n)])),
   };
 }

@@ -36,18 +36,28 @@ class Fmt {
 
   static String rs(num? paise) {
     if (paise == null) return '—';
-    return '₹${_num2.format(paise / 100.0)}';
+    return '${_sign(paise)}₹${_num2.format(paise.abs() / 100.0)}';
   }
+
+  static String _sign(num v) => v < 0 ? '−' : '';
 
   static String rsShort(num? paise) {
     if (paise == null) return '—';
-    final v = paise / 100.0;
-    return v % 1 == 0 ? '₹${_rs0.format(v)}' : '₹${_num2.format(v)}';
+    final v = paise.abs() / 100.0;
+    return '${_sign(paise)}₹${(v % 1 == 0 ? _rs0 : _num2).format(v)}';
   }
 
+  /// 12,34,567 as it is, and from ten million on in short.
+  static String count(num v) => v.abs() >= 1e7
+      ? NumberFormat.compact(locale: 'en_US').format(v)
+      : NumberFormat('#,##0', 'en_IN').format(v);
+
   /// Rounded to whole rupees, for headline figures.
-  static String rsWhole(num? paise) =>
-      paise == null ? '—' : '₹${_rs0.format((paise / 100).round())}';
+  static String rsWhole(num? paise) {
+    if (paise == null) return '—';
+    final v = (paise / 100).round();
+    return '${_sign(v)}₹${_rs0.format(v.abs())}';
+  }
 
   static String date(String? ymd) {
     if (ymd == null || ymd.isEmpty) return '—';
@@ -166,7 +176,10 @@ class Fmt {
   static String bytesHuman(int bytes) {
     if (bytes <= 0) return '0 B';
     if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(0)} KB';
-    return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+    final mb = bytes / (1024 * 1024);
+    return mb < 1024
+        ? '${mb.toStringAsFixed(1)} MB'
+        : '${(mb / 1024).toStringAsFixed(1)} GB';
   }
 
   static double? extractOdoFromText(String raw) {

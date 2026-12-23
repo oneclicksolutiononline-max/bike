@@ -22,6 +22,7 @@ import '../widgets/motion.dart';
 import '../widgets/words.dart';
 import '../l10n/tongue.dart';
 import '../layout.dart';
+import 'plan_screens.dart' show allow;
 
 /// Trip, money and planning flows shared by the tabs.
 class RideActions {
@@ -52,7 +53,8 @@ class RideActions {
       {Place? to, RouteOption? way}) async {
     final bike = store.bike;
     if (bike == null || recordingHere) return;
-    if (!await _locationReady(context)) return;
+    if (!await allow(context, store.plans, 'gps')) return;
+    if (!context.mounted || !await _locationReady(context)) return;
     final id = 'lride_${const Uuid().v4()}';
     final at = DateTime.now().toUtc().toIso8601String();
     final body = {
@@ -278,21 +280,39 @@ class RideActions {
           fuelPricePaise: store.fuelPricePaise,
           onSaved: store.refresh));
 
-  void whereTo(BuildContext context, {String? near}) =>
-      pushPage(context, 'Where to?', WhereToScreen(actions: this, near: near));
+  /// Goes on when the plan has [feature]; otherwise says so.
+  Future<void> _if(
+      BuildContext context, String feature, VoidCallback go) async {
+    if (await allow(context, store.plans, feature, riding: recordingHere) &&
+        context.mounted) {
+      go();
+    }
+  }
+
+  void whereTo(BuildContext context, {String? near}) => _if(
+      context,
+      'routes',
+      () => pushPage(
+          context, 'Where to?', WhereToScreen(actions: this, near: near)));
 
   // ---------- Money ----------
   void addFuel(BuildContext context, {Map<String, dynamic>? voice}) =>
-      openFuelForm(context, store, voice: voice);
+      _if(context, 'fuel', () => openFuelForm(context, store, voice: voice));
   void addMaintenance(BuildContext context, {Map<String, dynamic>? voice}) =>
-      openMaintenanceForm(context, store, voice: voice);
-  void addExpense(BuildContext context, {Map<String, dynamic>? voice}) =>
-      openExpenseForm(context, store,
-          voice: voice, rideId: store.openRide?['id']?.toString());
-  void addIncome(BuildContext context, {Map<String, dynamic>? voice}) =>
-      openIncomeForm(context, store,
-          voice: voice, rideId: store.openRide?['id']?.toString());
-  void scanBill(BuildContext context) => scanAnyBill(context, store);
+      _if(context, 'maintenance',
+          () => openMaintenanceForm(context, store, voice: voice));
+  void addExpense(BuildContext context, {Map<String, dynamic>? voice}) => _if(
+      context,
+      'expenses',
+      () => openExpenseForm(context, store,
+          voice: voice, rideId: store.openRide?['id']?.toString()));
+  void addIncome(BuildContext context, {Map<String, dynamic>? voice}) => _if(
+      context,
+      'income',
+      () => openIncomeForm(context, store,
+          voice: voice, rideId: store.openRide?['id']?.toString()));
+  void scanBill(BuildContext context) =>
+      _if(context, 'ocr', () => scanAnyBill(context, store));
 
   /// Everything that can be added, one tap from any tab.
   Future<void> quickAdd(BuildContext context) async {
@@ -381,6 +401,9 @@ class RideActions {
           mileageKmpl: store.mileageKmpl, fuelPricePaise: store.fuelPricePaise);
 
   void voiceEntry(BuildContext context) =>
+      _if(context, 'voice', () => _voiceEntry(context));
+
+  void _voiceEntry(BuildContext context) =>
       openVoiceSheet(context, store.api, onParsed: (p) {
         if (!context.mounted) return;
         switch (p['intent']?.toString()) {

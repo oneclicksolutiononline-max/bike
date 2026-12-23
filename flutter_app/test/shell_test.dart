@@ -433,8 +433,16 @@ void main() {
     final list = find.byType(Scrollable).hitTestable().first;
     await t.scrollUntilVisible(find.text('Sign out'), 200, scrollable: list);
     expect(find.text('API keys', skipOffstage: false), findsNothing);
-    await app.account.set({...sampleUser, 'admin': true});
+    // The owner of My Bike has them behind Admin; anyone else has no Admin.
+    expect(find.text('Admin', skipOffstage: false), findsNothing);
+    await app.account.set({...sampleUser, 'super_admin': true});
     await t.pumpAndSettle();
+    await t.scrollUntilVisible(find.text('Admin'), -200, scrollable: list);
+    await t.pumpAndSettle();
+    await t.tap(find.text('Admin').hitTestable());
+    await t.pumpAndSettle();
+    await t.scrollUntilVisible(find.text('API keys'), 200,
+        scrollable: find.byType(Scrollable).hitTestable().first);
     expect(find.text('API keys', skipOffstage: false), findsOneWidget);
     await t.pumpWidget(const SizedBox());
   });

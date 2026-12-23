@@ -5,6 +5,7 @@ import '../services/maps_service.dart';
 import '../theme.dart';
 import 'ios_ui.dart';
 import 'ride_map.dart';
+import '../state/plans.dart';
 
 /// What is still ahead.
 typedef Ahead = ({int sec, int metres});
@@ -149,6 +150,7 @@ class _GuidedMapState extends State<GuidedMap> {
         _ => 'Directions could not start.',
       });
     }
+    Plans.used('navigation');
     await _sound();
     await GoogleMapsNavigator.startGuidance();
     await _follow();

@@ -1646,3 +1646,11 @@ You are here
 {} km away
 Near me
 Entered by hand, because the trip was not started in the app.
+"Where to?" finds a place from two letters, by voice too, with Home, Work and petrol beside it
+Forgot to start a trip? Enter only the km: petrol and cost are worked out for you
+Share stands beside the slider
+Your page is at the top now: tap your photo beside the alerts
+The heading stays in its place while you scroll
+Rode without starting the trip? Tap here and enter the km. Petrol and cost are worked out, and you can add a remark.
+Type two letters or say the place, and it is found. Home, Work and the nearest petrol are one tap away.
+It is up here now. Your details, your bike and all settings are in it, as before. Tap it.

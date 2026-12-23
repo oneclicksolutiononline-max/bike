@@ -79,6 +79,10 @@ class _HomeShellState extends State<HomeShell>
   late final _arrive = AnimationController(
       vsync: this, duration: const Duration(milliseconds: 280), value: 1);
   static const _count = 5;
+
+  /// The person's page: opened by their photo, not by the bar of tabs.
+  static const _person = 4;
+  int _before = 0;
   static const _updateCheckEvery = Duration(minutes: 30);
 
   late final BikeStore _store = BikeStore(
@@ -374,6 +378,7 @@ class _HomeShellState extends State<HomeShell>
     }
     if (!stillness(context)) _arrive.forward(from: 0);
     setState(() {
+      _before = _tab;
       _tab = i;
       _built.add(i);
     });
@@ -390,7 +395,8 @@ class _HomeShellState extends State<HomeShell>
     if (nav != null && nav.canPop()) {
       await nav.maybePop();
     } else if (_tab != 0) {
-      _select(0);
+      // The person's page is opened from another one, and goes back to it.
+      _select(_tab == _person ? _before : 0);
     } else {
       await SystemNavigator.pop();
     }
@@ -439,6 +445,13 @@ class _HomeShellState extends State<HomeShell>
       },
       child: ShellActions(
         askSufi: _askSufi,
+        person: _PersonButton(
+            account: widget.account,
+            updater: widget.updater,
+            onTap: () {
+              HapticFeedback.selectionClick();
+              _goTo(_person);
+            }),
         search: (c) => openSearch(c,
             store: _store,
             actions: _actions,
@@ -478,16 +491,13 @@ class _HomeShellState extends State<HomeShell>
             mainAxisSize: MainAxisSize.min,
             children: [
               ListenableBuilder(
-                listenable: Listenable.merge(
-                    [widget.updater, widget.account, RidingView.clear]),
+                listenable: RidingView.clear,
                 // A trip has the screen; its line, pulled up, brings the tabs.
                 builder: (_, __) => _tab == 0 && RidingView.clear.value
                     ? const SizedBox(width: double.infinity)
                     : _TabBar(
-                        account: widget.account,
                         index: _tab,
-                        labels: titles,
-                        badgeOnLast: widget.updater.availableUpdate != null,
+                        labels: titles.sublist(0, _person),
                         onTap: _select,
                         onAdd: _add,
                       ),
@@ -500,6 +510,35 @@ class _HomeShellState extends State<HomeShell>
   }
 }
 
+/// The person's photo at the end of every heading. A dot says that an update
+/// waits on their page.
+class _PersonButton extends StatelessWidget {
+  final Account account;
+  final UpdaterService updater;
+  final VoidCallback onTap;
+  const _PersonButton(
+      {required this.account, required this.updater, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) => GuideTarget(
+        id: 'tab_profile',
+        child: Pressable(
+          key: const ValueKey('person'),
+          label: 'Profile',
+          onTap: onTap,
+          child: ListenableBuilder(
+            listenable: Listenable.merge([account, updater]),
+            builder: (_, __) => Badge(
+              isLabelVisible: updater.availableUpdate != null,
+              smallSize: 11,
+              backgroundColor: BikeColors.primary,
+              child: Avatar(account: account, size: 44),
+            ),
+          ),
+        ),
+      );
+}
+
 /// Floating capsule of tabs with a separate button for adding things.
 class _TabBar extends StatelessWidget {
   static const _icons = [
@@ -507,20 +546,16 @@ class _TabBar extends StatelessWidget {
     CupertinoIcons.map_fill,
     CupertinoIcons.arrow_right_arrow_left,
     CupertinoIcons.chart_bar_fill,
-    CupertinoIcons.person_fill,
   ];
 
-  final Account account;
+  /// Past the last label when the person's page is open.
   final int index;
   final List<String> labels;
-  final bool badgeOnLast;
   final ValueChanged<int> onTap;
   final VoidCallback onAdd;
   const _TabBar(
-      {required this.account,
-      required this.index,
+      {required this.index,
       required this.labels,
-      required this.badgeOnLast,
       required this.onTap,
       required this.onAdd});
 
@@ -613,25 +648,22 @@ class _TabBar extends StatelessWidget {
           final before = share.take(index).fold<double>(0, (a, b) => a + b);
           return Stack(
             children: [
-              AnimatedPositionedDirectional(
-                duration: const Duration(milliseconds: 320),
-                curve: Curves.easeOutCubic,
-                start: before,
-                top: 0,
-                bottom: 0,
-                width: share[index],
-                child: DecoratedBox(
-                    decoration: BoxDecoration(
-                        color: p.isDark ? Colors.white : BikeColors.lightText,
-                        borderRadius: BorderRadius.circular(27))),
-              ),
+              if (index < labels.length)
+                AnimatedPositionedDirectional(
+                  duration: const Duration(milliseconds: 320),
+                  curve: Curves.easeOutCubic,
+                  start: before,
+                  top: 0,
+                  bottom: 0,
+                  width: share[index],
+                  child: DecoratedBox(
+                      decoration: BoxDecoration(
+                          color: p.isDark ? Colors.white : BikeColors.lightText,
+                          borderRadius: BorderRadius.circular(27))),
+                ),
               Row(children: [
                 for (int i = 0; i < labels.length; i++)
-                  SizedBox(
-                      width: share[i],
-                      child: i == labels.length - 1
-                          ? GuideTarget(id: 'tab_profile', child: _item(i, p))
-                          : _item(i, p)),
+                  SizedBox(width: share[i], child: _item(i, p)),
               ]),
             ],
           );
@@ -652,19 +684,7 @@ class _TabBar extends StatelessWidget {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Badge(
-              isLabelVisible: badgeOnLast && i == labels.length - 1,
-              smallSize: 8,
-              backgroundColor: BikeColors.primary,
-              // The last tab is the person: their own photo, once there is one.
-              child: i == labels.length - 1 && account['photo_key'] != null
-                  ? Container(
-                      padding: const EdgeInsets.all(1.5),
-                      decoration:
-                          BoxDecoration(color: c, shape: BoxShape.circle),
-                      child: Avatar(account: account, size: 20))
-                  : Icon(_icons[i], size: 21, color: c),
-            ),
+            Icon(_icons[i], size: 21, color: c),
             const SizedBox(height: 3),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 4),

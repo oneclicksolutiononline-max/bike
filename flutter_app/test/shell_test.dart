@@ -30,7 +30,10 @@ Future<TestApp> _open(WidgetTester t, [FakeApi? api]) async {
 Finder _tab(String label) => find.text(label).hitTestable().last;
 
 Future<void> _tapTab(WidgetTester t, String label) async {
-  await t.tap(_tab(label));
+  // The person's page opens from the photo in the heading.
+  await t.tap(label == 'Profile'
+      ? find.byKey(const ValueKey('person')).hitTestable()
+      : _tab(label));
   await t.pumpAndSettle();
 }
 
@@ -133,14 +136,40 @@ void main() {
   testWidgets('a tab keeps its page; tapping it again returns to its root',
       (t) async {
     await _open(t);
-    await _tapTab(t, 'Profile');
-    await _openDocuments(t);
-    await t.pumpAndSettle();
     await _tapTab(t, 'Trips');
-    await _tapTab(t, 'Profile');
-    expect(find.text('Insurance policy').hitTestable(), findsOneWidget);
-    await _tapTab(t, 'Profile');
-    expect(find.text('Insurance policy').hitTestable(), findsNothing);
+    await t.tap(find.textContaining('Baner → Hinjawadi').hitTestable());
+    await t.pumpAndSettle();
+    expect(find.text('Purpose').hitTestable(), findsOneWidget);
+    await _tapTab(t, 'Home');
+    await _tapTab(t, 'Trips');
+    expect(find.text('Purpose').hitTestable(), findsOneWidget);
+    await _tapTab(t, 'Trips');
+    expect(find.text('Purpose').hitTestable(), findsNothing);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('headings stay while the page moves, with the person in them',
+      (t) async {
+    await _open(t);
+    final person = find.byKey(const ValueKey('person')).hitTestable();
+    // Not in the bar of tabs any more.
+    expect(find.text('Profile'), findsNothing);
+    for (final tab in ['Home', 'Trips', 'Transactions', 'Reports']) {
+      if (tab != 'Home') await _tapTab(t, tab);
+      final name = find.text(tab == 'Home' ? 'Shine 125' : tab).hitTestable();
+      final at = (t.getTopLeft(name.first), t.getTopLeft(person));
+      await t.drag(find.byType(CustomScrollView).hitTestable().last,
+          const Offset(0, -420));
+      await t.pumpAndSettle();
+      expect((t.getTopLeft(name.first), t.getTopLeft(person)), at, reason: tab);
+    }
+    // Back from the person's page is where one came from.
+    await t.tap(person);
+    await t.pumpAndSettle();
+    expect(find.text('Asha Patil').hitTestable(), findsOneWidget);
+    await _back(t);
+    expect(find.text('Income').hitTestable(), findsWidgets);
+    expect(find.text('Asha Patil').hitTestable(), findsNothing);
     await t.pumpWidget(const SizedBox());
   });
 
@@ -770,17 +799,17 @@ void main() {
       await t.tapAt(const Offset(200, 200));
       await t.pumpAndSettle();
       expect(find.textContaining('1 / '), findsOneWidget);
-      for (final n in [2, 3]) {
+      for (final n in [2, 3, 4]) {
         await t.tap(find.text('Next'));
         await lit(t, n);
       }
       await t.tapAt(t.getCenter(find.byWidgetPredicate(
           (w) => w is GuideTarget && w.id == 'tab_profile')));
-      await lit(t, 4);
-      expect(find.textContaining('4 / '), findsOneWidget);
+      await lit(t, 5);
+      expect(find.textContaining('5 / '), findsOneWidget);
       expect(find.text('Asha Patil'), findsOneWidget);
       await _back(t);
-      expect(find.textContaining('4 / '), findsNothing);
+      expect(find.textContaining('5 / '), findsNothing);
       // Nothing about the admin for anyone else.
       expect(
           WhatsNew.steps(admin: false).where((s) => s.target.contains('admin')),

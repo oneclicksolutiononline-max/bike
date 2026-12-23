@@ -57,7 +57,7 @@ void main() {
     await app.signIn();
     await t.pumpWidget(app.widget);
     await t.pumpAndSettle();
-    await t.tap(find.text('Profile').hitTestable());
+    await t.tap(find.byKey(const ValueKey('person')).hitTestable());
     await t.pumpAndSettle();
     await t.drag(
         find.byType(Scrollable).hitTestable().first, const Offset(0, -300));
@@ -94,7 +94,9 @@ void main() {
       await t.pumpWidget(app.widget);
       await t.pumpAndSettle();
       for (final tab in ['Trips', 'Transactions', 'Reports', 'Profile']) {
-        await t.tap(find.text(tr(tab)).hitTestable().last);
+        await t.tap(tab == 'Profile'
+            ? find.byKey(const ValueKey('person')).hitTestable()
+            : find.text(tr(tab)).hitTestable().last);
         await t.pumpAndSettle();
         await t.drag(
             find.byType(Scrollable).hitTestable().first, const Offset(0, -500));

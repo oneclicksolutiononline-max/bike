@@ -68,7 +68,9 @@ void main() {
 
       await through('home');
       for (final x in ['Trips', 'Transactions', 'Reports', 'Profile']) {
-        await t.tap(find.text(tr(x)).hitTestable().last);
+        await t.tap(x == 'Profile'
+            ? find.byKey(const ValueKey('person')).hitTestable()
+            : find.text(tr(x)).hitTestable().last);
         await t.pumpAndSettle();
         await through(x);
       }

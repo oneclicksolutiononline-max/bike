@@ -28,7 +28,6 @@ class BikeHero extends StatelessWidget {
 
   /// Stands at the end of that line.
   final Widget? beside;
-  final Widget header;
   final Widget action;
   final VoidCallback? onTapBike;
 
@@ -43,10 +42,12 @@ class BikeHero extends StatelessWidget {
     this.todayM,
     this.note,
     this.beside,
-    required this.header,
     required this.action,
     this.onTapBike,
   });
+
+  /// Room for the heading, which stands above the page and does not move.
+  static const heading = 52.0;
 
   String get _figure =>
       rangeKm != null ? '${rangeKm!.round()}' : Fmt.km(todayM ?? 0);
@@ -190,7 +191,7 @@ class BikeHero extends StatelessWidget {
       ),
       padding: EdgeInsets.fromLTRB(12, top, 12, 12),
       child: Column(children: [
-        header,
+        const SizedBox(height: heading),
         SizedBox(
           width: 372 * k,
           height: 300 * k,
@@ -247,7 +248,7 @@ class BikeHero extends StatelessWidget {
     return Padding(
       padding: EdgeInsets.fromLTRB(12, top, 12, 6),
       child: Column(children: [
-        header,
+        const SizedBox(height: heading),
         SizedBox(
           width: 372 * k,
           height: 318 * k,
@@ -352,11 +353,6 @@ class BikeHero extends StatelessWidget {
               ),
             ),
           ),
-          Positioned(
-              left: 12,
-              right: 12,
-              top: top,
-              child: Theme(data: BikeTheme.dark(), child: header)),
           Positioned(
             left: 12,
             right: 12,

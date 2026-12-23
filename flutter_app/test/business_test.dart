@@ -54,7 +54,7 @@ void main() {
           .set({...sampleUser, 'admin': true, 'super_admin': boss});
       await t.pumpWidget(app.widget);
       await t.pumpAndSettle();
-      await t.tap(find.text('Profile').hitTestable().last);
+      await t.tap(find.byKey(const ValueKey('person')).hitTestable());
       await t.pumpAndSettle();
       for (var i = 0; i < 6; i++) {
         await t.drag(find.byType(CustomScrollView).hitTestable().last,

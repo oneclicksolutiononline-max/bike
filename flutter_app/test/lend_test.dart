@@ -94,7 +94,10 @@ void main() {
     // Its owner can still ride.
     expect(find.text('Slide to start'), findsOneWidget);
 
-    await t.ensureVisible(find.text('Send again'));
+    // To the middle: the heading of Home stands over the top of the page.
+    await Scrollable.ensureVisible(t.element(find.text('Send again')),
+        alignment: .5);
+    await t.pumpAndSettle();
     await t.tap(find.text('Send again'));
     await t.pumpAndSettle();
     expect(shared.length, 2);

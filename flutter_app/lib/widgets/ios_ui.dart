@@ -63,15 +63,54 @@ class AppPage extends StatelessWidget {
     if (shell == null) return trailing;
     return Row(mainAxisSize: MainAxisSize.min, children: [
       if (trailing != null) trailing!,
-      if (ModalRoute.of(context)?.isFirst ?? false)
-        IconButton(
-            tooltip: tr('Search'),
-            onPressed: () => shell.search(context),
-            icon: Icon(CupertinoIcons.search,
-                size: 23, color: context.palette.text)),
       const SizedBox(width: 2),
       const SufiButton(size: 34),
     ]);
+  }
+
+  /// The heading of a tab: it stays where it is while the page moves.
+  Widget? _tabHeading(BuildContext context) {
+    final shell = ShellActions.maybeOf(context);
+    if (shell == null || !(ModalRoute.of(context)?.isFirst ?? false)) {
+      return null;
+    }
+    return SliverPersistentHeader(
+      pinned: true,
+      delegate: _Heading(
+        top: MediaQuery.paddingOf(context).top,
+        color: context.palette.bg,
+        line: context.palette.separator,
+        child: Row(children: [
+          Expanded(
+            child: Semantics(
+              header: true,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: AlignmentDirectional.centerStart,
+                child: Text(title,
+                    textScaler: MediaQuery.textScalerOf(context)
+                        .clamp(maxScaleFactor: 1.2),
+                    style: const TextStyle(
+                        fontSize: Type.title,
+                        letterSpacing: -1,
+                        fontWeight: FontWeight.w700)),
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          if (trailing != null) trailing!,
+          IconButton(
+              tooltip: tr('Search'),
+              onPressed: () => shell.search(context),
+              icon: Icon(CupertinoIcons.search,
+                  size: 23, color: context.palette.text)),
+          const SizedBox(width: 2),
+          const SufiButton(size: 38),
+          const SizedBox(width: 9),
+          shell.person,
+        ]),
+      ),
+    );
   }
 
   @override
@@ -89,15 +128,16 @@ class AppPage extends StatelessWidget {
         physics: const BouncingScrollPhysics(
             parent: AlwaysScrollableScrollPhysics()),
         slivers: [
-          CupertinoSliverNavigationBar(
-            previousPageTitle: _back(context),
-            largeTitle: largeTitle ?? Text(title),
-            middle: largeTitle != null ? Text(title) : null,
-            alwaysShowMiddle: false,
-            trailing: _actions(context),
-            border: null,
-            backgroundColor: context.palette.bg.withValues(alpha: 0.85),
-          ),
+          _tabHeading(context) ??
+              CupertinoSliverNavigationBar(
+                previousPageTitle: _back(context),
+                largeTitle: largeTitle ?? Text(title),
+                middle: largeTitle != null ? Text(title) : null,
+                alwaysShowMiddle: false,
+                trailing: _actions(context),
+                border: null,
+                backgroundColor: context.palette.bg.withValues(alpha: 0.85),
+              ),
           if (onRefresh != null)
             CupertinoSliverRefreshControl(onRefresh: onRefresh),
           SliverPadding(
@@ -117,6 +157,35 @@ class AppPage extends StatelessWidget {
       ),
     );
   }
+}
+
+class _Heading extends SliverPersistentHeaderDelegate {
+  final double top;
+  final Color color, line;
+  final Widget child;
+  const _Heading(
+      {required this.top,
+      required this.color,
+      required this.line,
+      required this.child});
+
+  @override
+  double get minExtent => top + 56;
+  @override
+  double get maxExtent => top + 56;
+
+  @override
+  Widget build(BuildContext context, double shrink, bool over) => Container(
+      height: maxExtent,
+      decoration: BoxDecoration(
+          color: color,
+          border:
+              Border(bottom: BorderSide(color: over ? line : color, width: 1))),
+      padding: EdgeInsets.fromLTRB(16, top, 16, 0),
+      child: child);
+
+  @override
+  bool shouldRebuild(_Heading old) => true;
 }
 
 /// A summary and its list side by side.

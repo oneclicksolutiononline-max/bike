@@ -180,20 +180,43 @@ class _HomeTabState extends State<HomeTab> {
         },
       );
 
-  Widget _page(BuildContext context) => CustomScrollView(
-        key: const ValueKey('parked'),
+  Widget _page(BuildContext context) {
+    final pad = MediaQuery.paddingOf(context);
+    return Stack(key: const ValueKey('parked'), children: [
+      CustomScrollView(
         controller: widget.scroll,
         physics: const BouncingScrollPhysics(
             parent: AlwaysScrollableScrollPhysics()),
         slivers: [
-          CupertinoSliverRefreshControl(onRefresh: store.refresh),
+          CupertinoSliverRefreshControl(
+              onRefresh: store.refresh,
+              // Under the heading, which does not move.
+              builder: (c, mode, pulled, trigger, extent) =>
+                  Transform.translate(
+                      offset: Offset(0, pad.top + BikeHero.heading),
+                      child:
+                          CupertinoSliverRefreshControl.buildRefreshIndicator(
+                              c, mode, pulled, trigger, extent))),
           SliverPadding(
-            padding: EdgeInsets.only(
-                bottom: MediaQuery.paddingOf(context).bottom + 8),
+            padding: EdgeInsets.only(bottom: pad.bottom + 8),
             sliver: SliverList.list(children: _body(context)),
           ),
         ],
-      );
+      ),
+      Positioned(
+        left: 0,
+        right: 0,
+        top: 0,
+        child: _Heading(
+            scroll: widget.scroll,
+            // The person's own picture goes up to the top of the screen.
+            onPhoto: store.dash != null &&
+                store.bike?['photo_key'] != null &&
+                !Room.of(context).two,
+            child: _header(context)),
+      ),
+    ]);
+  }
 
   Widget _header(BuildContext context) => Builder(builder: (context) {
         final p = context.palette;
@@ -268,6 +291,10 @@ class _HomeTabState extends State<HomeTab> {
                       () => pushPage(
                           context, 'Alerts', AlertsScreen(store: store))),
                 )),
+            if (ShellActions.maybeOf(context) case final shell?) ...[
+              const SizedBox(width: 8),
+              shell.person,
+            ],
           ]),
         );
       });
@@ -288,11 +315,11 @@ class _HomeTabState extends State<HomeTab> {
   List<Widget> _body(BuildContext context) {
     final l = AppLocalizations.of(context);
     Widget inset(List<Widget> children) => Padding(
-          padding:
-              EdgeInsets.fromLTRB(12, MediaQuery.paddingOf(context).top, 12, 0),
+          padding: EdgeInsets.fromLTRB(
+              12, MediaQuery.paddingOf(context).top + BikeHero.heading, 12, 0),
           child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [_header(context), ...children]),
+              children: children),
         );
     if (store.dash == null) {
       return [
@@ -314,7 +341,6 @@ class _HomeTabState extends State<HomeTab> {
       return [
         BikeHero(
           api: store.api,
-          header: _header(context),
           todayM: 0,
           action: FilledButton(
             onPressed: () =>
@@ -350,18 +376,19 @@ class _HomeTabState extends State<HomeTab> {
       odoM: store.currentOdoM,
       todayM: dash['today_completed_m'] as num?,
       note: _lastUse(),
-      beside: TextButton(
-        style: TextButton.styleFrom(
-            minimumSize: const Size(0, 40),
-            padding: EdgeInsets.zero,
-            textStyle: const TextStyle(
-                fontFamily: BikeTheme.fontFamily,
-                fontSize: Type.small,
-                fontWeight: FontWeight.w600)),
-        onPressed: () => widget.actions.forgotTrip(context),
-        child: const Text('Forgot to start?'),
-      ),
-      header: _header(context),
+      beside: GuideTarget(
+          id: 'home_forgot',
+          child: TextButton(
+            style: TextButton.styleFrom(
+                minimumSize: const Size(0, 40),
+                padding: EdgeInsets.zero,
+                textStyle: const TextStyle(
+                    fontFamily: BikeTheme.fontFamily,
+                    fontSize: Type.small,
+                    fontWeight: FontWeight.w600)),
+            onPressed: () => widget.actions.forgotTrip(context),
+            child: const Text('Forgot to start?'),
+          )),
       action: Column(children: [
         Row(children: [
           Expanded(
@@ -394,7 +421,10 @@ class _HomeTabState extends State<HomeTab> {
           Expanded(
             child: Padding(
               padding: EdgeInsets.fromLTRB(
-                  4, MediaQuery.paddingOf(context).top + 12, 12, 0),
+                  4,
+                  MediaQuery.paddingOf(context).top + BikeHero.heading + 8,
+                  12,
+                  0),
               child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: rest),
@@ -432,62 +462,65 @@ class _HomeTabState extends State<HomeTab> {
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: Column(children: [
-        Panel(
-          margin: EdgeInsets.zero,
-          padding: EdgeInsets.zero,
-          child: Column(children: [
-            Row(children: [
-              Expanded(
-                child: Pressable(
-                  onTap: () => widget.actions.whereTo(context, typing: true),
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(18, 18, 8, 18),
-                    child: Row(children: [
-                      Icon(CupertinoIcons.search, size: 23, color: p.text),
-                      const SizedBox(width: 13),
-                      const Expanded(
-                        child: Text('Where to?',
-                            style: TextStyle(
-                                fontSize: Type.section,
-                                letterSpacing: -.5,
-                                fontWeight: FontWeight.w700)),
-                      ),
-                    ]),
+        GuideTarget(
+          id: 'home_where',
+          child: Panel(
+            margin: EdgeInsets.zero,
+            padding: EdgeInsets.zero,
+            child: Column(children: [
+              Row(children: [
+                Expanded(
+                  child: Pressable(
+                    onTap: () => widget.actions.whereTo(context, typing: true),
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(18, 18, 8, 18),
+                      child: Row(children: [
+                        Icon(CupertinoIcons.search, size: 23, color: p.text),
+                        const SizedBox(width: 13),
+                        const Expanded(
+                          child: Text('Where to?',
+                              style: TextStyle(
+                                  fontSize: Type.section,
+                                  letterSpacing: -.5,
+                                  fontWeight: FontWeight.w700)),
+                        ),
+                      ]),
+                    ),
                   ),
                 ),
+                IconButton(
+                    tooltip: tr('Say the place'),
+                    constraints:
+                        const BoxConstraints.tightFor(width: 48, height: 48),
+                    onPressed: () =>
+                        widget.actions.whereTo(context, listening: true),
+                    icon: Icon(CupertinoIcons.mic, size: 22, color: p.muted)),
+                const SizedBox(width: 6),
+              ]),
+              DecoratedBox(
+                decoration: BoxDecoration(border: Border(top: line)),
+                child: IntrinsicHeight(
+                  child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(child: _shortcut('home')),
+                        VerticalDivider(
+                            width: 1, thickness: 1, color: p.separator),
+                        Expanded(child: _shortcut('work')),
+                        VerticalDivider(
+                            width: 1, thickness: 1, color: p.separator),
+                        Expanded(
+                            child: _short(
+                                Icons.local_gas_station_outlined,
+                                'Petrol',
+                                'Near me',
+                                () => widget.actions
+                                    .whereTo(context, near: 'gas_station'))),
+                      ]),
+                ),
               ),
-              IconButton(
-                  tooltip: tr('Say the place'),
-                  constraints:
-                      const BoxConstraints.tightFor(width: 48, height: 48),
-                  onPressed: () =>
-                      widget.actions.whereTo(context, listening: true),
-                  icon: Icon(CupertinoIcons.mic, size: 22, color: p.muted)),
-              const SizedBox(width: 6),
             ]),
-            DecoratedBox(
-              decoration: BoxDecoration(border: Border(top: line)),
-              child: IntrinsicHeight(
-                child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Expanded(child: _shortcut('home')),
-                      VerticalDivider(
-                          width: 1, thickness: 1, color: p.separator),
-                      Expanded(child: _shortcut('work')),
-                      VerticalDivider(
-                          width: 1, thickness: 1, color: p.separator),
-                      Expanded(
-                          child: _short(
-                              Icons.local_gas_station_outlined,
-                              'Petrol',
-                              'Near me',
-                              () => widget.actions
-                                  .whereTo(context, near: 'gas_station'))),
-                    ]),
-              ),
-            ),
-          ]),
+          ),
         ),
         if (best != null) ...[
           const SizedBox(height: 10),
@@ -923,5 +956,44 @@ class _LocationOff extends StatelessWidget {
             ),
           );
         },
+      );
+}
+
+/// The name and the buttons on top of Home. They stay while the page moves,
+/// and get a ground of their own once something passes under them.
+class _Heading extends StatelessWidget {
+  final ScrollController scroll;
+  final bool onPhoto;
+  final Widget child;
+  const _Heading(
+      {required this.scroll, required this.onPhoto, required this.child});
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: scroll,
+        builder: (context, child) {
+          final at = scroll.positions.lastOrNull;
+          final over = at != null && at.hasPixels && at.pixels > 4;
+          final p = context.palette;
+          final light = onPhoto && !over;
+          return AnnotatedRegion<SystemUiOverlayStyle>(
+            value: p.isDark || light
+                ? SystemUiOverlayStyle.light
+                : SystemUiOverlayStyle.dark,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 180),
+              padding: EdgeInsets.fromLTRB(
+                  12, MediaQuery.paddingOf(context).top, 12, 0),
+              decoration: BoxDecoration(
+                  color: p.bg.withValues(alpha: over ? 1 : 0),
+                  border: Border(
+                      bottom: BorderSide(
+                          color: p.separator.withValues(alpha: over ? 1 : 0)))),
+              child:
+                  light ? Theme(data: BikeTheme.dark(), child: child!) : child,
+            ),
+          );
+        },
+        child: child,
       );
 }

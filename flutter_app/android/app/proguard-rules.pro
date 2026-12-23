@@ -2,7 +2,10 @@
 -keep class com.mybike.my_bike.** { *; }
 
 # Text recognition: only the Latin model is in the app; the plugin names the others too.
--keep class com.google.mlkit.vision.text.** { *; }
+# Its parts are found by the names in the manifest when the app starts; without one of them
+# the app does not open at all.
+-keep class * implements com.google.firebase.components.ComponentRegistrar { *; }
+-keep class com.google.mlkit.** { *; }
 -keep class com.google.android.gms.internal.mlkit_vision_text** { *; }
 -dontwarn com.google.mlkit.vision.text.chinese.**
 -dontwarn com.google.mlkit.vision.text.devanagari.**

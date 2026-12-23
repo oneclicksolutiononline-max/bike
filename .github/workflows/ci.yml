@@ -103,14 +103,21 @@ jobs:
             echo; echo "| part of arm64.apk | MB |"; echo "|---|---|"
             unzip -lv out/arm64.apk | awk 'NF==8 && $8!="Name" && $1 ~ /^[0-9]+$/ {n=$8; k="other"; if(n ~ /^lib\//){k=n} else if(n ~ /\.dex$/){k="dex"} else if(n=="resources.arsc"||n ~ /^res\//){k="resources"} else if(n ~ /^assets\//){k="assets"} s[k]+=$3} END{for(k in s) if (s[k]>50000) printf "| %s | %.2f |\n",k,s[k]/1048576}' | sort -t'|' -k3 -rn
           } | tee -a "$GITHUB_STEP_SUMMARY"
+      # Lint calls something that Java has only from 21 on.
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: 'temurin'
+          java-version: '21'
       - name: Android lint and unit tests
         working-directory: flutter_app/android
         run: ./gradlew :app:lintRelease :app:testDebugUnitTest --console=plain
       - name: Allow the emulator to use KVM
+        if: ${{ !cancelled() }}
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - name: Install, upgrade and use the plugins
+        if: ${{ !cancelled() }}
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: 34

@@ -11,10 +11,20 @@ why() {
   grep -E "$APP|AndroidRuntime|flutter|DEBUG  |libc    " "out/$1.log" | tail -120 || true
   exit 1
 }
+# What every process of the app wrote, also one that has died. Android's own apps
+# write such errors too, and those say nothing about this one.
+ours() {
+  awk -v app="$APP" '
+    NR == FNR { if (match($0, /am_proc_start: \[[0-9]+,[0-9]+,[0-9]+,/)) { split(substr($0, RSTART, RLENGTH), a, ","); if (index($0, "," app ",") || index($0, "," app ":")) pid[a[2]] = 1 } next }
+    $3 in pid { print; n++ }
+    END { exit n ? 0 : 1 }' "$1" "$1"
+}
 alive() {
   sleep 12
   adb shell pidof "$APP" > /dev/null || why "$1" "the app is not running"
-  if adb logcat -d | grep -E "FATAL EXCEPTION|ClassNotFoundException|NoSuchMethodError|MissingPluginException"; then why "$1" "errors"; fi
+  adb logcat -d -b all > out/now.log
+  ours out/now.log > out/ours.log || why "$1" "no process of the app is in the log"
+  if grep -E "FATAL EXCEPTION|Fatal signal|ClassNotFoundException|NoSuchMethodError|MissingPluginException" out/ours.log; then why "$1" "errors"; fi
   adb exec-out screencap -p > "out/$1.png"
 }
 start() { adb logcat -c; adb shell am start -W -n "$APP/.MainActivity" | grep -E "TotalTime|Status"; }

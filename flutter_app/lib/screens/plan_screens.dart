@@ -110,12 +110,15 @@ class _MyPlanScreenState extends State<MyPlanScreen> {
 
   Future<void> _stop(Map sub) async {
     final trial = sub['status'] == 'trial';
-    final until = _day(trial ? sub['trial_ends_at'] : sub['period_end']);
+    final ends = trial ? sub['trial_ends_at'] : sub['period_end'];
+    final until = _day(ends);
     if (!await confirmDialog(context,
         title: 'Stop AutoPay?',
-        message: trial
-            ? 'Nothing will be charged. Your trial goes on until $until.'
-            : 'Nothing more will be charged. Your plan goes on until $until.',
+        message: ends == null
+            ? 'Nothing more will be charged.'
+            : trial
+                ? 'Nothing will be charged. Your trial goes on until $until.'
+                : 'Nothing more will be charged. Your plan goes on until $until.',
         action: 'Stop AutoPay',
         destructive: true)) {
       return;
@@ -185,6 +188,10 @@ class _MyPlanScreenState extends State<MyPlanScreen> {
         listenable: plans,
         builder: (context, _) {
           final now = plans.current, next = plans.next;
+          final others = [
+            for (final x in plans.autopays)
+              if (now == null || now['gift'] == true || x['id'] != now['id']) x
+          ];
           final limits = [
             for (final f in plans.features)
               if (plans.enforced && f['limit'] != null && f['on'] == true) f
@@ -249,6 +256,18 @@ class _MyPlanScreenState extends State<MyPlanScreen> {
                                       : null,
                                   onTap: _busy ? null : () => _stop(now)),
                           ]),
+                    // Whatever can still take money can be stopped here.
+                    if (others.isNotEmpty)
+                      Section(header: 'Other AutoPay', children: [
+                        for (final x in others)
+                          RowTile(
+                              title: own('${x['name']}'),
+                              subtitle:
+                                  '${tr(autopayText(x['autopay']))}, ${exactRs(x['amount_paise'] as num?)}',
+                              value: 'Stop',
+                              chevron: true,
+                              onTap: _busy ? null : () => _stop(x)),
+                      ]),
                     if (limits.isNotEmpty)
                       Section(header: 'Left for you', children: [
                         for (final f in limits)
@@ -586,6 +605,8 @@ class _AgreeScreenState extends State<AgreeScreen> with WidgetsBindingObserver {
       'plan_id': widget.planId,
       'months': widget.months,
       'price_id': _q!['price_id'],
+      // The server compares it with what it would take now.
+      'agree': _q!['agree'],
       'agreed': true
     });
     if (!mounted) return;

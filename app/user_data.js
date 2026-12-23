@@ -2,7 +2,7 @@
 import { handleUserRequest, errRes, jsonRes, logEvent, toIstDateStr } from "./user_api.js";
 import { USER_SCHEMA } from "./user_schema.js";
 import { SUFI_SCHEMA } from "./sufi.js";
-import { SESSION_SCHEMA, Sessions } from "./sessions.js";
+import { OLD_TOKENS_UNTIL, SESSION_SCHEMA, Sessions } from "./sessions.js";
 import { Hub, isHub } from "./hub.js";
 import { wakeHub } from "./admin.js";
 import { DEFAULTS, FEATURES, columnOf, featureFor, gatewayOf, paidService, planPage, policyOf } from "./plans.js";
@@ -74,7 +74,6 @@ const TRUST_MS = 10 * 60 * 1000;
 // A key the owner changes reaches everyone else within this time.
 const KEYS_MS = 5 * 60 * 1000;
 // Until then phones that have not been given a session of their own yet stay signed in.
-const OLD_TOKENS_UNTIL = Date.parse("2027-04-01");
 // Requests of one person in a minute. A phone needs a handful.
 const MOST_IN_A_MINUTE = 600;
 // What someone may do is read again this often; a change by the admin arrives at once.
@@ -101,6 +100,7 @@ export class UserData {
     this.sessionChecks = 0;
     this.sessions = new Sessions(state.storage.sql);
     this.minute = { at: 0, n: 0 };
+    this.held = new Map();
     this.answers = new Lru(60, 6e6);
     this.parts = new Lru(160, 6e6);
     this.version = String(env.VERSION?.id || "dev").slice(0, 8);
@@ -285,14 +285,15 @@ export class UserData {
       if (!f.on) return upgrade(`${name} is not part of your plan.`);
       if (f.limit !== null) {
         const sql = this.state.storage.sql, one = (q) => Number(sql.exec(q).toArray()[0].n);
-        const used = period ? this.meter.used(feature, period === "day" ? day : day.slice(0, 7))
+        const used = period ? this.meter.used(feature, period === "day" ? day : day.slice(0, 7)) + (this.held.get(feature) || 0)
           : feature === "bikes" ? one("SELECT COUNT(*) AS n FROM bikes WHERE is_active = 1")
             : feature === "documents" ? one("SELECT COUNT(*) AS n FROM documents WHERE is_current = 1")
               : feature === "storage" ? one("SELECT COALESCE(SUM(size_bytes), 0) / 1000000 AS n FROM media_files") : 0;
         if (used >= f.limit) return upgrade(`Your plan has ${f.limit} ${FEATURES[feature][1]}.`);
       }
     }
-    if (feature === "routes" && !admin && this.meter.used("maps", day) >= policy.limits.maps_per_user_day) return errRes("That was the most map searches for today. They are back tomorrow.", 429);
+    const most = policy.limits.maps_per_user_day;
+    if (feature === "routes" && !admin && most !== null && this.meter.used("maps", day) + (this.held.get("routes") || 0) >= most) return errRes("That was the most map searches for today. They are back tomorrow.", 429);
     return null;
   }
 
@@ -539,11 +540,30 @@ export class UserData {
       }
       return jsonRes({ ok: true });
     }
+    // Without its key an AutoPay could not be stopped any more.
+    if (request.method === "DELETE" && /^\/api\/integrations\/cashfree(_test)?$/.test(path) && !keys.ownerKeys) {
+      const n = await this.env.DB.prepare("SELECT COUNT(*) AS n FROM subscriptions WHERE provider = 'cashfree' AND mode = ? AND autopay IN ('active', 'paused', 'on_hold')").bind(path.endsWith("_test") ? "sandbox" : "live").first().catch(() => null);
+      if (n?.n) return errRes("People still pay with this key. Switch it off instead.", 409);
+    }
     let feature = featureFor(path, request.method);
     const service = paidService(path);
     if (service && policy.stopped.includes(service)) return errRes(service === "claude" ? "Sufi and photo reading are paused until next month." : "Map search is paused until next month. Trips are recorded as always.", 503, { paused: true });
-    const no = feature && this.refuse(policy, feature, admin);
+    // Counted from the start, so that many at the same moment cannot all be the last one.
+    const mine = [], ask = (f) => {
+      const no = this.refuse(policy, f, admin);
+      if (!no) { mine.push(f); this.held.set(f, (this.held.get(f) || 0) + 1); }
+      return no;
+    };
+    const no = feature && ask(feature);
     if (no) return no;
+    try {
+      return await this.run(request, url, { policy, admin, media, keys, feature: () => feature, may: (f) => ask((feature = f)) });
+    } finally {
+      for (const f of mine) this.held.set(f, this.held.get(f) - 1);
+    }
+  }
+
+  async run(request, url, { policy, admin, media, keys, feature, may }) {
     const make = () => handleUserRequest(request, {
       DB: this.db,
       MEDIA: media,
@@ -555,14 +575,14 @@ export class UserData {
       limits: policy.limits,
       navigation: admin || !policy.enforced || policy.features.navigation.on,
       // Known only once the request has been read.
-      may: (f) => this.refuse(policy, (feature = f), admin),
+      may,
       ...keys,
     });
     if (request.method === "GET") {
       const deps = depsOf(url, toIstDateStr(null));
       if (deps) return this.answer(request, url, deps, make);
       const res = await make();
-      if (res.ok && feature) this.wasUsed(feature);
+      if (res.ok && feature()) this.wasUsed(feature());
       return res;
     }
     this.writing++;
@@ -574,7 +594,7 @@ export class UserData {
       // Also after a failure: whatever was saved before it counts.
       news = this.settle();
     }
-    if (res.ok && feature) this.wasUsed(feature);
+    if (res.ok && feature()) this.wasUsed(feature());
     const out = new Response(res.body, res);
     out.headers.set("X-Data-Tag", this.globalTag());
     if (news) {

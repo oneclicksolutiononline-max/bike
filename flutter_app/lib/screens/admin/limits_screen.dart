@@ -53,19 +53,21 @@ class LimitsScreen extends StatelessWidget {
                 },
               );
           Widget number(String title, String setting, String key, Map from,
-                  String label) =>
+                  String label,
+                  {bool none = false}) =>
               RowTile(
                 title: title,
-                value: '${from[key]}',
+                value: from[key] == null ? 'Not set' : '${from[key]}',
                 chevron: true,
                 onTap: () async {
                   final v = await askFor(context, title, label,
                       number: true,
-                      start: '${from[key]}',
+                      start: '${from[key] ?? 0}',
+                      help: none ? 'Enter 0 for no limit.' : null,
                       check: (t) => int.tryParse(t) == null ? 'number' : null);
                   if (v != null) {
-                    await page.change(
-                        'PUT', 'settings/$setting', {key: int.parse(v)});
+                    await page.change('PUT', 'settings/$setting',
+                        {key: none && int.parse(v) == 0 ? null : int.parse(v)});
                   }
                 },
               );
@@ -158,7 +160,8 @@ class LimitsScreen extends StatelessWidget {
                   number('AI questions a day', 'limits', 'ai_per_user_day', l,
                       'How many'),
                   number('Map searches a day', 'limits', 'maps_per_user_day', l,
-                      'How many'),
+                      'How many',
+                      none: true),
                 ]),
             Section(
                 header: 'Fees of the payment company',

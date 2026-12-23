@@ -23,7 +23,7 @@ const t = await setupEnv(), { accounts, env } = t, today = todayIst();
 env.ADMIN_ADDRESS = createHash("sha256").update("admin@example.com").digest("hex");
 accounts.exec("UPDATE users SET email = 'admin@example.com', google_sub = 'g', email_proven = 1, first_name = 'Meera', surname = 'Kulkarni', phone = '9876543210', created_at = '2026-10-02T06:00:00.000Z' WHERE legacy = 1");
 const cookie = `majhi_bike_session=${encodeURIComponent(await signToken({ role: "user", uid: "usr_owner", sv: 1, exp: 4e9 }, SECRET))}`;
-const headers = { "X-Step-Up-Token": await signToken({ scope: "credentials_write", uid: "usr_owner", exp: 4e9 }, SECRET) };
+const headers = { "X-Step-Up-Token": await signToken({ scope: "credentials_write", by: "google", uid: "usr_owner", exp: 4e9 }, SECRET) };
 const boss = async (m, p, body) => { const r = await callApi(env, m, p, { cookie, headers, body }); if (r.status >= 300) throw new Error(`${m} ${p}: ${r.text}`); return r.json; };
 const people = [];
 for (const [i, n] of ["Asha", "Ravi", "Sana", "Vikram"].entries()) people.push(await newPerson(t, `${n.toLowerCase()}@example.com`, n).then((p) => (accounts.prepare("UPDATE users SET created_at = ? WHERE id = ?").run(new Date(Date.now() - (i + 1) * 5 * 864e5).toISOString(), p.id), p)));
@@ -51,7 +51,7 @@ for (const day of daysOf(first, today)) {
   const use = { "claude.in:claude-opus-5-6": 40000 + any(90000), "claude.out:claude-opus-5-6": 4000 + any(16000), "claude.cache_read:claude-opus-5-6": any(200000), "google.routes": 150 + any(400), "google.places_text": any(200), "google.navigation": any(90), "google.geocode": any(40), "cf.worker.requests": 3000 + any(4000), "cf.do.requests": 3000 + any(4000), "cf.sql.read": 40000 + any(90000), "cf.sql.written": 900 + any(900), "cf.r2.a": any(60), "cf.r2.b": any(400), "cf.email": any(12), "ai.sufi": 8 + any(30), "ai.ocr": any(14), "google.map_loads": any(200) };
   for (const [m, u] of Object.entries(use)) accounts.prepare("INSERT INTO usage_total VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET units = units + excluded.units").run(day, m, u);
   const k = daysOf(first, day).length;
-  accounts.prepare("INSERT OR REPLACE INTO storage_daily VALUES (?, ?, ?, ?, 5)").run(day, 4e6 + k * 9e4, 3e7 + k * 2.1e6, 6e5 + k * 2e3);
+  accounts.prepare("INSERT OR REPLACE INTO storage_daily (day, db_bytes, media_bytes, d1_bytes, people) VALUES (?, ?, ?, ?, 5)").run(day, 4e6 + k * 9e4, 3e7 + k * 2.1e6, 6e5 + k * 2e3);
 }
 for (const [i, p] of [...people, { id: "usr_owner" }].entries()) {
   for (const [m, u] of [["ai.sufi", 40 + i * 9], ["claude.in:claude-opus-5-6", 200000 + i * 120000], ["claude.out:claude-opus-5-6", 40000 + i * 9000], ["google.routes", 300 + i * 80]]) accounts.prepare("INSERT OR REPLACE INTO usage_user VALUES (?, ?, ?, ?)").run(today.slice(0, 7), p.id, m, u);
@@ -63,7 +63,7 @@ await boss("POST", "/api/admin/bills", { service: "cloudflare", kind: "invoice",
 // Two paying, one on trial, one waiting for the bank.
 let pay = 5000;
 const buy = async (p, plan_id, months, then) => {
-  const r = await callApi(env, "POST", "/api/plan/subscribe", { cookie: p.cookie, body: { plan_id, months, agreed: true } }), s = subs.get(r.json.id);
+  const r = await callApi(env, "POST", "/api/plan/subscribe", { cookie: p.cookie, body: { plan_id, months, agreed: true, agree: (await callApi(env, "POST", "/api/plan/quote", { cookie: p.cookie, body: { plan_id, months } })).json.agree } }), s = subs.get(r.json.id);
   then(s, s.body.plan_details.plan_amount);
   await callApi(env, "POST", "/api/plan/check", { cookie: p.cookie, body: { id: r.json.id } });
 };

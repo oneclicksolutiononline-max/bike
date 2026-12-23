@@ -55,7 +55,8 @@ export const DEFAULTS = {
   plans: { enforced: false, grace_days: 3, open: false },
   trial: { on: false, days: 7, plans: [] },
   features: {},
-  limits: { ai_per_user_day: 30, maps_per_user_day: 60 },
+  // Asking Claude has always had a limit for each person; looking for places gets one when the admin sets it.
+  limits: { ai_per_user_day: 30, maps_per_user_day: null },
   budgets: { month_paise: null, day_paise: null, ai_month_paise: null, maps_month_paise: null, storage_mb: null, marks: [50, 75, 90, 100], hard: { claude: false, google: false }, spike_factor: 3, spike_paise: 5000 },
   // Services that a hard limit has stopped, and until when.
   stopped: {},
@@ -84,6 +85,8 @@ export function columnOf(features, column) {
 /** Whether [sub] gives access at [now]. Days of grace cover a payment that is on its way. */
 export function hasAccess(sub, now, graceDays) {
   if (sub.status === "trial") return now < later(sub.trial_ends_at, graceDays);
+  // Follows on what was paid for before; its first payment is on its way.
+  if (sub.status === "scheduled") return !!sub.starts_after && now >= sub.starts_after && now < later(sub.starts_after, graceDays);
   return ["active", "past_due", "cancelled"].includes(sub.status) && !!sub.period_end && now < later(sub.period_end, sub.status === "cancelled" ? 0 : graceDays);
 }
 const rank = (s) => PLAN_IDS.indexOf(s.plan_id);
@@ -91,7 +94,8 @@ const rank = (s) => PLAN_IDS.indexOf(s.plan_id);
 /** The subscription that counts now, and one that is still being set up. */
 export function currentOf(subs, now, graceDays) {
   const on = subs.filter((s) => hasAccess(s, now, graceDays)).sort((a, b) => rank(b) - rank(a) || b.created_at.localeCompare(a.created_at))[0] ?? null;
-  const next = subs.filter((s) => ["pending", "scheduled"].includes(s.status)).sort((a, b) => b.created_at.localeCompare(a.created_at))[0] ?? null;
+  // One that is agreed to comes before a payment page that was only opened.
+  const next = subs.filter((s) => s !== on && ["pending", "scheduled"].includes(s.status)).sort((a, b) => (b.status === "scheduled") - (a.status === "scheduled") || b.created_at.localeCompare(a.created_at))[0] ?? null;
   return { on, next };
 }
 
@@ -116,7 +120,7 @@ export async function policyOf(DB, userId) {
     limits: settings.limits,
     v: settings.catalog.v,
     // A phone works with what it knows until then, also without internet.
-    until: on ? later(on.status === "trial" ? on.trial_ends_at : on.period_end, settings.plans.grace_days) : null,
+    until: on ? later(on.status === "trial" ? on.trial_ends_at : on.status === "scheduled" ? on.starts_after : on.period_end, settings.plans.grace_days) : null,
   };
 }
 
@@ -125,7 +129,7 @@ export function featureFor(path, method) {
   if (method !== "POST") return path === "/api/places/search" || path === "/api/geocode" ? "routes" : path === "/api/backup/export" ? "backup" : null;
   if (/^\/api\/rides\/[^/]+\/expenses$/.test(path)) return "expenses";
   return { "/api/bikes": "bikes", "/api/fuel": "fuel", "/api/expenses": "expenses", "/api/income": "income", "/api/maintenance": "maintenance",
-    "/api/documents": "documents", "/api/services": "reminders", "/api/rides/start": "gps", "/api/routes/compute": "routes", "/api/sufi/ask": "sufi",
+    "/api/services": "reminders", "/api/rides/start": "gps", "/api/routes/compute": "routes", "/api/sufi/ask": "sufi",
     "/api/ai/parse-voice": "voice", "/api/ai/analyze": "analytics", "/api/media/upload": "storage" }[path] ?? null;
 }
 /** Services that cost money for every use, so that a spending limit can stop them. */
@@ -154,11 +158,20 @@ export const forSale = (catalog) => catalog.filter((p) => p.available && p.price
 const HOSTS = { sandbox: "https://sandbox.cashfree.com/pg", live: "https://api.cashfree.com/pg" };
 const API_VERSION = "2026-01-01";
 
-/** The saved credentials: {client_id, client_secret, mode}. The mode is part of them, so test keys cannot reach real money. */
-export async function gatewayOf(env) {
-  const { key, enabled } = await getIntegrationSecret(env, "cashfree");
-  const c = key && enabled ? safeJsonParse(key, null) : null;
-  return c?.client_id && c.client_secret && HOSTS[c.mode] ? c : null;
+/**
+ * The saved credentials: {client_id, client_secret, mode}. Live and test keys are kept next to
+ * each other. Without [mode] it is the one that new plans are bought with: live if there is one
+ * and it is switched on. With it, the keys of a plan that exists, also while buying is switched
+ * off, because stopping AutoPay must always work.
+ */
+export async function gatewayOf(env, mode = null) {
+  for (const [id, m] of [["cashfree", "live"], ["cashfree_test", "sandbox"]]) {
+    if (mode && m !== mode) continue;
+    const { key, enabled } = await getIntegrationSecret(env, id, !!mode);
+    const c = key && (enabled || mode) ? safeJsonParse(key, null) : null;
+    if (c?.client_id && c.client_secret && c.mode === m) return c;
+  }
+  return null;
 }
 export class GatewayError extends Error {
   constructor(status, detail) {
@@ -194,6 +207,10 @@ export async function signatureOf(secret, stamp, raw) {
 // ---------- One subscription ----------
 const WAITING = ["INITIALIZED", "BANK_APPROVAL_PENDING"];
 const OVER = ["CUSTOMER_CANCELLED", "CANCELLED", "EXPIRED", "COMPLETED", "CARD_EXPIRED"];
+/** The bank has said yes, and money can be taken now or later. */
+const RUNNING = ["ACTIVE", "PAUSED", "CUSTOMER_PAUSED", "ON_HOLD"];
+/** Payments this late still belong to the term they were due for. */
+const LATE_DAYS = 5;
 
 /**
  * What [sub] is now, from what the payment company says about it. Worked out from the whole
@@ -204,14 +221,26 @@ const OVER = ["CUSTOMER_CANCELLED", "CANCELLED", "EXPIRED", "COMPLETED", "CARD_E
 export function stateOf(sub, provider, payments, now) {
   const paid = payments.filter((p) => p.status === "paid" && p.refunded_paise < p.amount_paise && (p.kind === "charge" || p.amount_paise >= sub.amount_paise))
     .sort((a, b) => a.paid_at.localeCompare(b.paid_at));
-  const agreed = provider.status === "ACTIVE" || ["PAUSED", "CUSTOMER_PAUSED", "ON_HOLD", ...OVER].includes(provider.status);
+  // An AutoPay that ended without ever being approved was never agreed to.
+  const agreed = RUNNING.includes(provider.status) || (OVER.includes(provider.status) && (!!sub.approved_at || payments.some((p) => p.kind === "auth" && p.status === "paid")));
   const autopay = provider.status === "ACTIVE" ? "active" : ["PAUSED", "CUSTOMER_PAUSED"].includes(provider.status) ? "paused"
     : provider.status === "ON_HOLD" ? "on_hold" : OVER.includes(provider.status) ? "cancelled" : provider.status === "LINK_EXPIRED" ? "none" : "waiting";
   const out = { autopay, next_charge_at: autopay === "active" ? provider.next_charge_at ?? sub.next_charge_at : null, period_start: null, period_end: null };
   if (paid.length) {
-    // Each payment is for one more term after the first one.
-    out.period_start = addMonths(paid[0].paid_at, sub.months * (paid.length - 1));
-    out.period_end = later(addMonths(paid[0].paid_at, sub.months * paid.length), sub.credit_days || 0);
+    // Each payment is for one more term. After a term that nobody paid for, a new one begins
+    // on the day of the next payment.
+    let from = null, terms = 0, credit = sub.credit_days || 0;
+    for (const p of paid) {
+      if (out.period_end && p.paid_at <= later(out.period_end, LATE_DAYS)) terms++;
+      else {
+        if (out.period_end) credit = 0;
+        from = p.paid_at;
+        terms = 1;
+      }
+      out.period_start = addMonths(from, sub.months * (terms - 1));
+      out.period_end = later(addMonths(from, sub.months * terms), credit);
+    }
+    out.period_end = later(out.period_end, sub.extra_days || 0);
     const last = payments.filter((p) => p.kind === "charge").sort((a, b) => (a.due_at || a.paid_at || "").localeCompare(b.due_at || b.paid_at || "")).at(-1);
     const owes = last?.status === "failed" && now > out.period_end;
     out.status = autopay === "cancelled" ? (now < out.period_end ? "cancelled" : "ended") : owes || autopay === "on_hold" ? "past_due" : "active";
@@ -237,19 +266,29 @@ const toIso = (v) => {
   return Number.isNaN(t) ? null : new Date(t).toISOString();
 };
 
-/** Asks the payment company how [sub] stands and saves it. Returns the subscription as it now is. */
-export async function reconcile(env, sub) {
-  if (sub.provider !== "cashfree") return sub;
-  const c = await gatewayOf(env);
-  if (!c || c.mode !== sub.mode) throw new GatewayError(0, "No keys for this payment.");
+/** Ends the AutoPay of subscription [id]. Fails unless the payment company says that it has ended. */
+async function endAutoPay(c, id) {
+  const at = `/subscriptions/${encodeURIComponent(id)}`;
+  try {
+    await cashfree(c, "POST", `${at}/manage`, { subscription_id: id, action: "CANCEL" }, `${id}-cancel`);
+  } catch (e) {
+    // Refused: fine if it had ended already, or was never approved.
+    if (!(e instanceof GatewayError) || e.status < 400 || e.status >= 500 || RUNNING.includes((await cashfree(c, "GET", at)).subscription_status)) throw e;
+  }
+}
+
+/** The answer of the payment company about [sub], saved; null when someone else saved one meanwhile. */
+async function look(env, c, sub) {
   const at = encodeURIComponent(sub.id);
   const [s, list] = [await cashfree(c, "GET", `/subscriptions/${at}`), await cashfree(c, "GET", `/subscriptions/${at}/payments`)];
   const DB = env.DB, ts = nowIso(), rows = Array.isArray(list) ? list : list.payments || [];
   const stmts = [];
+  let numbers = 0;
   for (const p of rows) {
     const kind = p.payment_type === "AUTH" ? "auth" : "charge", status = payStatus(p.payment_status);
     const paise = Math.round(Number(p.payment_amount) * 100);
     if (!Number.isFinite(paise)) continue;
+    if (status === "paid") numbers++;
     const when = toIso(p.payment_initiated_date) || ts;
     stmts.push(DB.prepare(`INSERT INTO payments (id, subscription_id, user_id, mode, kind, amount_paise, status, failure, due_at, paid_at, created_at, updated_at)
       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11)
@@ -258,12 +297,16 @@ export async function reconcile(env, sub) {
       .bind(String(p.cf_payment_id || p.payment_id), sub.id, sub.user_id, sub.mode, kind, paise, status, status === "failed" ? String(p.failure_details?.failure_reason || "").slice(0, 160) : null,
         toIso(p.payment_schedule_date), status === "paid" ? [when, toIso(p.payment_schedule_date) || when].sort()[1] : null, ts));
   }
-  // A number for the receipt, once, in the order the payments came in.
-  stmts.push(DB.prepare(`UPDATE payments SET receipt_no = (SELECT COALESCE(MAX(receipt_no), 0) + 1 FROM payments)
-    WHERE id = (SELECT id FROM payments WHERE subscription_id = ? AND status = 'paid' AND receipt_no IS NULL AND (kind = 'charge' OR amount_paise > 100) ORDER BY paid_at LIMIT 1)`).bind(sub.id));
-  await DB.batch(stmts);
+  const lacking = numbers - Number((await DB.prepare("SELECT COUNT(*) AS n FROM payments WHERE subscription_id = ? AND receipt_no IS NOT NULL").bind(sub.id).first()).n);
+  // A number for each receipt, once, in the order the payments came in.
+  for (let i = 0; i < Math.min(lacking, 20); i++) {
+    stmts.push(DB.prepare(`UPDATE payments SET receipt_no = (SELECT COALESCE(MAX(receipt_no), 0) + 1 FROM payments)
+      WHERE id = (SELECT id FROM payments WHERE subscription_id = ? AND status = 'paid' AND receipt_no IS NULL AND (kind = 'charge' OR amount_paise > 100) ORDER BY paid_at LIMIT 1)`).bind(sub.id));
+  }
+  if (stmts.length) await DB.batch(stmts);
   const mine = (await DB.prepare("SELECT * FROM payments WHERE subscription_id = ?").bind(sub.id).all()).results || [];
   const next = stateOf(sub, { status: s.subscription_status, next_charge_at: toIso(s.next_schedule_date) }, mine, ts);
+  next.approved_at = sub.approved_at ?? (RUNNING.includes(s.subscription_status) ? ts : mine.filter((p) => p.kind === "auth" && p.status === "paid").map((p) => p.paid_at).sort()[0] ?? null);
   if (next.status === "trial" && sub.status !== "trial") {
     // Only the first one of a person counts, however many are agreed to at once.
     await DB.prepare(`INSERT INTO trials (user_id, subscription_id, started_at) VALUES (?1, ?2, ?3)
@@ -271,28 +314,61 @@ export async function reconcile(env, sub) {
       .bind(sub.user_id, sub.id, ts).run();
     const t = await DB.prepare("SELECT subscription_id FROM trials WHERE user_id = ?").bind(sub.user_id).first();
     if (t?.subscription_id !== sub.id) {
-      await cashfree(c, "POST", `/subscriptions/${at}/manage`, { subscription_id: sub.id, action: "CANCEL" }).catch(() => {});
-      next.status = "failed";
-      next.autopay = "cancelled";
+      // Only called ended when it has: otherwise it would be charged after days that nobody had.
+      await endAutoPay(c, sub.id);
+      Object.assign(next, { status: "failed", autopay: "cancelled", next_charge_at: null });
     }
   }
-  await DB.prepare("UPDATE subscriptions SET status = ?, autopay = ?, period_start = ?, period_end = ?, next_charge_at = ?, updated_at = ?, checked_at = ? WHERE id = ?")
-    .bind(next.status, next.autopay, next.period_start, next.period_end, next.next_charge_at, ts, ts, sub.id).run();
-  if (["trial", "active", "scheduled"].includes(next.status) && next.autopay === "active") await stopOthers(env, c, sub);
-  return { ...sub, ...next };
+  const saved = await DB.prepare(`UPDATE subscriptions SET status = ?, autopay = ?, period_start = ?, period_end = ?, next_charge_at = ?, approved_at = ?, updated_at = ?, checked_at = ?, v = v + 1
+    WHERE id = ? AND v = ?`).bind(next.status, next.autopay, next.period_start, next.period_end, next.next_charge_at, next.approved_at, ts, ts, sub.id, sub.v).run();
+  return saved.meta.changes ? { ...sub, ...next, v: sub.v + 1 } : null;
 }
 
 /**
- * A person is charged for one plan only: the last one they agreed to. What was paid for an
- * earlier one stays usable.
+ * Asks the payment company how [sub] stands and saves it. Returns the subscription as it now is.
+ * With [quiet], trouble with another AutoPay of the same person is left to the next look.
  */
-async function stopOthers(env, c, sub) {
-  const { results } = await env.DB.prepare(`SELECT * FROM subscriptions WHERE user_id = ? AND id <> ? AND provider = 'cashfree' AND mode = ?
-    AND created_at <= ? AND autopay IN ('active', 'paused', 'on_hold')`).bind(sub.user_id, sub.id, sub.mode, sub.created_at).all();
-  for (const old of results || []) {
-    await cashfree(c, "POST", `/subscriptions/${encodeURIComponent(old.id)}/manage`, { subscription_id: old.id, action: "CANCEL" }, `${old.id}-cancel`);
-    await reconcile(env, old);
+export async function reconcile(env, sub, { quiet = false, alone = false } = {}) {
+  if (sub.provider !== "cashfree") return sub;
+  const c = await gatewayOf(env, sub.mode);
+  if (!c) throw new GatewayError(0, "No keys for this payment.");
+  let now = null;
+  for (let tries = 0; !now; tries++) {
+    if (tries) sub = await env.DB.prepare("SELECT * FROM subscriptions WHERE id = ?").bind(sub.id).first();
+    if (tries > 4) throw new GatewayError(0, "Asked by many at once.");
+    now = await look(env, c, sub);
   }
+  if (now.autopay !== "active" || alone) return now;
+  try {
+    return await oneAutoPay(env, c, now);
+  } catch (e) {
+    if (!quiet) throw e;
+    logEvent("second_autopay_left", { error: String(e?.message || e).slice(0, 160) });
+    return now;
+  }
+}
+
+/**
+ * A person is charged for one plan only: the one their bank approved last. What was paid for an
+ * earlier one stays usable. Pages that were opened and never approved are closed as well.
+ */
+async function oneAutoPay(env, c, sub) {
+  const { results } = await env.DB.prepare(`SELECT * FROM subscriptions WHERE user_id = ? AND id <> ? AND provider = 'cashfree' AND mode = ?
+    AND autopay IN ('active', 'paused', 'on_hold', 'waiting') ORDER BY created_at DESC LIMIT 20`).bind(sub.user_id, sub.id, sub.mode).all();
+  if (!results?.length) return sub;
+  const all = [sub];
+  // A page still waiting here may have been approved at the bank a moment ago.
+  for (const s of results) all.push(s.autopay === "waiting" ? await reconcile(env, s, { alone: true }) : s);
+  const when = (s) => `${s.approved_at || ""}|${s.created_at}|${s.id}`, live = (s) => ["active", "paused", "on_hold"].includes(s.autopay);
+  const stays = all.filter(live).sort((a, b) => when(a).localeCompare(when(b))).at(-1);
+  for (const old of all) {
+    if (old.id === stays?.id || ["cancelled", "none"].includes(old.autopay)) continue;
+    await endAutoPay(c, old.id);
+    const now = await reconcile(env, old, { alone: true });
+    if (live(now)) throw new GatewayError(0, "An earlier AutoPay is still running.");
+    if (old.id === sub.id) sub = now;
+  }
+  return sub;
 }
 
 /** Tells a person's own object, and through it their open apps, that their plan changed. */
@@ -315,18 +391,20 @@ export async function quote(env, user, { plan_id, months, price_id }) {
   const { on } = currentOf(subs, now, settings.plans.grace_days);
   const had = await env.DB.prepare("SELECT allowed_again_at FROM trials WHERE user_id = ?").bind(user.id).first();
   const trial = settings.trial.on && settings.trial.plans.includes(plan_id) && settings.trial.days > 0 && !on && (!had || !!had.allowed_again_at) && !subs.some((s) => s.period_start && s.provider !== "manual");
+  // A plan given for free does not change what was bought.
+  const bought = currentOf(subs.filter((s) => s.provider === "cashfree"), now, settings.plans.grace_days).on;
   const out = { plan_id, plan_name: plan.name, months: price.months, price_id: price.id, amount_paise: price.amount_paise, normal_paise: price.normal_paise ?? null, trial_days: trial ? settings.trial.days : 0, credit_days: 0, replaces: null };
   if (trial) return { ...out, first_charge_at: later(now, settings.trial.days), today_paise: 100, today_back: true };
-  const paidTill = on && on.provider === "cashfree" && ["active", "cancelled", "past_due"].includes(on.status) && on.period_end > now ? on.period_end : null;
-  if (on?.provider === "cashfree") out.replaces = on.id;
-  if (paidTill && PLAN_IDS.indexOf(plan_id) <= PLAN_IDS.indexOf(on.plan_id)) {
+  const paidTill = bought && ["active", "cancelled", "past_due"].includes(bought.status) && bought.period_end > now ? bought.period_end : null;
+  if (bought) out.replaces = bought.id;
+  if (paidTill && PLAN_IDS.indexOf(plan_id) <= PLAN_IDS.indexOf(bought.plan_id)) {
     // The same or a smaller plan begins when what is already paid for ends.
     return { ...out, first_charge_at: paidTill, today_paise: 100, today_back: true, starts_after: paidTill };
   }
   if (paidTill) {
     // A larger plan begins at once. What is left of the old one becomes extra days.
-    const left = Date.parse(paidTill) - Date.parse(now), term = Date.parse(on.period_end) - Date.parse(on.period_start);
-    const worth = term > 0 ? (on.amount_paise * left) / term : 0;
+    const left = Date.parse(paidTill) - Date.parse(now), term = Date.parse(bought.period_end) - Date.parse(bought.period_start);
+    const worth = term > 0 ? (bought.amount_paise * left) / term : 0;
     const days = (Date.parse(addMonths(now, price.months)) - Date.parse(now)) / DAY_MS;
     out.credit_days = Math.max(0, Math.floor((worth * days) / price.amount_paise));
   }
@@ -350,15 +428,17 @@ export async function subscribe(env, user, body, origin, isAdmin) {
   if (phone.length !== 10) return errRes("Add your mobile number in My details first.", 400, { needs_phone: true });
   const q = await quote(env, user, body);
   if (q.error) return errRes(q.error, 409, q.changed ? { price_changed: true } : {});
+  // Exactly what was on the screen, with its amounts and days, or it is shown again.
+  if (body.agree !== consentText(q)) return errRes("Something has changed since. Look at it again.", 409, { price_changed: true });
   const ts = nowIso(), id = uid("sub");
   // A second tap goes on with the first one.
   const open = await env.DB.prepare("SELECT * FROM subscriptions WHERE user_id = ? AND status = 'pending' AND price_id = ? AND mode = ? AND session_id IS NOT NULL AND created_at > ? ORDER BY created_at DESC LIMIT 1")
     .bind(user.id, q.price_id, c.mode, new Date(Date.now() - 10 * 60000).toISOString()).first();
   const checkout = (session) => `${origin}/pay#${new URLSearchParams({ s: session, m: c.mode })}`;
-  if (open) return jsonRes({ ok: true, id: open.id, checkout: checkout(open.session_id) });
+  if (open?.consent_text === consentText(q)) return jsonRes({ ok: true, id: open.id, checkout: checkout(open.session_id) });
   // Written down before the payment company hears of it, so that none can be lost.
   await env.DB.batch([
-    env.DB.prepare("UPDATE subscriptions SET status = 'failed', updated_at = ? WHERE user_id = ? AND status = 'pending' AND created_at < ?").bind(ts, user.id, later(ts, -1)),
+    env.DB.prepare("UPDATE subscriptions SET status = 'failed', updated_at = ?, v = v + 1 WHERE user_id = ? AND status = 'pending' AND created_at < ?").bind(ts, user.id, later(ts, -1)),
     env.DB.prepare(`INSERT INTO subscriptions (id, user_id, plan_id, price_id, months, amount_paise, provider, mode, provider_id, status, autopay, trial_days, trial_ends_at,
         next_charge_at, credit_days, starts_after, replaces, consent_at, consent_text, created_at, updated_at)
       VALUES (?, ?, ?, ?, ?, ?, 'cashfree', ?, ?, 'pending', 'waiting', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
@@ -385,15 +465,24 @@ export async function subscribe(env, user, body, origin, isAdmin) {
     return jsonRes({ ok: true, id, checkout: checkout(made.subscription_session_id) });
   } catch (e) {
     logEvent("subscribe_failed", { error: String(e?.message || e).slice(0, 160) });
-    await env.DB.prepare("UPDATE subscriptions SET status = 'failed', autopay = 'none', updated_at = ? WHERE id = ?").bind(nowIso(), id).run();
+    await env.DB.prepare("UPDATE subscriptions SET status = 'failed', autopay = 'none', updated_at = ?, v = v + 1 WHERE id = ?").bind(nowIso(), id).run();
     return errRes("The payment page could not be opened. Try again.", 502);
   }
+}
+
+/** Ends the AutoPay of [sub] at the payment company. */
+export async function stopAutoPay(env, sub) {
+  const c = await gatewayOf(env, sub.mode);
+  if (!c) throw new GatewayError(0, "No keys for this payment.");
+  await endAutoPay(c, sub.id);
 }
 
 export async function handlePlan(request, env, user, path, method, isAdmin) {
   const mine = (id) => env.DB.prepare("SELECT * FROM subscriptions WHERE id = ? AND user_id = ?").bind(String(id || ""), user.id).first();
   if (method !== "POST") return errRes("Not found", 404);
   const body = await request.json().catch(() => ({}));
+  // Someone whose account is paused can stop paying, not start.
+  if (user.suspended_at && !["/api/plan/cancel", "/api/plan/check"].includes(path)) return errRes("This account is paused. Write to My Bike to open it again.", 403, { suspended: true });
   if (path === "/api/plan/quote") {
     const q = await quote(env, user, body);
     return q.error ? errRes(q.error, 409) : jsonRes({ ok: true, ...q, agree: consentText(q) });
@@ -405,11 +494,9 @@ export async function handlePlan(request, env, user, path, method, isAdmin) {
     if (!sub || sub.provider !== "cashfree") return errRes("This plan is no longer here.", 404);
     try {
       if (path.endsWith("cancel")) {
-        const c = await gatewayOf(env);
-        if (!c || c.mode !== sub.mode) return errRes("Payments cannot be reached right now. Try again.", 503);
-        await cashfree(c, "POST", `/subscriptions/${encodeURIComponent(sub.id)}/manage`, { subscription_id: sub.id, action: "CANCEL" }, `${sub.id}-cancel`);
+        await stopAutoPay(env, sub);
       }
-      const now = await reconcile(env, sub);
+      const now = await reconcile(env, sub, { quiet: true });
       await tellPerson(env, user.id);
       return jsonRes({ ok: true, status: now.status, autopay: now.autopay });
     } catch (e) {
@@ -427,11 +514,13 @@ export async function planPage(DB, policy, { userId, isAdmin, used, mode }) {
   const show = open || (isAdmin && mode === "sandbox");
   const had = await DB.prepare("SELECT allowed_again_at FROM trials WHERE user_id = ?").bind(userId).first();
   const tidy = (s) => s && { id: s.id, plan_id: s.plan_id, name: names[s.plan_id], status: s.status, autopay: s.autopay, months: s.months, amount_paise: s.amount_paise, trial_ends_at: s.trial_ends_at, period_end: s.period_end, next_charge_at: s.next_charge_at, starts_after: s.starts_after, gift: s.provider === "manual", test: s.mode === "sandbox" };
+  // Every AutoPay that can still take money is shown, so that it can be stopped.
+  const running = (await DB.prepare("SELECT * FROM subscriptions WHERE user_id = ? AND provider = 'cashfree' AND autopay IN ('active', 'paused', 'on_hold') ORDER BY created_at DESC LIMIT 10").bind(userId).all()).results || [];
   const names = Object.fromEntries(((await DB.prepare("SELECT id, name FROM plans").all()).results || []).map((p) => [p.id, p.name]));
   const pays = (await DB.prepare("SELECT id, kind, amount_paise, status, failure, paid_at, due_at, created_at, refunded_paise, receipt_no, mode, subscription_id FROM payments WHERE user_id = ? ORDER BY COALESCE(paid_at, due_at, created_at) DESC LIMIT 60").bind(userId).all()).results || [];
   return {
     ok: true, enforced: policy.enforced && !isAdmin, super_admin: isAdmin === true, can_buy: show, test_mode: mode === "sandbox",
-    current: tidy(policy.current), next: tidy(policy.next), valid_until: policy.until,
+    current: tidy(policy.current), next: tidy(policy.next), autopays: running.map(tidy), valid_until: policy.until,
     features: Object.entries(FEATURES).map(([id, [name, unit]]) => ({ id, name, unit: unit || null, on: !policy.enforced || isAdmin || policy.features[id].on, limit: policy.enforced && !isAdmin ? policy.features[id].limit : null, used: used[id] ?? null })),
     // What is left when the plan ends while the phone is offline.
     without: Object.entries(columnOf(settings.features, "none")).filter(([, f]) => f.on).map(([id]) => id),
@@ -444,9 +533,11 @@ export async function planPage(DB, policy, { userId, isAdmin, used, mode }) {
 // ---------- Messages from Cashfree ----------
 export async function handleWebhook(request, env) {
   const raw = await request.text(), stamp = request.headers.get("x-webhook-timestamp") || "", said = request.headers.get("x-webhook-signature") || "";
-  const c = await gatewayOf(env);
-  if (!c) return errRes("Not set up", 503);
-  if (!stamp || !timingSafeEq(await signatureOf(c.client_secret, stamp, raw), said)) return errRes("Wrong signature", 401);
+  const known = [await gatewayOf(env, "live"), await gatewayOf(env, "sandbox")].filter(Boolean);
+  if (!known.length) return errRes("Not set up", 503);
+  let c = null;
+  for (const k of known) if (stamp && timingSafeEq(await signatureOf(k.client_secret, stamp, raw), said)) c = k;
+  if (!c) return errRes("Wrong signature", 401);
   const at = Number(stamp) > 1e11 ? Number(stamp) : Number(stamp) * 1000;
   // An old message sent again by someone else changes nothing anyway, but there is no reason to take it.
   if (Number.isFinite(at) && Math.abs(Date.now() - at) > 7 * DAY_MS) return errRes("Too old", 401);
@@ -459,9 +550,9 @@ export async function handleWebhook(request, env) {
   await env.DB.prepare("INSERT OR IGNORE INTO payment_events (id, type, subject, event_at, body_json, received_at) VALUES (?, ?, ?, ?, ?, ?)")
     .bind(id, String(m.type).slice(0, 80), subject || null, String(m.event_time || "").slice(0, 40) || null, kept, nowIso()).run();
   const sub = subject && (await env.DB.prepare("SELECT * FROM subscriptions WHERE id = ?").bind(subject).first());
-  if (!sub) return jsonRes({ ok: true, known: false });
+  if (!sub || sub.mode !== c.mode) return jsonRes({ ok: true, known: false });
   // Also when it came before: the first time may have failed half way. An error makes them send it again.
-  if (String(m.type).includes("REFUND")) await checkRefunds(env, c, sub);
+  if (String(m.type).includes("REFUND")) await checkRefunds(env, sub);
   await reconcile(env, sub);
   await tellPerson(env, sub.user_id);
   return jsonRes({ ok: true });
@@ -472,28 +563,53 @@ const refundStatus = (s) => (s === "SUCCESS" ? "done" : ["CANCELLED", "FAILED"].
 async function countRefunds(DB, paymentId) {
   await DB.prepare("UPDATE payments SET refunded_paise = (SELECT COALESCE(SUM(amount_paise), 0) FROM refunds WHERE payment_id = ?1 AND status = 'done'), updated_at = ?2 WHERE id = ?1").bind(paymentId, nowIso()).run();
 }
-export async function checkRefunds(env, c, sub) {
+const sendRefund = (c, subId, r) => cashfree(c, "POST", `/subscriptions/${encodeURIComponent(subId)}/refunds`,
+  { subscription_id: subId, cf_payment_id: r.payment_id, refund_id: r.id, refund_amount: rupees(r.amount_paise), refund_note: r.note || "Refund", refund_speed: "STANDARD" }, r.id);
+const refused = (e) => e instanceof GatewayError && e.status >= 400 && e.status < 500 && ![401, 403, 408, 429].includes(e.status);
+
+export async function checkRefunds(env, sub) {
   const open = (await env.DB.prepare("SELECT r.* FROM refunds r JOIN payments p ON p.id = r.payment_id WHERE p.subscription_id = ? AND r.status = 'waiting'").bind(sub.id).all()).results || [];
+  const c = open.length ? await gatewayOf(env, sub.mode) : null;
+  if (open.length && !c) throw new GatewayError(0, "No keys for this payment.");
   for (const r of open) {
-    const now = await cashfree(c, "GET", `/subscriptions/${encodeURIComponent(sub.id)}/refunds/${encodeURIComponent(r.id)}`);
-    await env.DB.prepare("UPDATE refunds SET status = ?, updated_at = ? WHERE id = ?").bind(refundStatus(now.refund_status), nowIso(), r.id).run();
+    let status;
+    try {
+      const now = await cashfree(c, "GET", `/subscriptions/${encodeURIComponent(sub.id)}/refunds/${encodeURIComponent(r.id)}`).catch((e) => {
+        // It never arrived, so it is sent again under its own id.
+        if (e instanceof GatewayError && e.status === 404) return sendRefund(c, sub.id, r);
+        throw e;
+      });
+      status = refundStatus(now.refund_status);
+    } catch (e) {
+      if (!refused(e)) throw e;
+      status = "failed";
+    }
+    await env.DB.prepare("UPDATE refunds SET status = ?, updated_at = ? WHERE id = ?").bind(status, nowIso(), r.id).run();
     await countRefunds(env.DB, r.payment_id);
   }
 }
-export async function refund(env, payment, amountPaise, note) {
-  const taken = (await env.DB.prepare("SELECT COALESCE(SUM(amount_paise), 0) AS n FROM refunds WHERE payment_id = ? AND status <> 'failed'").bind(payment.id).first()).n;
-  if (payment.status !== "paid" || !Number.isInteger(amountPaise) || amountPaise <= 0 || amountPaise > payment.amount_paise - taken) return { error: "That is more than was paid." };
-  const c = await gatewayOf(env);
-  if (!c || c.mode !== payment.mode) return { error: "Payments are not set up." };
-  const id = uid("rfd"), ts = nowIso();
-  await env.DB.prepare("INSERT INTO refunds (id, payment_id, amount_paise, status, note, created_at, updated_at) VALUES (?, ?, ?, 'waiting', ?, ?, ?)").bind(id, payment.id, amountPaise, note, ts, ts).run();
+/** [once] is the phone's own id for this refund: sent twice, it is still one. */
+export async function refund(env, payment, amountPaise, note, once) {
+  const more = { error: "That is more than was paid." };
+  if (payment.status !== "paid" || !Number.isInteger(amountPaise) || amountPaise <= 0) return more;
+  const c = await gatewayOf(env, payment.mode);
+  if (!c) return { error: "Payments are not set up." };
+  const id = /^[A-Za-z0-9-]{8,60}$/.test(once || "") ? `rfd_${once}` : uid("rfd"), ts = nowIso();
+  // Counted and written in one step, so that two at the same moment cannot both fit.
+  const made = await env.DB.prepare(`INSERT INTO refunds (id, payment_id, amount_paise, status, note, created_at, updated_at)
+    SELECT ?1, ?2, ?3, 'waiting', ?4, ?5, ?5 WHERE NOT EXISTS (SELECT 1 FROM refunds WHERE id = ?1)
+      AND ?3 + (SELECT COALESCE(SUM(amount_paise), 0) FROM refunds WHERE payment_id = ?2 AND status <> 'failed') <= (SELECT amount_paise FROM payments WHERE id = ?2 AND status = 'paid')`)
+    .bind(id, payment.id, amountPaise, note, ts).run();
+  if (!made.meta.changes) {
+    const same = await env.DB.prepare("SELECT status FROM refunds WHERE id = ? AND payment_id = ? AND amount_paise = ?").bind(id, payment.id, amountPaise).first();
+    return !same ? more : same.status === "failed" ? { error: "Cashfree refused the refund." } : { id, again: true };
+  }
   try {
-    const r = await cashfree(c, "POST", `/subscriptions/${encodeURIComponent(payment.subscription_id)}/refunds`,
-      { subscription_id: payment.subscription_id, cf_payment_id: payment.id, refund_id: id, refund_amount: rupees(amountPaise), refund_note: note || "Refund", refund_speed: "STANDARD" }, id);
+    const r = await sendRefund(c, payment.subscription_id, { id, payment_id: payment.id, amount_paise: amountPaise, note });
     await env.DB.prepare("UPDATE refunds SET status = ?, updated_at = ? WHERE id = ?").bind(refundStatus(r.refund_status), nowIso(), id).run();
   } catch (e) {
     // Refused for certain; anything else may still have gone through and is asked about later.
-    if (e instanceof GatewayError && e.status >= 400 && e.status < 500) {
+    if (refused(e)) {
       await env.DB.prepare("UPDATE refunds SET status = 'failed', updated_at = ? WHERE id = ?").bind(nowIso(), id).run();
       return { error: "Cashfree refused the refund." };
     }

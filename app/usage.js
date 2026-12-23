@@ -96,8 +96,10 @@ export class Meter {
     );
     const done = await DB.batch(stmts);
     if (size) {
-      await DB.prepare("INSERT OR REPLACE INTO storage_daily (day, db_bytes, media_bytes, d1_bytes, people) SELECT ?, SUM(db_bytes), SUM(media_bytes), ?, COUNT(*) FROM user_storage")
-        .bind(day, Number(done.at(-1)?.meta?.size_after || 0)).run();
+      // Adding up everyone is not repeated for each of many people.
+      await DB.prepare(`INSERT OR REPLACE INTO storage_daily (day, db_bytes, media_bytes, d1_bytes, people, updated_at) SELECT ?1, SUM(db_bytes), SUM(media_bytes), ?2, COUNT(*), ?3 FROM user_storage
+        WHERE NOT EXISTS (SELECT 1 FROM storage_daily WHERE day = ?1 AND people > 100 AND updated_at > ?4) HAVING COUNT(*) > 0`)
+        .bind(day, Number(done.at(-1)?.meta?.size_after || 0), now, new Date(Date.now() - 36e5).toISOString()).run();
     }
     sql.exec("UPDATE usage_sent SET rows_json = NULL").toArray();
     return true;

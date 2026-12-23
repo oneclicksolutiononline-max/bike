@@ -92,6 +92,24 @@ Configure on the `bike-api` Worker via `wrangler secret put` (never in `wrangler
    ```
 7. **Rollback plan**: The v2 schema is backward-compatible with v1 clients (`app/public/app.js` and `v1.0.7` APK continue working against nullable columns). If a Worker bug appears, roll back the Worker deployment in Cloudflare without dropping D1 tables or resetting data. To revert app code, ship a higher `versionCode` hotfix release — never instruct the user to erase phone data.
 
+### Rollout of 3.8.0 (server first, then the app)
+
+1. Private D1 backup, as above.
+2. Apply the additive migrations `0007` and `0008_business.sql`. Without `0008` the server runs as before; only plans and the admin pages are missing.
+3. Deploy the Worker **with all its modules and the files in `app/public`** (`npx wrangler deploy` does both).
+4. The Super Admin row is made by itself the first time the named address signs in with Google. It cannot be moved or removed.
+5. Release the app. Versions before 3.8 keep working with the new server; 3.8 needs the new server.
+6. Going back: roll the Worker back in Cloudflare. The new tables stay unused. Never undo a migration.
+
+### Switching plans on
+
+Nothing changes for anyone until the admin does this in the app, in this order:
+
+1. Cashfree: finish KYC, have *Subscriptions* activated, and enter **test** keys in Admin, API keys. Webhook address: `<server>/api/pay/cashfree`.
+2. Enter the twelve prices, publish the plans and check what each one opens.
+3. Go through trial, payment, failure and refund with the test keys. Only the admin sees the plans then, and no money moves.
+4. Enter the live keys, then switch on *Sell plans to everyone*. *Plans decide what is open* is a separate switch and stays off until wanted.
+
 ## 5. Next Release Workflow
 
 1. Bump `version:` in `flutter_app/pubspec.yaml` (e.g., `2.0.1+20001`).
@@ -100,6 +118,15 @@ Configure on the `bike-api` Worker via `wrangler secret put` (never in `wrangler
 4. Trigger `.github/workflows/release-android.yml` (via `workflow_dispatch` or pushing tag `v2.0.1`).
 5. The trusted release job builds `MyBike-v2.0.1.apk`, verifies signature/package/versionCode, runs `scripts/generate_update_manifest.py` to emit `update.json` + `SHA256SUMS`, creates a draft GitHub Release, verifies all 3 uploaded assets + SHA-256 checksums, and automatically publishes it as the **stable latest** release.
 6. Phones running v2.0.0+ automatically detect the update via `https://github.com/oneclicksolutiononline-max/bike/releases/latest/download/update.json` and install it inside the app.
+
+## Google keys: one job each
+
+| Key | Restrict to | Allow only |
+| --- | --- | --- |
+| `MAPS_API_KEY` in the app | Android app `com.mybike.my_bike` + SHA-1 of the release certificate | Maps SDK for Android, Navigation SDK |
+| Server key in Admin, API keys | No application restriction (Cloudflare has no fixed address) | Routes, Places (New), Geocoding |
+
+A key inside an APK can always be read by someone who takes the APK apart; the restriction is what makes it useless elsewhere. So never use the server key in the app. Set a budget alert and a daily quota for each API in Google Cloud: limits in My Bike cannot stop use of a key outside My Bike.
 
 ## 6. Rotating Android Google Maps SDK Key (Zero Admin Tokens in App)
 

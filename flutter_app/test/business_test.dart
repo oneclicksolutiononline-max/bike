@@ -344,6 +344,9 @@ void main() {
     await t.tap(go);
     await t.pumpAndSettle();
     expect(a.bodies['/api/plan/subscribe']!['agreed'], true);
+    expect(a.bodies['/api/plan/subscribe']!['agree'],
+        (FakeApi.business['/api/plan/quote'] as Map)['agree'],
+        reason: 'the server compares what was on the screen');
     expect(opened, ['https://x/pay#s=1']);
     expect(find.text('Waiting for your bank'), findsOneWidget);
 
@@ -388,6 +391,53 @@ void main() {
     await t.pumpAndSettle();
     expect(a.writes, contains('POST /api/plan/cancel'));
     await t.pump(const Duration(seconds: 3)); // the line that says so goes away
+  });
+
+  testWidgets('an AutoPay behind a gift is shown and can be stopped',
+      (t) async {
+    final paid = FakeApi.business['plan paid'] as Map<String, dynamic>;
+    final now = Map<String, dynamic>.from(paid['current'] as Map);
+    final a = _Answers({
+      ...paid,
+      'current': {...now, 'id': 'gift', 'gift': true, 'autopay': 'none'},
+      'autopays': [now],
+    });
+    final p = Plans(a);
+    addTearDown(p.dispose);
+    await p.load();
+    await show(t, MyPlanScreen(plans: p), size: const Size(390, 2400));
+    expect(find.text('Other AutoPay'), findsOneWidget);
+    await t.tap(find.text('Stop'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Stop AutoPay').last);
+    await t.pumpAndSettle();
+    expect(a.bodies['/api/plan/cancel'], {'id': now['id']});
+    await t.pump(const Duration(seconds: 3));
+  });
+
+  testWidgets('money is given back under an id of its own', (t) async {
+    final a = FakeApi();
+    StepUp.use('proof');
+    await show(t, PaymentsScreen(api: a));
+    // The rupee that only checks an account cannot be given back twice.
+    final x =
+        ((FakeApi.business['/api/admin/payments'] as Map)['payments'] as List)
+            .cast<Map>()
+            .firstWhere((x) =>
+                x['status'] == 'paid' &&
+                x['amount_paise'] as num > 100 &&
+                x['refunded_paise'] == 0);
+    await t.tap(find.text(exactRs(x['amount_paise'] as num)).first);
+    await t.pumpAndSettle();
+    await t.tap(find.text('Continue'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField).last, 'Asked for it');
+    await t.pumpAndSettle();
+    await t.tap(find.text('Give back'));
+    await t.pumpAndSettle();
+    final sent = a.bodies.entries.singleWhere((e) => e.key.endsWith('/refund'));
+    expect('${sent.value['once']}'.length, greaterThan(20));
+    await t.pump(const Duration(seconds: 3));
   });
 }
 

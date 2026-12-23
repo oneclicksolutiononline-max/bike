@@ -115,7 +115,7 @@ def main() -> int:
     parser.add_argument("--repo", default="oneclicksolutiononline-max/bike", help="GitHub owner/repo")
     parser.add_argument("--channel", default="stable", choices=["stable", "beta", "migration"])
     parser.add_argument("--expected-app-id", default="com.mybike.my_bike")
-    parser.add_argument("--notes-en", default="My Bike in your language: English, Hindi, Marathi or Urdu\nChoose it in Profile, Language. The whole app changes at once\nVoice entry and Sufi listen in your language too\nLong words and large text fit better on small phones")
+    parser.add_argument("--notes-en", default="Every bill and trip is saved once, also when the internet is lost\nOld petrol entries now correct every trip after them\nFits every phone, tablet and foldable, also with large letters\nA backup file with your photos, locked with your own password\nSee your signed-in phones and sign them out\nA much smaller download for newer phones")
     parser.add_argument("--out-dir", required=True, type=Path, help="Output directory for update.json and SHA256SUMS")
     parser.add_argument("--apk-url", default="", help="Override fixed download URL (defaults to tag-specific GitHub release asset)")
     parser.add_argument("--min-android-version-code", type=int, default=0, help="Fail if APK versionCode <= this value")

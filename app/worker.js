@@ -2,9 +2,9 @@
 // signed-in person's own database (user_data.js).
 import {
   nowIso, toAsciiDigits, safeJsonParse, jsonRes, errRes, uid, logEvent, toHex, timingSafeEq, hashPin,
-  signToken, verifyToken, getCookie, checkRateLimit, getConfig, setConfig, todayIst,
+  signToken, verifyToken, getCookie, checkRateLimit, getConfig, setConfig, todayIst, withKeys,
 } from "./user_api.js";
-import { SESSION_DAYS } from "./sessions.js";
+import { OLD_TOKENS_UNTIL, SESSION_DAYS } from "./sessions.js";
 import { handleAdmin } from "./admin.js";
 import { PAID_PAGE, PAY_PAGE, PAY_SCRIPT, handlePlan, handleWebhook } from "./plans.js";
 export { UserData } from "./user_data.js";
@@ -92,9 +92,12 @@ async function currentUser(request, env, payload = undefined) {
   if (!payload) return null;
   // Sessions from before accounts belong to the original owner.
   if (payload.role === "owner" && !payload.uid && !payload.scope) {
-    return env.DB.prepare("SELECT * FROM users WHERE legacy = 1").first();
+    const owner = await env.DB.prepare("SELECT * FROM users WHERE legacy = 1").first();
+    // They were made with the PIN, which stopped working when the email was confirmed. They know
+    // nothing of signing out everywhere, so they stop with it.
+    return owner?.email_proven ? null : owner;
   }
-  if (payload.role !== "user") return null;
+  if (payload.role !== "user" || (!payload.sid && Date.now() > OLD_TOKENS_UNTIL)) return null;
   const user = await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(payload.uid).first();
   if (!user || user.session_version !== payload.sv) return null;
   return !payload.sid || (await keeper(env, user, "check", { sid: payload.sid, gen: payload.gen })).ok ? user : null;
@@ -384,11 +387,14 @@ async function handleAuth(request, env, path, method) {
     return jsonRes({ ok: true });
   }
 
-  const stepUp = async () => jsonRes({
+  const stepUp = async (by) => jsonRes({
     ok: true, expires_in_sec: STEP_UP_TTL_SEC,
-    step_up_token: await signToken({ scope: "credentials_write", uid: user.id, exp: seconds() + STEP_UP_TTL_SEC }, await getSessionSecret(env)),
+    step_up_token: await signToken({ scope: "credentials_write", by, uid: user.id, exp: seconds() + STEP_UP_TTL_SEC }, await getSessionSecret(env)),
   });
 
+  // What the Super Admin changes concerns everyone, so there it takes Google itself.
+  const boss = path.startsWith("/api/auth/step-up/") && (await isAdmin(env, user));
+  if (boss && !body.id_token) return errRes("Confirm with your Google account.", 403, { needs_google: true });
   if (path === "/api/auth/step-up/code") {
     return (await sendCode(request, env, user.email, "step_up")) || jsonRes({ ok: true, email: user.email });
   }
@@ -397,14 +403,14 @@ async function handleAuth(request, env, path, method) {
     if (body.id_token) {
       const c = await checkGoogleToken(env, body.id_token);
       const same = c && (user.google_sub ? c.sub === user.google_sub : cleanEmail(c.email) === user.email);
-      if (same) return stepUp();
+      if (same) return stepUp("google");
       await countWrong(request, env);
       return errRes(c ? "That is a different Google account. Choose the one you use for My Bike." : "Google could not confirm it is you. Try again.", 401);
     }
     const ok = path.endsWith("verify-pin")
       ? user.legacy === 1 && !user.email_proven && (await checkOwnerPin(env, body))
       : await useCode(env, user.email, "step_up", toAsciiDigits(String(body.code || "")).trim());
-    if (ok) return stepUp();
+    if (ok) return stepUp("code");
     await countWrong(request, env);
     return errRes("That code is wrong or has expired.", 401);
   }
@@ -420,18 +426,6 @@ async function handleAuth(request, env, path, method) {
   }
   return errRes("Not found", 404);
 }
-
-/** The keys are kept with the records of the account that was here first. */
-const withKeys = (env) => ({
-  ...env,
-  ownerKeys: async () => {
-    const owner = await env.DB.prepare("SELECT id FROM users WHERE legacy = 1").first();
-    if (!owner) return [];
-    const res = await env.USERS.get(env.USERS.idFromName(owner.id)).fetch(new Request("https://bike-api/internal/keys", { headers: { "X-Internal-User": owner.id } }));
-    if (!res.ok) throw new Error("The keys could not be read.");
-    return res.json();
-  },
-});
 
 const page = (html, csp) => new Response(html, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "Content-Security-Policy": csp } });
 
@@ -515,7 +509,7 @@ export default {
         // To everyone else these addresses do not exist.
         if (!admin) return errRes("Not found", 404);
         const t = await verifyToken(request.headers.get("X-Step-Up-Token") || "", await getSessionSecret(env));
-        return await handleAdmin(request, withKeys(env), user, path, method, t?.scope === "credentials_write" && t.uid === user.id);
+        return await handleAdmin(request, withKeys(env), user, path, method, t?.scope === "credentials_write" && t.uid === user.id && t.by === "google");
       }
 
       // Only this worker may say who is asking, so any such header from outside is dropped.

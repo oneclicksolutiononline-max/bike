@@ -2,7 +2,7 @@
 // at the budgets, tells the Super Admin's open app, and once a day checks payments and asks the
 // providers for their own numbers. Between that it sleeps and costs nothing.
 import { HUB, daily, review } from "./admin.js";
-import { errRes, jsonRes, logEvent, todayIst } from "./user_api.js";
+import { errRes, jsonRes, logEvent, todayIst, withKeys } from "./user_api.js";
 
 const SOON_MS = 2000;
 /** Half past three in the morning in India. */
@@ -13,7 +13,8 @@ export const isHub = (userId) => userId === HUB;
 export class Hub {
   constructor(state, env) {
     this.storage = state.storage;
-    this.env = env;
+    // With the keys, as the addresses have them: at night nobody is there to bring them.
+    this.env = withKeys(env);
     this.storage.sql.exec("CREATE TABLE IF NOT EXISTS hub (key TEXT PRIMARY KEY, value TEXT)").toArray();
   }
   get(key) {
@@ -34,6 +35,7 @@ export class Hub {
   }
 
   async alarm() {
+    let next = null;
     try {
       if (this.get("daily") !== todayIst() && new Date(Date.now() + 198e5).getUTCHours() >= 3) {
         // First, so that a failure half way is not repeated all day.
@@ -50,7 +52,10 @@ export class Hub {
       }
     } catch (e) {
       logEvent("hub_failed", { error: String(e?.message || e).slice(0, 160) });
+      this.set("due", "1");
+      next = Date.now() + 10 * 60000;
     }
-    await this.storage.setAlarm(nextNight());
+    // Something may have been used while this was looking.
+    await this.storage.setAlarm(next ?? (this.get("due") === "1" ? Date.now() + SOON_MS : nextNight()));
   }
 }

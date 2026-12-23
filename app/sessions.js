@@ -2,6 +2,8 @@
 // answers every request also decides here whether the phone may ask, so signing a phone out
 // works at once and no message about it can get lost.
 
+/** Tokens from before phones had sessions of their own are taken until then. */
+export const OLD_TOKENS_UNTIL = Date.parse("2027-04-01");
 export const SESSION_DAYS = 60;
 const DAY_MS = 864e5;
 /** How long answers may still be on their way to a phone that has just been given a new token. */

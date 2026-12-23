@@ -40,7 +40,7 @@ CREATE TABLE IF NOT EXISTS user_storage (
   user_id TEXT PRIMARY KEY, db_bytes INTEGER NOT NULL DEFAULT 0, media_bytes INTEGER NOT NULL DEFAULT 0, files INTEGER NOT NULL DEFAULT 0,
   kinds_json TEXT NOT NULL DEFAULT '{}', updated_at TEXT NOT NULL
 );
-CREATE TABLE IF NOT EXISTS storage_daily (day TEXT PRIMARY KEY, db_bytes INTEGER NOT NULL, media_bytes INTEGER NOT NULL, d1_bytes INTEGER NOT NULL, people INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS storage_daily (day TEXT PRIMARY KEY, db_bytes INTEGER NOT NULL, media_bytes INTEGER NOT NULL, d1_bytes INTEGER NOT NULL, people INTEGER NOT NULL, updated_at TEXT);
 -- Files that belong to nothing, waiting for the admin's decision.
 CREATE TABLE IF NOT EXISTS stray_files (key TEXT PRIMARY KEY, user_id TEXT, size_bytes INTEGER NOT NULL, why TEXT NOT NULL, uploaded_at TEXT, found_at TEXT NOT NULL);
 
@@ -88,7 +88,9 @@ CREATE TABLE IF NOT EXISTS subscriptions (
   id TEXT PRIMARY KEY, user_id TEXT NOT NULL, plan_id TEXT NOT NULL, price_id TEXT, months INTEGER, amount_paise INTEGER,
   provider TEXT NOT NULL, mode TEXT NOT NULL, provider_id TEXT, session_id TEXT, status TEXT NOT NULL, autopay TEXT NOT NULL DEFAULT 'none',
   trial_days INTEGER NOT NULL DEFAULT 0, trial_ends_at TEXT, period_start TEXT, period_end TEXT, next_charge_at TEXT,
-  credit_days INTEGER NOT NULL DEFAULT 0, starts_after TEXT, replaces TEXT, consent_at TEXT, consent_text TEXT, reminded_for TEXT, note TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, checked_at TEXT
+  credit_days INTEGER NOT NULL DEFAULT 0, starts_after TEXT, replaces TEXT, consent_at TEXT, consent_text TEXT, reminded_for TEXT, note TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, checked_at TEXT,
+  -- When the bank said yes; days given by the admin; and a number that rises with every change, so that an old answer never replaces a newer one.
+  approved_at TEXT, extra_days INTEGER NOT NULL DEFAULT 0, v INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_subscriptions_user ON subscriptions(user_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_subscriptions_status ON subscriptions(status, next_charge_at);

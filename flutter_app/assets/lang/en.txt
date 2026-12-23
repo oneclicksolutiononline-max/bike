@@ -1433,3 +1433,13 @@ Clear
 India
 {} of {} ({}%)
 {} GB
+Cashfree test
+To try everything out. Only you see it, and no money moves.
+In the Cashfree dashboard, switch to Test, then: Payment Gateway, Developers, API Keys. There, also enter this address for webhooks:
+In the Cashfree dashboard: Payment Gateway, Developers, API Keys. There, also enter this address for webhooks:
+Off: nobody can use it, and it costs nothing. The key stays. With Cashfree off nobody can buy a plan; AutoPay that is running goes on.
+Other AutoPay
+Nothing more will be charged.
+Something has changed since. Look at it again.
+People still pay with this key. Switch it off instead.
+Confirm with your Google account.

@@ -174,7 +174,13 @@ class _ApiIntegrationsScreenState extends State<ApiIntegrationsScreen> {
     'cashfree': (
       'Cashfree',
       'Takes payments for plans by UPI AutoPay',
-      'In the Cashfree dashboard: Payment Gateway, Developers, API Keys. Begin with test keys. There, also enter this address for webhooks:',
+      'In the Cashfree dashboard: Payment Gateway, Developers, API Keys. There, also enter this address for webhooks:',
+      {'client_id': 'Client ID', 'client_secret': 'Secret key'}
+    ),
+    'cashfree_test': (
+      'Cashfree test',
+      'To try everything out. Only you see it, and no money moves.',
+      'In the Cashfree dashboard, switch to Test, then: Payment Gateway, Developers, API Keys. There, also enter this address for webhooks:',
       {'client_id': 'Client ID', 'client_secret': 'Secret key'}
     ),
     'cloudflare_analytics': (
@@ -196,7 +202,8 @@ class _ApiIntegrationsScreenState extends State<ApiIntegrationsScreen> {
     final token = await _confirm();
     if (token == null || !mounted) return;
     final c = {for (final k in fields.keys) k: TextEditingController()};
-    var live = false, busy = false;
+    final cashfree = id.startsWith('cashfree'), live = id == 'cashfree';
+    var busy = false;
     String? error;
     final done = await showBikeSheet<bool>(
       context,
@@ -207,7 +214,7 @@ class _ApiIntegrationsScreenState extends State<ApiIntegrationsScreen> {
           Text(how,
               style: TextStyle(
                   fontSize: Type.label, height: 1.4, color: ctx.palette.muted)),
-          if (id == 'cashfree') ...[
+          if (cashfree) ...[
             const SizedBox(height: 6),
             Text(own('${widget.api.baseUrl}/api/pay/cashfree'),
                 style: const TextStyle(fontSize: Type.small)),
@@ -222,12 +229,7 @@ class _ApiIntegrationsScreenState extends State<ApiIntegrationsScreen> {
                 decoration: InputDecoration(labelText: tr(e.value))),
             const SizedBox(height: 10),
           ],
-          if (id == 'cashfree') ...[
-            AppSegmented<bool>(
-                options: const {false: 'Test', true: 'Live'},
-                value: live,
-                onChanged: (v) => setS(() => live = v)),
-            const SizedBox(height: 8),
+          if (cashfree) ...[
             Text(
                 live
                     ? 'Live keys take real money from customers.'
@@ -255,8 +257,7 @@ class _ApiIntegrationsScreenState extends State<ApiIntegrationsScreen> {
                         'PUT', '/api/integrations/$id',
                         body: {
                           for (final e in c.entries) e.key: e.value.text.trim(),
-                          if (id == 'cashfree')
-                            'mode': live ? 'live' : 'sandbox',
+                          if (cashfree) 'mode': live ? 'live' : 'sandbox',
                         },
                         extraHeaders: {
                           'X-Step-Up-Token': token
@@ -322,7 +323,8 @@ class _ApiIntegrationsScreenState extends State<ApiIntegrationsScreen> {
   /// Every service can be stopped for a while without losing its key.
   Widget _switches() => Section(
         header: 'Switched on',
-        footer: 'Off: nobody can use it, and it costs nothing. The key stays.',
+        footer:
+            'Off: nobody can use it, and it costs nothing. The key stays. With Cashfree off nobody can buy a plan; AutoPay that is running goes on.',
         children: [
           for (final i in _items)
             if (i['configured'] == true)
@@ -445,5 +447,3 @@ class _ApiIntegrationsScreenState extends State<ApiIntegrationsScreen> {
                   ],
       );
 }
-
-/// Sends a code to the account's email and exchanges it for a short permit.

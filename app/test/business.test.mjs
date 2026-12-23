@@ -21,6 +21,8 @@ function fakeCashfree() {
     const u = new URL(url), method = opt.method || "GET", body = opt.body ? JSON.parse(opt.body) : null;
     if (u.host !== "sandbox.cashfree.com" && u.host !== "api.cashfree.com") throw new Error(`No test may call ${u.host}`);
     calls.push({ host: u.host, method, path: u.pathname, body, headers: opt.headers });
+    const said = await fake.answer?.(method, u.pathname.replace("/pg/subscriptions", ""), body, json);
+    if (said) return said;
     if (opt.headers["x-client-secret"] !== "cf-secret-value") return json(401, { message: "authentication Failed" });
     const p = u.pathname.replace("/pg/subscriptions", "").split("/").filter(Boolean);
     if (method === "POST" && !p.length) {
@@ -32,14 +34,17 @@ function fakeCashfree() {
     if (p[1] === "manage") { if (body.action === "CANCEL") s.status = "CANCELLED"; return json(200, { subscription_status: s.status }); }
     if (p[1] === "payments") return json(200, s.payments);
     if (p[1] === "refunds" && method === "POST") { s.refunds.set(body.refund_id, { refund_id: body.refund_id, refund_status: "PENDING", refund_amount: body.refund_amount }); return json(200, s.refunds.get(body.refund_id)); }
-    if (p[1] === "refunds") return json(200, s.refunds.get(decodeURIComponent(p[2])));
+    if (p[1] === "refunds") { const r = s.refunds.get(decodeURIComponent(p[2])); return r ? json(200, r) : json(404, { message: "refund not found" }); }
     return json(200, { subscription_id: p[0], subscription_status: s.status, next_schedule_date: s.next });
   };
   let n = 1000;
-  return {
+  const fake = {
     subs, calls, of: (id) => subs.get(id),
+    // Something else than usual for the next calls: (method, path, body, json) => Response, or nothing.
+    answer: null,
     pay: (id, type, rupees, status, at) => { const p = { cf_payment_id: String(++n), payment_type: type, payment_amount: rupees, payment_status: status, payment_initiated_date: at, payment_schedule_date: type === "CHARGE" ? at : "", failure_details: { failure_reason: status === "FAILED" ? "Low balance" : null } }; subs.get(id).payments.push(p); return p; },
   };
+  return fake;
 }
 
 async function setup({ keys = true, mode = "live" } = {}) {
@@ -48,12 +53,12 @@ async function setup({ keys = true, mode = "live" } = {}) {
   t.accounts.exec(`UPDATE users SET email = '${ADMIN}', google_sub = 'g-1', email_proven = 1, first_name = 'Admin', phone = '+91 9876543210' WHERE id = 'usr_owner'`);
   const cookieOf = async (id) => `majhi_bike_session=${encodeURIComponent(await signToken({ role: "user", uid: id, sv: 1, exp: 4e9 }, SECRET))}`;
   const admin = await cookieOf("usr_owner");
-  const proof = { "X-Step-Up-Token": await signToken({ scope: "credentials_write", uid: "usr_owner", exp: 4e9 }, SECRET) };
+  const proof = { "X-Step-Up-Token": await signToken({ scope: "credentials_write", by: "google", uid: "usr_owner", exp: 4e9 }, SECRET) };
   const cf = fakeCashfree();
   const as = (cookie) => (method, path, body, headers) => callApi(t.env, method, path, { body, cookie, headers });
   const boss = (method, path, body) => as(admin)(method, path, body, proof);
   if (keys) {
-    const r = await boss("PUT", "/api/integrations/cashfree", { client_id: "cf-id-12345678", client_secret: "cf-secret-value", mode });
+    const r = await boss("PUT", `/api/integrations/${mode === "live" ? "cashfree" : "cashfree_test"}`, { client_id: "cf-id-12345678", client_secret: "cf-secret-value", mode });
     assert.equal(r.status, 200, r.text);
   }
   const person = async (email) => { const p = await newPerson(t, email); return { ...p, call: as(p.cookie) }; };
@@ -77,7 +82,8 @@ async function sellAll(s, { trial = null } = {}) {
   await s.boss("PUT", "/api/admin/settings/plans", { open: true });
   if (trial) await s.boss("PUT", "/api/admin/settings/trial", { on: true, days: trial, plans: ["basic", "plus", "premium"] });
 }
-const buy = async (p, plan_id, months) => { const r = await p.call("POST", "/api/plan/subscribe", { plan_id, months, agreed: true }); assert.equal(r.status, 200, r.text); return r.json; };
+const buy = async (p, plan_id, months) => {
+  const q = await p.call("POST", "/api/plan/quote", { plan_id, months }), r = await p.call("POST", "/api/plan/subscribe", { plan_id, months, price_id: q.json.price_id, agree: q.json.agree, agreed: true }); assert.equal(r.status, 200, r.text); return r.json; };
 const plan = async (p) => (await p.call("GET", "/api/plan")).json;
 
 // ---------- The Super Admin ----------
@@ -620,4 +626,250 @@ test("once a day: payments nobody told us about, a reminder, and nothing twice",
   await daily(env);
   assert.deepEqual(s.mails.map((m) => m.to), ["asha@example.com"]);
   assert.match(s.mails[0].text, /will be taken by UPI AutoPay/);
+});
+
+// ---------- What a review found ----------
+const paidFor = async (s, p, plan_id, months, at = new Date().toISOString()) => {
+  const { id } = await buy(p, plan_id, months), sent = s.cf.of(id);
+  sent.status = "ACTIVE";
+  const pay = s.cf.pay(id, "AUTH", sent.body.plan_details.plan_amount, "SUCCESS", at);
+  assert.equal((await s.hook(id)).status, 200);
+  return { id, pay, rs: sent.body.plan_details.plan_amount };
+};
+const row = (s, id) => s.accounts.prepare("SELECT * FROM subscriptions WHERE id = ?").get(id);
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+test("at night the hub has the payment keys itself and finds a payment that nobody told us about", async () => {
+  const s = await setup();
+  await sellAll(s);
+  const p = await s.person("asha@example.com"), { id } = await buy(p, "plus", 1);
+  s.cf.of(id).status = "ACTIVE";
+  s.cf.pay(id, "AUTH", s.cf.of(id).body.plan_details.plan_amount, "SUCCESS", new Date().toISOString());
+  const { Hub } = await import("../hub.js"), kept = new Map(), alarms = [];
+  const sql = { exec: (q, ...v) => ({ toArray: () => { if (q.startsWith("INSERT")) kept.set(v[0], v[1]); return q.startsWith("SELECT") && kept.has(v[0]) ? [{ value: kept.get(v[0]) }] : []; } }) };
+  const hub = new Hub({ storage: { sql, setAlarm: async (t) => alarms.push(t), getAlarm: async () => null } }, s.env);
+  const real = Date.now, noon = new Date(`${todayIst()}T06:30:00.000Z`).getTime();
+  Date.now = () => noon;
+  try { await hub.alarm(); } finally { Date.now = real; }
+  assert.equal(JSON.parse(kept.get("daily_result")).checked, 1);
+  assert.equal(row(s, id).status, "active");
+  // Used while it was looking: it looks again soon, not tomorrow.
+  kept.set("due", "1");
+  hub.get = ((get) => (k) => (k === "daily" ? todayIst() : get.call(hub, k)))(Hub.prototype.get);
+  const set = hub.set;
+  hub.set = (k, v) => { set.call(hub, k, v); if (k === "reviewed") kept.set("due", "1"); };
+  await hub.alarm();
+  assert.ok(alarms.at(-1) - Date.now() < 10000);
+});
+
+test("someone who pays again after a month that was not paid has that whole month", () => {
+  const sub = { months: 1, amount_paise: 10000, trial_days: 0, credit_days: 0, extra_days: 0, next_charge_at: null };
+  const pay = (day, status = "paid", back = 0) => ({ kind: "charge", amount_paise: 10000, status, paid_at: status === "paid" ? `${day}T06:00:00.000Z` : null, due_at: `${day}T06:00:00.000Z`, refunded_paise: back });
+  const at = (payments, now, more = {}) => stateOf({ ...sub, ...more }, { status: "ACTIVE" }, payments, `${now}T00:00:00.000Z`);
+  const missed = [pay("2026-01-01"), pay("2026-02-01", "failed"), pay("2026-03-01")];
+  assert.deepEqual([at(missed, "2026-03-06").status, at(missed, "2026-03-06").period_end.slice(0, 10)], ["active", "2026-04-01"]);
+  assert.equal(at([pay("2026-01-01"), pay("2026-02-01", "paid", 10000), pay("2026-03-01")], "2026-03-06").period_end.slice(0, 10), "2026-04-01", "one given back leaves no hole behind it");
+  assert.equal(at([pay("2026-01-01"), pay("2026-02-03"), pay("2026-03-01")], "2026-03-06").period_end.slice(0, 10), "2026-04-01", "two days late is still the same term");
+  assert.equal(at(missed, "2026-03-06", { credit_days: 10 }).period_end.slice(0, 10), "2026-04-01", "extra days of the first term are used once");
+  assert.equal(at(missed, "2026-03-06", { extra_days: 7 }).period_end.slice(0, 10), "2026-04-08", "days given by the admin count now");
+});
+
+test("two payment pages, approved in the other order: only the last one approved goes on", async () => {
+  const s = await setup();
+  await sellAll(s);
+  const p = await s.person("asha@example.com"), a = await buy(p, "basic", 1), b = await buy(p, "plus", 1);
+  const approve = async (id) => { s.cf.of(id).status = "ACTIVE"; s.cf.pay(id, "AUTH", s.cf.of(id).body.plan_details.plan_amount, "SUCCESS", new Date().toISOString()); await s.hook(id); await wait(5); };
+  // Pages that were never approved cannot be cancelled there.
+  s.cf.answer = (m, path, body, json) => (body?.action === "CANCEL" && s.cf.of(path.split("/")[1]).status === "INITIALIZED" ? json(400, { message: "not allowed" }) : null);
+  await approve(b.id);
+  await approve(a.id);
+  assert.deepEqual([s.cf.of(a.id).status, s.cf.of(b.id).status], ["ACTIVE", "CANCELLED"]);
+  assert.equal((await plan(p)).current.plan_id, "plus", "what was paid for stays");
+  await s.hook(b.id);
+  assert.equal(s.cf.of(a.id).status, "ACTIVE");
+});
+
+test("an AutoPay that could not be cancelled is never called cancelled", async () => {
+  const s = await setup();
+  await sellAll(s, { trial: 7 });
+  const p = await s.person("asha@example.com"), a = await buy(p, "basic", 1), b = await buy(p, "plus", 1);
+  // Not approved yet, so it cannot be cancelled there.
+  s.cf.answer = (m, path, body, json) => (body?.action === "CANCEL" ? json(400, { message: "not allowed" }) : null);
+  s.cf.of(a.id).status = "ACTIVE";
+  await s.hook(a.id);
+  s.cf.of(b.id).status = "ACTIVE";
+  s.cf.answer = (m, path, body, json) => (body?.action === "CANCEL" ? json(503, { message: "busy" }) : null);
+  assert.equal((await s.hook(b.id)).status, 500, "they send it again");
+  assert.notEqual(row(s, b.id).autopay, "cancelled");
+  s.cf.answer = null;
+  await s.hook(b.id);
+  assert.deepEqual([s.cf.of(b.id).status, row(s, b.id).autopay, row(s, a.id).status], ["CANCELLED", "cancelled", "trial"]);
+});
+
+test("an old answer that arrives late does not undo a newer one", async () => {
+  const s = await setup();
+  await sellAll(s, { trial: 7 });
+  const p = await s.person("asha@example.com"), { id } = await buy(p, "plus", 1);
+  let go, asked;
+  const held = new Promise((r) => { go = r; }), first = new Promise((r) => { asked = r; });
+  let n = 0;
+  s.cf.answer = async (m, path, body, json) => { if (m === "GET" && path === `/${id}` && n++ === 0) { asked(); await held; return json(200, { subscription_status: "INITIALIZED" }); } return null; };
+  const slow = p.call("POST", "/api/plan/check", { id });
+  await first;
+  s.cf.of(id).status = "ACTIVE";
+  await s.hook(id);
+  assert.equal(row(s, id).status, "trial");
+  go();
+  assert.equal((await slow).json.status, "trial");
+  assert.deepEqual([row(s, id).status, row(s, id).autopay], ["trial", "active"]);
+});
+
+test("no trial for an AutoPay that was stopped before it was approved", async () => {
+  const s = await setup();
+  await sellAll(s, { trial: 14 });
+  const p = await s.person("asha@example.com"), { id } = await buy(p, "premium", 1);
+  assert.deepEqual((await p.call("POST", "/api/plan/cancel", { id })).json.status, "failed");
+  const now = await plan(p);
+  assert.equal(now.current, null);
+  assert.ok(now.trial, "it was not used up");
+});
+
+test("refunds at the same moment never add up to more than was paid, and a double tap is one", async () => {
+  const s = await setup();
+  await sellAll(s);
+  const p = await s.person("asha@example.com"), { id, pay, rs } = await paidFor(s, p, "plus", 1), full = Math.round(rs * 100), path = `/api/admin/payments/${pay.cf_payment_id}/refund`;
+  const [x, y] = await Promise.all([1, 2].map(() => s.boss("POST", path, { amount_paise: full, reason: "x" })));
+  assert.deepEqual([x.status, y.status].sort(), [200, 409]);
+  assert.equal(s.cf.of(id).refunds.size, 1);
+  const q = await s.person("ravi@example.com"), second = await paidFor(s, q, "plus", 1), body = { amount_paise: 1000, reason: "x", once: "tap-12345678" };
+  const both = await Promise.all([1, 2].map(() => s.boss("POST", `/api/admin/payments/${second.pay.cf_payment_id}/refund`, body)));
+  assert.deepEqual(both.map((r) => r.status), [200, 200]);
+  assert.equal(s.cf.of(second.id).refunds.size, 1);
+});
+
+test("a refund that got lost on the way is sent again under its own number", async () => {
+  const s = await setup();
+  await sellAll(s);
+  const p = await s.person("asha@example.com"), { id, pay } = await paidFor(s, p, "plus", 1);
+  s.cf.answer = (m, path) => { if (m === "POST" && path.endsWith("/refunds")) throw new Error("no connection"); return null; };
+  assert.equal((await s.boss("POST", `/api/admin/payments/${pay.cf_payment_id}/refund`, { amount_paise: 5000, reason: "x" })).status, 200);
+  const [r] = s.accounts.prepare("SELECT * FROM refunds").all();
+  assert.deepEqual([r.status, s.cf.of(id).refunds.size], ["waiting", 0]);
+  s.cf.answer = null;
+  assert.equal((await s.hook(id, "SUBSCRIPTION_REFUND_STATUS")).status, 200);
+  assert.deepEqual([...s.cf.of(id).refunds.keys()], [r.id]);
+});
+
+test("cookies from the time of the PIN and codes by email do not open the admin pages", async () => {
+  const s = await setup();
+  const old = s.as(`majhi_bike_session=${encodeURIComponent(await signToken({ role: "owner", exp: 4e9 }, SECRET))}`);
+  assert.equal((await old("GET", "/api/admin/users")).status, 401);
+  assert.equal((await old("GET", "/api/bikes")).status, 401);
+  const mine = s.as(s.admin), byCode = { "X-Step-Up-Token": await signToken({ scope: "credentials_write", by: "code", uid: "usr_owner", exp: 4e9 }, SECRET) };
+  assert.equal((await mine("PUT", "/api/admin/settings/plans", { enforced: true }, byCode)).json.needs_step_up, true);
+  for (const path of ["code", "verify"]) assert.equal((await mine("POST", `/api/auth/step-up/${path}`, { code: "123456" })).json.needs_google, true);
+});
+
+test("what is agreed to is what was shown, or it is shown again", async () => {
+  const s = await setup();
+  await sellAll(s, { trial: 7 });
+  const p = await s.person("asha@example.com"), q = (await p.call("POST", "/api/plan/quote", { plan_id: "plus", months: 1 })).json;
+  assert.equal(q.today_paise, 100);
+  await s.boss("PUT", "/api/admin/settings/trial", { on: false });
+  const r = await p.call("POST", "/api/plan/subscribe", { plan_id: "plus", months: 1, price_id: q.price_id, agree: q.agree, agreed: true });
+  assert.deepEqual([r.status, r.json.price_changed], [409, true]);
+  assert.equal(s.cf.subs.size, 0, "nothing was asked of the bank");
+});
+
+test("every AutoPay that is running is shown, also behind a gift, and a gift does not cost paid days", async () => {
+  const s = await setup();
+  await sellAll(s);
+  const p = await s.person("asha@example.com"), { id } = await paidFor(s, p, "basic", 12);
+  await s.boss("POST", `/api/admin/users/${p.id}/gift`, { plan_id: "premium", days: 5, reason: "Thanks" });
+  const now = await plan(p);
+  assert.equal(now.current.gift, true);
+  assert.deepEqual(now.autopays.map((x) => [x.id, x.autopay]), [[id, "active"]]);
+  assert.ok((await p.call("POST", "/api/plan/quote", { plan_id: "premium", months: 12 })).json.credit_days > 200);
+});
+
+test("an AutoPay that the bank had already ended does not stand in the way of the next plan", async () => {
+  const s = await setup();
+  await sellAll(s);
+  const p = await s.person("asha@example.com"), first = await paidFor(s, p, "basic", 1);
+  s.cf.of(first.id).status = "CUSTOMER_CANCELLED";
+  s.cf.answer = (m, path, body, json) => (body?.action === "CANCEL" ? json(400, { message: "already cancelled" }) : null);
+  await wait(5);
+  const second = await paidFor(s, p, "premium", 1);
+  assert.equal((await plan(p)).current.plan_id, "premium");
+  assert.equal(row(s, first.id).autopay, "cancelled");
+  assert.equal((await p.call("POST", "/api/plan/check", { id: second.id })).status, 200);
+});
+
+test("test keys next to live ones: those who pay can still stop", async () => {
+  const s = await setup();
+  await sellAll(s);
+  const p = await s.person("asha@example.com"), { id } = await paidFor(s, p, "plus", 1);
+  assert.equal((await s.boss("PUT", "/api/integrations/cashfree", { client_id: "cf-id-12345678", client_secret: "cf-secret-value", mode: "sandbox" })).status, 400);
+  assert.equal((await s.boss("PUT", "/api/integrations/cashfree_test", { client_id: "cf-id-87654321", client_secret: "cf-secret-value", mode: "sandbox" })).status, 200);
+  assert.equal((await s.boss("GET", "/api/admin/plans")).json.gateway, "live");
+  await s.boss("POST", "/api/integrations/cashfree/toggle", { enabled: false });
+  assert.equal((await s.boss("GET", "/api/admin/plans")).json.gateway, "sandbox", "nothing real can be bought");
+  assert.equal((await s.boss("DELETE", "/api/integrations/cashfree")).status, 409, "their key cannot be thrown away");
+  assert.equal((await p.call("POST", "/api/plan/cancel", { id })).json.autopay, "cancelled");
+  assert.equal(s.cf.calls.at(-1).host, "api.cashfree.com");
+  assert.equal((await s.boss("DELETE", "/api/integrations/cashfree")).status, 200);
+});
+
+test("a bill for part of a month takes the place of the provider's report, and unknown costs leave the profit open", async () => {
+  const s = await setup({ keys: false });
+  await s.boss("POST", "/api/admin/rates", { currency: "USD", inr_e4: 800000, effective_from: "2026-01-01" });
+  s.accounts.exec("INSERT INTO provider_bills (id, service, kind, amount_minor, currency, period_from, period_to, status, source, created_at, updated_at) VALUES ('claude-report-2026-11', 'claude', 'invoice', 3000, 'USD', '2026-11-01', '2026-11-30', 'confirmed', 'report', '', '')");
+  const bill = { service: "claude", kind: "invoice", amount_minor: 1500, currency: "USD", period_from: "2026-11-01", period_to: "2026-11-15" };
+  assert.equal((await s.boss("POST", "/api/admin/bills", { ...bill, period_to: "2026-11-31" })).status, 409, "a day that does not exist");
+  assert.equal((await s.boss("POST", "/api/admin/bills", bill)).status, 200);
+  const nov = async () => (await s.boss("GET", "/api/admin/money?from=2026-11-01&to=2026-11-30")).json;
+  assert.equal((await nov()).cost.confirmed, 120000);
+  assert.equal((await nov()).profit.confirmed, -120000);
+  s.accounts.exec("INSERT INTO usage_total (day, metric, units) VALUES ('2026-11-03', 'claude.in:claude-unheard-of', 1000000)");
+  const open = await nov();
+  if (open.cost.unpriced.length) assert.equal(open.profit.confirmed, null);
+  assert.ok(open.cost.unpriced.length || open.cost.pending === 0);
+});
+
+test("limits hold for many requests at once; without plans there is no limit on looking for places", async () => {
+  const s = await setup({ keys: false }), p = await s.person("asha@example.com");
+  const DOC = { doc_type: "PUC", title: "PUC" }, bike = (await p.call("POST", "/api/bikes", { name: "Shine", initial_odo: 1 })).json;
+  const bike_id = bike.bike?.id ?? bike.id;
+  assert.equal((await s.boss("GET", "/api/admin/plans")).json.settings.limits.maps_per_user_day, null);
+  await s.boss("PUT", "/api/admin/settings/features", { none: { routes: { on: true, limit: 1 }, documents: { on: true, limit: 1 } } });
+  await s.boss("PUT", "/api/admin/settings/plans", { enforced: true });
+  const object = s.objectOf(p.id);
+  object.plan && (object.plan.until = 0);
+  let asked = 0;
+  globalThis.fetch = async () => { asked++; await wait(20); return new Response(JSON.stringify({ places: [] }), { status: 200 }); };
+  assert.equal((await s.boss("PUT", "/api/integrations/google", { api_key: "AIzaTestKeyTestKeyTestKeyTestKey1234567" })).status, 200);
+  asked = 0;
+  const many = await Promise.all(Array.from({ length: 8 }, () => p.call("GET", "/api/places/search?q=petrol&lat=18.5&lng=73.8")));
+  assert.equal(many.filter((r) => r.status === 402).length, 7, many.map((r) => r.status).join());
+  assert.ok(asked <= 2, "paid for once");
+  // A paper at the limit can still be renewed, a second one cannot be added.
+  const doc = await p.call("POST", "/api/documents", { ...DOC, bike_id });
+  assert.equal(doc.status < 300, true, doc.text);
+  assert.equal((await p.call("POST", "/api/documents", { ...DOC, bike_id })).status, 402);
+  const id = s.dbOf(p.id).prepare("SELECT id FROM documents").get().id;
+  assert.ok((await p.call("POST", "/api/documents", { ...DOC, bike_id, renew_from_id: id })).status < 300);
+});
+
+test("a paused account can stop paying but not start", async () => {
+  const s = await setup();
+  await sellAll(s);
+  const p = await s.person("asha@example.com"), { id } = await paidFor(s, p, "plus", 1);
+  await s.boss("POST", `/api/admin/users/${p.id}/suspend`, { reason: "x" });
+  assert.equal((await p.call("POST", "/api/plan/quote", { plan_id: "plus", months: 1 })).status, 403);
+  assert.equal((await p.call("POST", "/api/plan/cancel", { id })).json.autopay, "cancelled");
+});
+
+test("between an old plan and the smaller one after it nobody is shut out", async () => {
+  const { hasAccess } = await import("../plans.js"), sub = { status: "scheduled", starts_after: "2026-12-10T06:00:00.000Z" };
+  assert.deepEqual(["2026-12-10T05:00:00.000Z", "2026-12-10T07:00:00.000Z", "2026-12-14T07:00:00.000Z"].map((t) => hasAccess(sub, t, 3)), [false, true, false]);
 });

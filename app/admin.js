@@ -4,13 +4,15 @@
 // down in admin_audit, and what is delicate needs a fresh proof of who is asking.
 import { ACTIVITY, METRICS, SERVICES, addDays, baseOf, daysOf, ledger, marksPassed, partOf, priceOn, projection, rateOn, serviceOf, shareOut, storageUsage, sums, unusual } from "./costs.js";
 import {
-  COLUMNS, DEFAULTS, FEATURES, PLAN_IDS, TERMS, cashfree, catalogOf, checkRefunds, columnOf, currentOf, gatewayOf, hasAccess, reconcile, refund, saveSetting, settingsOf, tellPerson,
+  COLUMNS, DEFAULTS, FEATURES, PLAN_IDS, TERMS, catalogOf, checkRefunds, columnOf, currentOf, gatewayOf, hasAccess, reconcile, refund, saveSetting, settingsOf, stopAutoPay, tellPerson,
 } from "./plans.js";
 import { errRes, getIntegrationSecret, jsonRes, logEvent, nowIso, safeJsonParse, todayIst, uid } from "./user_api.js";
 
 /** What of the Cloudflare account belongs to My Bike. Other projects there are never counted. */
 const OURS = { script: "bike-api", bucket: "bike-private-media", database: "da652159-971a-481e-982a-6093f35b2ff5", namespace: "95b5560879c44df28a8e42871f5cfa3b" };
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
+/** A day that exists. */
+const isDay = (d) => DAY.test(d) && !Number.isNaN(Date.parse(d)) && new Date(d).toISOString().slice(0, 10) === d;
 const all = async (DB, sql, ...args) => (await DB.prepare(sql).bind(...args).all()).results || [];
 const int = (v, least = 0, most = 1e12) => { const n = Number(v); return Number.isInteger(n) && n >= least && n <= most ? n : null; };
 const words = (v, n) => String(v ?? "").trim().slice(0, n);
@@ -117,7 +119,7 @@ export async function money(env, from, to) {
     }])),
     income: { revenue: income.revenue, refunds: income.refunds, fees: income.fees, fees_estimate: income.fees_estimate, fees_unknown_on: income.fees_unknown, net: income.net, payments: income.payments },
     // An estimated part in the costs makes the profit an estimate too.
-    profit: { estimated: profit(cost.best), confirmed: cost.pending === 0 && income.fees_estimate === 0 && income.fees_unknown === 0 ? profit(cost.confirmed) : null, margin: income.net > 0 ? profit(cost.best) / income.net : null },
+    profit: { estimated: profit(cost.best), confirmed: cost.pending === 0 && !c.book.needs_rate.length && !c.book.unpriced.length && income.fees_estimate === 0 && income.fees_unknown === 0 ? profit(cost.confirmed) : null, margin: income.net > 0 ? profit(cost.best) / income.net : null },
     people: { ...people, cost_per_active: people.active ? Math.round(cost.best / people.active) : null, cost_per_paid: people.paid ? Math.round(cost.best / people.paid) : null },
     metrics, activity, storage: c.storage.filter((s) => s.day >= from && s.day <= to), sync, alerts, budgets: settings.budgets,
   };
@@ -222,8 +224,8 @@ function checkSetting(key, v, old) {
     return days === null ? { error: "A trial has 1 to 90 days." } : { value: { on: flag(v.on, old.on), days, plans } };
   }
   if (key === "limits") {
-    const [ai, maps] = [v.ai_per_user_day ?? old.ai_per_user_day, v.maps_per_user_day ?? old.maps_per_user_day].map((x) => int(x, 0, 100000));
-    return ai === null || maps === null ? { error: "Limits are whole numbers." } : { value: { ai_per_user_day: ai, maps_per_user_day: maps } };
+    const ai = int(v.ai_per_user_day ?? old.ai_per_user_day, 0, 100000), said = v.maps_per_user_day === undefined ? old.maps_per_user_day : v.maps_per_user_day, maps = said === null ? null : int(said, 1, 100000);
+    return ai === null || (maps === null && said !== null) ? { error: "Limits are whole numbers." } : { value: { ai_per_user_day: ai, maps_per_user_day: maps } };
   }
   if (key === "budgets") {
     const out = { ...old };
@@ -251,7 +253,7 @@ function readBill(b) {
   const amount = int(b.amount_minor, kind === "correction" ? -1e12 : 0), tax = b.tax_minor === undefined ? 0 : int(b.tax_minor);
   if (!SERVICES[b.service]) return { error: "Choose the service." };
   if (!kind || amount === null || tax === null || share === null || !CURRENCIES.includes(b.currency)) return { error: "Check the amount." };
-  if (!DAY.test(b.period_from) || !DAY.test(b.period_to) || b.period_from > b.period_to || Date.parse(b.period_to) - Date.parse(b.period_from) > 400 * 864e5) return { error: "Check the days of the bill." };
+  if (!isDay(b.period_from) || !isDay(b.period_to) || b.period_from > b.period_to || Date.parse(b.period_to) - Date.parse(b.period_from) > 400 * 864e5) return { error: "Check the days of the bill." };
   return { service: b.service, kind, amount_minor: amount, tax_minor: tax, currency: b.currency, period_from: b.period_from, period_to: b.period_to, share_bps: share, status: b.status === "pending" ? "pending" : "confirmed", reference: words(b.reference, 80) || null, note: words(b.note, 200) || null };
 }
 /** Saves bills together or not at all. The same days of a service cannot be billed twice. */
@@ -270,8 +272,9 @@ async function addBills(DB, admin, list, source) {
   }
   const ts = nowIso();
   await DB.batch(rows.flatMap((b) => [
-    // The real invoice takes the place of the provider's own running report.
-    ...(b.kind === "invoice" ? [DB.prepare("DELETE FROM provider_bills WHERE service = ? AND source = 'report' AND period_from >= ? AND period_to <= ?").bind(b.service, b.period_from, b.period_to)] : []),
+    // The real invoice takes the place of the provider's own running report, also when it is only
+    // for some of its days: those left over are estimated, and none is counted twice.
+    ...(b.kind === "invoice" ? [DB.prepare("DELETE FROM provider_bills WHERE service = ? AND source = 'report' AND period_from <= ? AND period_to >= ?").bind(b.service, b.period_to, b.period_from)] : []),
     DB.prepare(`INSERT INTO provider_bills (id, service, kind, amount_minor, tax_minor, currency, period_from, period_to, share_bps, status, source, reference, note, created_at, updated_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(b.id, b.service, b.kind, b.amount_minor, b.tax_minor, b.currency, b.period_from, b.period_to, b.share_bps, b.status, source, b.reference, b.note, ts, ts),
     audit(DB, admin, "bill_added", b.id, undefined, b),
@@ -414,7 +417,8 @@ async function mailAdmin(env, subject, text) {
 export async function daily(env) {
   const DB = env.DB, now = nowIso(), done = { checked: 0, reminded: 0 };
   const due = await all(DB, `SELECT * FROM subscriptions WHERE provider = 'cashfree' AND ((status IN ('trial', 'active', 'past_due', 'scheduled') AND (next_charge_at IS NULL OR next_charge_at < ? OR checked_at < ?))
-    OR (status IN ('pending', 'cancelled'))) ORDER BY checked_at LIMIT 200`, new Date(Date.now() + 2 * 864e5).toISOString(), new Date(Date.now() - 7 * 864e5).toISOString());
+    OR (status IN ('pending', 'cancelled')) OR (status IN ('failed', 'ended') AND autopay IN ('active', 'paused', 'on_hold'))
+    OR (status = 'failed' AND autopay = 'waiting' AND created_at > ?)) ORDER BY checked_at LIMIT 200`, new Date(Date.now() + 2 * 864e5).toISOString(), new Date(Date.now() - 7 * 864e5).toISOString(), new Date(Date.now() - 30 * 864e5).toISOString());
   for (const sub of due) {
     try {
       const before = sub.status, after = await reconcile(env, sub);
@@ -439,8 +443,9 @@ export async function daily(env) {
       logEvent("reminder_failed", { code: e?.code || "unknown" });
     }
   }
-  const c = await gatewayOf(env).catch(() => null);
-  if (c) for (const sub of await all(DB, "SELECT DISTINCT s.* FROM refunds r JOIN payments p ON p.id = r.payment_id JOIN subscriptions s ON s.id = p.subscription_id WHERE r.status = 'waiting' AND s.mode = ? LIMIT 50", c.mode)) await checkRefunds(env, c, sub).catch(() => {});
+  for (const sub of await all(DB, "SELECT DISTINCT s.* FROM refunds r JOIN payments p ON p.id = r.payment_id JOIN subscriptions s ON s.id = p.subscription_id WHERE r.status = 'waiting' LIMIT 50")) {
+    await checkRefunds(env, sub).catch((e) => logEvent("refund_check_failed", { error: String(e?.message || e).slice(0, 120) }));
+  }
   for (const name of Object.keys(PROVIDERS)) await syncProvider(env, name);
   return done;
 }
@@ -479,7 +484,7 @@ export async function handleAdmin(request, env, admin, path, method, proven) {
   if (method === "GET") {
     if (what === "money") {
       const from = url.searchParams.get("from"), to = url.searchParams.get("to");
-      if (!DAY.test(from) || !DAY.test(to) || from > to || Date.parse(to) - Date.parse(from) > 740 * 864e5) return errRes("Choose the days.");
+      if (!isDay(from) || !isDay(to) || from > to || Date.parse(to) - Date.parse(from) > 740 * 864e5) return errRes("Choose the days.");
       return jsonRes(await money(env, from, to));
     }
     if (what === "users" && p[1]) {
@@ -531,7 +536,7 @@ export async function handleAdmin(request, env, admin, path, method, proven) {
       let r2 = null;
       try { await env.MEDIA.head("health"); r2 = Date.now() - t1; } catch { /* shown as not reachable */ }
       const run = await (await wakeHub(env, "state"))?.json?.().catch(() => null);
-      const keys = await Promise.all(["anthropic", "google_routes", "google_places", "google_geocoding", "cashfree", "cloudflare_analytics", "anthropic_admin"].map(async (id) => { const k = await getIntegrationSecret(env, id); return { id, set: !!k.key, enabled: k.enabled, status: k.row?.status ?? null, error: k.row?.last_error ?? null, tested_at: k.row?.last_tested_at ?? null }; }));
+      const keys = await Promise.all(["anthropic", "google_routes", "google_places", "google_geocoding", "cashfree", "cashfree_test", "cloudflare_analytics", "anthropic_admin"].map(async (id) => { const k = await getIntegrationSecret(env, id); return { id, set: !!k.key, enabled: k.enabled, status: k.row?.status ?? null, error: k.row?.last_error ?? null, tested_at: k.row?.last_tested_at ?? null }; }));
       const [bound] = await all(DB, "SELECT bound_at FROM super_admin");
       return jsonRes({ ok: true, version: String(env.VERSION?.id || "dev").slice(0, 8), schema: (await DB.prepare("SELECT value FROM app_config WHERE key = 'schema_version'").first())?.value ?? null, d1_ms: d1, r2_ms: r2, email: !!env.EMAIL, keys, sync: await all(DB, "SELECT * FROM provider_sync"), hub: run, admin_since: bound?.bound_at ?? null,
         waiting: { payments: (await all(DB, "SELECT COUNT(*) AS n FROM subscriptions WHERE status = 'pending'"))[0].n, refunds: (await all(DB, "SELECT COUNT(*) AS n FROM refunds WHERE status = 'waiting'"))[0].n } });
@@ -606,7 +611,7 @@ export async function handleAdmin(request, env, admin, path, method, proven) {
   }
 
   if (what === "prices" && method === "POST") {
-    const months = int(body.months), amount = int(body.amount_paise, 100, 10000000), kind = body.kind === "offer" ? "offer" : "normal", starts = DAY.test(body.starts_on) ? body.starts_on : todayIst(), ends = DAY.test(body.ends_on) ? body.ends_on : null;
+    const months = int(body.months), amount = int(body.amount_paise, 100, 10000000), kind = body.kind === "offer" ? "offer" : "normal", starts = isDay(body.starts_on) ? body.starts_on : todayIst(), ends = isDay(body.ends_on) ? body.ends_on : null;
     if (!PLAN_IDS.includes(body.plan_id) || !TERMS.includes(months)) return errRes("Choose the plan and how long it is.");
     if (amount === null) return errRes("Enter a price from ₹1 to ₹1,00,000.");
     if (kind === "offer" && (!ends || ends < starts)) return errRes("An offer needs a last day.");
@@ -631,7 +636,7 @@ export async function handleAdmin(request, env, admin, path, method, proven) {
   if (what === "service-prices" && method === "POST") {
     const base = baseOf(String(body.metric || "")), tiers = Array.isArray(body.tiers) ? body.tiers : [], free = int(body.free_units, 0, 1e15);
     const fine = tiers.length > 0 && tiers.length <= 8 && tiers.every(([to, each], i) => int(each, 0, 1e15) !== null && (i === tiers.length - 1 ? to === null : int(to, 1, 1e15) !== null && (i === 0 || to > tiers[i - 1][0])));
-    if (!METRICS[base] || !fine || free === null || !DAY.test(body.effective_from)) return errRes("Check the price.");
+    if (!METRICS[base] || !fine || free === null || !isDay(body.effective_from)) return errRes("Check the price.");
     const old = priceOn(await all(DB, "SELECT * FROM service_prices WHERE metric = ?", body.metric), body.metric, body.effective_from, body.region || "");
     const row = { id: uid("sp"), metric: body.metric, region: ["IN", "GLOBAL"].includes(body.region) ? body.region : old?.region || "", free_units: free, tiers, round_to: old?.round_to || 1, source: words(body.source, 300) || null, effective_from: body.effective_from };
     await DB.batch([
@@ -642,14 +647,14 @@ export async function handleAdmin(request, env, admin, path, method, proven) {
   }
   if (what === "rates" && method === "POST") {
     const e4 = int(body.inr_e4, 1, 1e9);
-    if (body.currency !== "USD" || e4 === null || !DAY.test(body.effective_from)) return errRes("Check the rate.");
+    if (body.currency !== "USD" || e4 === null || !isDay(body.effective_from)) return errRes("Check the rate.");
     await DB.batch([DB.prepare("INSERT OR REPLACE INTO exchange_rates (currency, effective_from, inr_e4, source) VALUES (?, ?, ?, ?)").bind("USD", body.effective_from, e4, words(body.source, 120) || null), audit(DB, admin, "rate_added", "USD", undefined, { inr_e4: e4, from: body.effective_from })]);
     await review(env);
     return jsonRes({ ok: true });
   }
   if (what === "fixed" && method === "POST") {
     const amount = int(body.amount_minor, 1), share = body.share_bps === undefined ? 10000 : int(body.share_bps, 0, 10000);
-    if (!SERVICES[body.service] || !words(body.name, 60) || amount === null || share === null || !CURRENCIES.includes(body.currency) || !["month", "year"].includes(body.every) || !DAY.test(body.starts_on)) return errRes("Check what was entered.");
+    if (!SERVICES[body.service] || !words(body.name, 60) || amount === null || share === null || !CURRENCIES.includes(body.currency) || !["month", "year"].includes(body.every) || !isDay(body.starts_on)) return errRes("Check what was entered.");
     const id = uid("fix");
     await DB.batch([
       DB.prepare("INSERT INTO fixed_costs (id, service, name, amount_minor, currency, every, share_bps, starts_on, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(id, body.service, words(body.name, 60), amount, body.currency, body.every, share, body.starts_on, nowIso()),
@@ -659,7 +664,7 @@ export async function handleAdmin(request, env, admin, path, method, proven) {
   }
   if (what === "fixed" && p[1] && method === "DELETE") {
     // It stays in the months it was paid for.
-    const r = await DB.prepare("UPDATE fixed_costs SET ends_on = ? WHERE id = ? AND ends_on IS NULL").bind(DAY.test(body.ends_on) ? body.ends_on : todayIst(), p[1]).run();
+    const r = await DB.prepare("UPDATE fixed_costs SET ends_on = ? WHERE id = ? AND ends_on IS NULL").bind(isDay(body.ends_on) ? body.ends_on : todayIst(), p[1]).run();
     if (r.meta.changes) await audit(DB, admin, "fixed_cost_ended", p[1]).run();
     return jsonRes({ ok: true });
   }
@@ -679,7 +684,7 @@ export async function handleAdmin(request, env, admin, path, method, proven) {
   if (what === "payments" && p[2] === "refund" && method === "POST") {
     const pay = await DB.prepare("SELECT * FROM payments WHERE id = ?").bind(p[1]).first();
     if (!pay) return errRes("Not found", 404);
-    const r = await refund(env, pay, int(body.amount_paise, 1), words(body.reason, 100));
+    const r = await refund(env, pay, int(body.amount_paise, 1), words(body.reason, 100), body.once);
     await audit(DB, admin, r.error ? "refund_refused" : "refund", pay.user_id, undefined, { payment: pay.id, amount_paise: body.amount_paise, refund: r.id, error: r.error }, body.reason).run();
     if (r.error) return errRes(r.error, 409);
     const sub = await DB.prepare("SELECT * FROM subscriptions WHERE id = ?").bind(pay.subscription_id).first();
@@ -708,7 +713,7 @@ export async function handleAdmin(request, env, admin, path, method, proven) {
     } else if (p[2] === "extend") {
       const days = int(body.days, 1, 3660), sub = await DB.prepare("SELECT * FROM subscriptions WHERE id = ? AND user_id = ?").bind(String(body.subscription_id || ""), user.id).first();
       if (days === null || !sub?.period_end) return errRes("Choose the days.");
-      const c = sub.provider === "cashfree" ? "credit_days = credit_days + ?1," : "";
+      const c = sub.provider === "cashfree" ? "extra_days = extra_days + ?1, v = v + 1," : "";
       await DB.batch([DB.prepare(`UPDATE subscriptions SET ${c} period_end = strftime('%Y-%m-%dT%H:%M:%fZ', period_end, '+' || ?1 || ' days'), status = CASE WHEN status = 'ended' THEN 'active' ELSE status END, updated_at = ?2 WHERE id = ?3`).bind(days, ts, sub.id), audit(DB, admin, "extend", user.id, { period_end: sub.period_end }, { days, subscription: sub.id }, reason)]);
     } else if (p[2] === "trial") {
       await DB.batch([DB.prepare("UPDATE trials SET allowed_again_at = ? WHERE user_id = ?").bind(body.allow === false ? null : ts, user.id), audit(DB, admin, "trial_again", user.id, undefined, { allow: body.allow !== false }, reason)]);
@@ -716,10 +721,13 @@ export async function handleAdmin(request, env, admin, path, method, proven) {
       const sub = await DB.prepare("SELECT * FROM subscriptions WHERE id = ? AND user_id = ?").bind(String(body.subscription_id || ""), user.id).first();
       if (!sub) return errRes("Not found", 404);
       if (sub.provider === "cashfree") {
-        const c = await gatewayOf(env);
-        if (!c || c.mode !== sub.mode) return errRes("Payments are not set up.", 503);
-        await cashfree(c, "POST", `/subscriptions/${encodeURIComponent(sub.id)}/manage`, { subscription_id: sub.id, action: "CANCEL" }, `${sub.id}-cancel`);
-        await reconcile(env, sub);
+        try {
+          await stopAutoPay(env, sub);
+          await reconcile(env, sub, { quiet: true });
+        } catch (e) {
+          logEvent("plan_not_stopped", { error: String(e?.message || e).slice(0, 160) });
+          return errRes("Payments cannot be reached right now. Try again.", 502);
+        }
       } else {
         await DB.prepare("UPDATE subscriptions SET status = 'ended', updated_at = ? WHERE id = ?").bind(ts, sub.id).run();
       }

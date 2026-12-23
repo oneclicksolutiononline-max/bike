@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:uuid/uuid.dart';
 import 'package:flutter/cupertino.dart' hide Text;
 import 'package:flutter/material.dart' hide Text;
 import '../../api_client.dart';
@@ -369,6 +370,7 @@ class PaymentRow extends StatelessWidget {
       onTap: !paid || left <= 0
           ? null
           : () async {
+              final once = const Uuid().v4();
               final v = await askFor(context, 'Give money back', 'Rupees',
                   number: true,
                   start: (left / 100).toStringAsFixed(2),
@@ -382,8 +384,12 @@ class PaymentRow extends StatelessWidget {
               final why = await askFor(context, 'Give money back', 'Why',
                   action: 'Give back');
               if (why != null) {
-                await page.change('POST', 'payments/${x['id']}/refund',
-                    {'amount_paise': toMinor(v), 'reason': why}, 'On its way.');
+                await page.change(
+                    'POST',
+                    'payments/${x['id']}/refund',
+                    // Sent twice under the same id it is still one refund.
+                    {'amount_paise': toMinor(v), 'reason': why, 'once': once},
+                    'On its way.');
               }
             },
     );

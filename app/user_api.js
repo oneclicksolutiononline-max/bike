@@ -1048,7 +1048,9 @@ const INTEGRATION_DEFS = {
   google_places: { label: "Google Places API", envFallback: "GOOGLE_PLACES_API_KEY", defaultModel: null, requiresApkRebuild: false },
   google_geocoding: { label: "Google Geocoding API", envFallback: "GOOGLE_GEOCODING_API_KEY", defaultModel: null, requiresApkRebuild: false },
   // Made of several parts, kept together as one secret. Only the Super Admin's pages ask for them.
-  cashfree: { label: "Cashfree payments", parts: ["client_id", "client_secret", "mode"], defaultModel: null, requiresApkRebuild: false },
+  // Live and test keys next to each other: trying something out never cuts off those who pay.
+  cashfree: { label: "Cashfree payments", parts: ["client_id", "client_secret", "mode"], mode: "live", defaultModel: null, requiresApkRebuild: false },
+  cashfree_test: { label: "Cashfree test payments", parts: ["client_id", "client_secret", "mode"], mode: "sandbox", defaultModel: null, requiresApkRebuild: false },
   cloudflare_analytics: { label: "Cloudflare usage", parts: ["account_id", "token"], defaultModel: null, requiresApkRebuild: false },
   anthropic_admin: { label: "Claude costs", parts: ["token", "workspace_id"], optional: ["workspace_id"], defaultModel: null, requiresApkRebuild: false },
 };
@@ -1058,7 +1060,7 @@ function readParts(def, body) {
   const v = Object.fromEntries(def.parts.map((k) => [k, String(body[k] ?? "").trim()]));
   if (def.parts.some((k) => !v[k] && !def.optional?.includes(k))) return { error: "Fill in every part." };
   if (Object.values(v).some((x) => x.length > 400 || /[\s"\\]/.test(x))) return { error: "That does not look like a key." };
-  if (def.parts.includes("mode") && !["sandbox", "live"].includes(v.mode)) return { error: "Choose test or live." };
+  if (def.mode && v.mode !== def.mode) return { error: "Choose test or live." };
   return { raw: JSON.stringify(v), masked: v.mode ? `${v.mode === "live" ? "Live" : "Test"} ${maskApiKey(v.client_id)}` : maskApiKey(v.token) };
 }
 
@@ -1133,6 +1135,18 @@ async function decryptSecret(env, encryptedB64, ivB64) {
   }
 }
 
+/** The keys are kept with the records of the account that was here first. */
+export const withKeys = (env) => ({
+  ...env,
+  ownerKeys: async () => {
+    const owner = await env.DB.prepare("SELECT id FROM users WHERE legacy = 1").first();
+    if (!owner) return [];
+    const res = await env.USERS.get(env.USERS.idFromName(owner.id)).fetch(new Request("https://bike-api/internal/keys", { headers: { "X-Internal-User": owner.id } }));
+    if (!res.ok) throw new Error("The keys could not be read.");
+    return res.json();
+  },
+});
+
 async function getIntegrationRow(env, id) {
   // Everyone else uses the owner's keys, without ever seeing them.
   if (env.ownerKeys) return (await env.ownerKeys()).find((r) => r.id === id) ?? null;
@@ -1143,14 +1157,15 @@ async function getIntegrationRow(env, id) {
   }
 }
 
-export async function getIntegrationSecret(env, id) {
+/** With [evenOff] a key that is switched off is read as well. */
+export async function getIntegrationSecret(env, id, evenOff = false) {
   const def = INTEGRATION_DEFS[id];
   if (!def) return { key: null, enabled: false, row: null, source: "none" };
   const row = await getIntegrationRow(env, id);
-  if (row && row.enabled === 0) return { key: null, enabled: false, row, source: "disabled" };
+  if (row && row.enabled === 0 && !evenOff) return { key: null, enabled: false, row, source: "disabled" };
   if (row && row.encrypted_key_b64 && row.iv_b64) {
     const dec = await decryptSecret(env, row.encrypted_key_b64, row.iv_b64);
-    if (dec) return { key: dec, enabled: true, row, source: "vault" };
+    if (dec) return { key: dec, enabled: row.enabled !== 0, row, source: "vault" };
   }
   const envKey = def.envFallback && env[def.envFallback];
   if (envKey && String(envKey).trim().length > 0) {
@@ -1232,13 +1247,13 @@ async function probeIntegrationKey(id, apiKey, modelId) {
     }
     if (INTEGRATION_DEFS[id]?.parts) {
       const c = safeJsonParse(apiKey, {});
-      const [resp, name] = id === "cashfree"
+      const [resp, name] = id.startsWith("cashfree")
         // Asks for something that is not there: with good keys the answer is "not found".
         ? [await fetch(`https://${c.mode === "live" ? "api" : "sandbox"}.cashfree.com/pg/subscriptions/my-bike-check`, { headers: { "x-api-version": "2026-01-01", "x-client-id": c.client_id, "x-client-secret": c.client_secret } }), "Cashfree"]
         : id === "cloudflare_analytics"
           ? [await fetch("https://api.cloudflare.com/client/v4/graphql", { method: "POST", headers: { Authorization: `Bearer ${c.token}`, "Content-Type": "application/json" }, body: JSON.stringify({ query: `{ viewer { accounts(filter: { accountTag: "${c.account_id.replace(/[^0-9a-f]/gi, "")}" }) { workersInvocationsAdaptive(limit: 1, filter: { date_geq: "${todayIst()}" }) { sum { requests } } } } }` }) }), "Cloudflare"]
           : [await fetch(`https://api.anthropic.com/v1/organizations/analytics/cost?starting_at=${todayIst().slice(0, 7)}-01T00:00:00Z&limit=1`, { headers: { "x-api-key": c.token, "anthropic-version": "2026-10-21", "anthropic-beta": "analytics-usage-cost-2026-08-24" } }), "Claude"];
-      const wrong = id === "cloudflare_analytics" ? !(await resp.json().catch(() => null))?.data?.viewer?.accounts?.length : id === "cashfree" ? ![200, 400, 404].includes(resp.status) : !resp.ok;
+      const wrong = id === "cloudflare_analytics" ? !(await resp.json().catch(() => null))?.data?.viewer?.accounts?.length : id.startsWith("cashfree") ? ![200, 400, 404].includes(resp.status) : !resp.ok;
       return wrong ? { ok: false, status: "invalid", error: `${name} did not accept this (HTTP ${resp.status}).` } : { ok: true, status: "connected", error: null };
     }
     return { ok: false, status: "error", error: "Unknown integration." };
@@ -3281,6 +3296,10 @@ async function respond(request, env, strict = false) {
         const docType = body.doc_type || "OTHER";
         const title = String(body.title || docType).trim();
         const ts = nowIso();
+        // A renewed paper takes the place of the old one, so it always fits.
+        const renews = body.renew_from_id && (await env.DB.prepare("SELECT 1 FROM documents WHERE id = ? AND bike_id = ? AND is_current = 1").bind(body.renew_from_id, bikeId).first());
+        const no = renews ? null : env.may?.("documents");
+        if (no) return no;
         const docId = uid("doc");
         const expiryDate = body.expiry_date || null;
         const expiryStatus = body.expiry_status || (expiryDate ? "known" : "check_date");
@@ -3915,7 +3934,7 @@ async function respond(request, env, strict = false) {
         const { keys } = await request.json();
         if (!Array.isArray(keys)) return errRes("Invalid request.");
         const here = [];
-        for (const key of keys.slice(0, 20000)) if (typeof key === "string" && !(await env.MEDIA.has(key))) here.push(key);
+        for (const key of keys.slice(0, 1000)) if (typeof key === "string" && !(await env.MEDIA.has(key))) here.push(key);
         return jsonRes({ ok: true, missing: here });
       }
 

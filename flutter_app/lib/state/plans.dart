@@ -21,6 +21,7 @@ class Plans extends ChangeNotifier {
 
   Map? get current => _over ? null : _data['current'] as Map?;
   Map? get next => _data['next'] as Map?;
+  List<Map> get autopays => [...?(_data['autopays'] as List?)?.cast<Map>()];
   List<Map> get offers => [...?(_data['plans'] as List?)?.cast<Map>()];
   Map? get trial => _data['trial'] as Map?;
   List<Map> get payments => [...?(_data['payments'] as List?)?.cast<Map>()];

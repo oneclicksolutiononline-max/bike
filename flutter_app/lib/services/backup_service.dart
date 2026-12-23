@@ -255,10 +255,13 @@ class BackupService {
       for (final m in ((records['data'] as Map)['media_files'] as List?) ?? [])
         '${(m as Map)['key']}'
     ];
-    final asked =
-        await api.send('POST', '/api/media/missing', body: {'keys': keys});
-    if (!asked.ok) throw BackupProblem(asked.error);
-    final missing = {for (final k in asked.data['missing'] as List) '$k'};
+    final missing = <String>{};
+    for (var i = 0; i < keys.length; i += 1000) {
+      final asked = await api.send('POST', '/api/media/missing',
+          body: {'keys': keys.skip(i).take(1000).toList()});
+      if (!asked.ok) throw BackupProblem(asked.error);
+      missing.addAll([for (final k in asked.data['missing'] as List) '$k']);
+    }
     var lost = 0;
     if (missing.isNotEmpty) {
       final dir = await _folder();

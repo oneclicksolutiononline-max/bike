@@ -162,13 +162,18 @@ class BikeHero extends StatelessWidget {
                 ]),
           ),
           if (note != null || beside != null)
-            Row(children: [
-              Expanded(
-                child: Text(note ?? '',
-                    style: TextStyle(fontSize: Type.small, color: p.muted)),
-              ),
-              if (beside != null) beside!,
-            ]),
+            // Beside each other, or below each other with large letters.
+            SizedBox(
+              width: double.infinity,
+              child: Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(note ?? '',
+                        style: TextStyle(fontSize: Type.small, color: p.muted)),
+                    if (beside != null) beside!,
+                  ]),
+            ),
         ]));
   }
 

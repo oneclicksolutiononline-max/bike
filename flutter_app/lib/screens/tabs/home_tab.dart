@@ -353,7 +353,7 @@ class _HomeTabState extends State<HomeTab> {
       beside: TextButton(
         style: TextButton.styleFrom(
             minimumSize: const Size(0, 40),
-            padding: const EdgeInsetsDirectional.only(start: 12),
+            padding: EdgeInsets.zero,
             textStyle: const TextStyle(
                 fontFamily: BikeTheme.fontFamily,
                 fontSize: Type.small,

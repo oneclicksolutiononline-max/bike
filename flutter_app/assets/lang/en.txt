@@ -1445,3 +1445,56 @@ People still pay with this key. Switch it off instead.
 Confirm with your Google account.
 Asked to stop. Look again in a few minutes.
 Asked to stop the plan
+Skip
+Open it
+Updates run by themselves in one popup, with live progress
+The number on the bell goes away once you have read the alerts
+A backup file with your photos, locked with your own password
+See your signed-in phones and sign them out
+Admin: costs, income, people, plans and keys
+Service and papers that are due show up here. The number counts only what you have not read, and goes away once you open it.
+Your page
+Your details, your bike and all settings are here. Tap it.
+See every phone that uses your account, and sign one out from here, also when it is lost.
+Press Update once and My Bike does the rest. The popup shows the download and the installation live.
+Finds bills and petrol that were saved twice, so that you can remove them.
+Puts all records and photos in one file, locked with your password. You can bring them back on any phone.
+Only you see this. Tap it to see what My Bike costs and earns.
+What Cloudflare, Google Maps and Claude cost day by day, and what is left over.
+Enter the dollar rate here first. Costs in dollars are then counted in rupees.
+Set the most you want to spend. You are warned in time, and what costs money can be stopped.
+Everyone who uses My Bike, with their plan, their use and what they cost.
+Enter your own prices for Basic, Plus and Premium. Nothing is sold until you switch it on.
+The keys of Google, Claude and Cashfree are kept here, locked. Nobody else sees them.
+You can open this guide again here whenever you like.
+What is new in My Bike {}
+Show me where
+Install now
+Show progress
+It goes on when your trip has ended.
+My Bike is updated
+Tap to open it and see what is new.
+You can close this and carry on. It goes on by itself.
+If Android asks, press Update. My Bike then closes for a moment and tells you when it is ready.
+Installs in {} seconds. My Bike closes for a moment.
+Everything is ready. My Bike closes for a moment.
+Allow My Bike to install its own updates. This is needed only once. Switch it on and come back; the update then starts by itself.
+Open the setting
+You are on mobile data. The update is {}.
+Use mobile data
+Wait for Wi-Fi
+Updating My Bike
+Downloading
+Installing
+Ready to install
+Download
+{} of {}
+Share My Bike
+My Bike: petrol, trips, service and papers of your bike in one app.
+The app file could not be read. Share the link.
+Send the link
+The download starts by itself when it is opened, and the page shows how to install.
+Send the app itself
+With Quick Share to a phone next to you, or as a file. No download from the internet.
+Send a friend the link: the download starts by itself. Or send the app itself to a phone next to you.
+Share My Bike with a link that downloads by itself

@@ -115,7 +115,10 @@ def main() -> int:
     parser.add_argument("--repo", default="oneclicksolutiononline-max/bike", help="GitHub owner/repo")
     parser.add_argument("--channel", default="stable", choices=["stable", "beta", "migration"])
     parser.add_argument("--expected-app-id", default="com.mybike.my_bike")
-    parser.add_argument("--notes-en", default="Every bill and trip is saved once, also when the internet is lost\nOld petrol entries now correct every trip after them\nFits every phone, tablet and foldable, also with large letters\nA backup file with your photos, locked with your own password\nSee your signed-in phones and sign them out\nA much smaller download for newer phones")
+    parser.add_argument("--notes-en", default="Updates run by themselves in one popup, with live progress\nThe number on the bell goes away once you have read the alerts\nA step-by-step guide shows what is new, right where it is\nShare My Bike with a link that downloads by itself")
+    parser.add_argument("--notes-hi", default="अपडेट एक ही पॉपअप में अपने आप होता है, लाइव प्रगति के साथ\nअलर्ट पढ़ते ही घंटी का नंबर हट जाता है\nनया क्या है, वह एक-एक कदम करके उसी जगह दिखाया जाता है\nMy Bike ऐसे लिंक से शेयर करें जो अपने आप डाउनलोड होता है")
+    parser.add_argument("--notes-mr", default="अपडेट एकाच पॉपअपमध्ये आपोआप होते, लाइव्ह प्रगती दिसते\nअलर्ट वाचल्यावर घंटीवरचा आकडा निघून जातो\nनवीन काय आहे ते एक-एक पायरीने तिथेच दाखवले जाते\nआपोआप डाउनलोड होणाऱ्या लिंकने My Bike शेअर करा")
+    parser.add_argument("--notes-ur", default="اپ ڈیٹ ایک ہی پاپ اپ میں خود بخود ہوتا ہے، لائیو پیش رفت کے ساتھ\nالرٹ پڑھتے ہی گھنٹی کا نمبر ہٹ جاتا ہے\nنیا کیا ہے، قدم بہ قدم اسی جگہ دکھایا جاتا ہے\nMy Bike ایسے لنک سے شیئر کریں جو خود ڈاؤن لوڈ ہوتا ہے")
     parser.add_argument("--out-dir", required=True, type=Path, help="Output directory for update.json and SHA256SUMS")
     parser.add_argument("--apk-url", default="", help="Override fixed download URL (defaults to tag-specific GitHub release asset)")
     parser.add_argument("--min-android-version-code", type=int, default=0, help="Fail if APK versionCode <= this value")
@@ -187,6 +190,9 @@ def main() -> int:
         "variants": variants,
         "notes": {
             "en": args.notes_en,
+            "hi": args.notes_hi,
+            "mr": args.notes_mr,
+            "ur": args.notes_ur,
         },
     }
 

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/cupertino.dart' hide Text;
 import 'package:flutter/material.dart' hide Text;
 import '../../api_client.dart';
+import '../../guide/guide.dart';
 import '../../layout.dart';
 import '../../services/step_up.dart';
 import '../../state/account.dart';
@@ -244,23 +245,30 @@ class AdminScreen extends StatelessWidget {
             ]),
           ),
           Section(header: 'Money', children: [
-            RowTile(
-                icon: CupertinoIcons.chart_bar,
-                title: 'Income and costs',
-                chevron: true,
-                onTap: () => open('Money', MoneyScreen(api: api))),
-            RowTile(
-                icon: CupertinoIcons.doc_plaintext,
-                title: 'Costs and bills',
-                subtitle: 'Prices, invoices, dollar rate',
-                chevron: true,
-                onTap: () => open('Costs and bills', CostsScreen(api: api))),
-            RowTile(
-                icon: CupertinoIcons.shield,
-                title: 'Limits and warnings',
-                chevron: true,
-                onTap: () =>
-                    open('Limits and warnings', LimitsScreen(api: api))),
+            GuideTarget(
+                id: 'admin_money',
+                child: RowTile(
+                    icon: CupertinoIcons.chart_bar,
+                    title: 'Income and costs',
+                    chevron: true,
+                    onTap: () => open('Money', MoneyScreen(api: api)))),
+            GuideTarget(
+                id: 'admin_bills',
+                child: RowTile(
+                    icon: CupertinoIcons.doc_plaintext,
+                    title: 'Costs and bills',
+                    subtitle: 'Prices, invoices, dollar rate',
+                    chevron: true,
+                    onTap: () =>
+                        open('Costs and bills', CostsScreen(api: api)))),
+            GuideTarget(
+                id: 'admin_limits',
+                child: RowTile(
+                    icon: CupertinoIcons.shield,
+                    title: 'Limits and warnings',
+                    chevron: true,
+                    onTap: () =>
+                        open('Limits and warnings', LimitsScreen(api: api)))),
             RowTile(
                 icon: CupertinoIcons.creditcard,
                 title: 'Payments',
@@ -268,18 +276,22 @@ class AdminScreen extends StatelessWidget {
                 onTap: () => open('Payments', PaymentsScreen(api: api))),
           ]),
           Section(header: 'Customers', children: [
-            RowTile(
-                icon: CupertinoIcons.person_2,
-                title: 'People',
-                value: '${people['total']}',
-                chevron: true,
-                onTap: () => open('People', PeopleScreen(api: api))),
-            RowTile(
-                icon: CupertinoIcons.star,
-                title: 'Plans and prices',
-                chevron: true,
-                onTap: () =>
-                    open('Plans and prices', PlansAdminScreen(api: api))),
+            GuideTarget(
+                id: 'admin_people',
+                child: RowTile(
+                    icon: CupertinoIcons.person_2,
+                    title: 'People',
+                    value: '${people['total']}',
+                    chevron: true,
+                    onTap: () => open('People', PeopleScreen(api: api)))),
+            GuideTarget(
+                id: 'admin_plans',
+                child: RowTile(
+                    icon: CupertinoIcons.star,
+                    title: 'Plans and prices',
+                    chevron: true,
+                    onTap: () =>
+                        open('Plans and prices', PlansAdminScreen(api: api)))),
             RowTile(
                 icon: CupertinoIcons.square_grid_2x2,
                 title: 'What each plan opens',
@@ -293,12 +305,16 @@ class AdminScreen extends StatelessWidget {
                 onTap: () => open('Free trial', TrialScreen(api: api))),
           ]),
           Section(header: 'Behind the scenes', children: [
-            RowTile(
-                icon: Icons.key_outlined,
-                title: 'API keys',
-                chevron: true,
-                onTap: () => open('API keys',
-                    ApiIntegrationsScreen(api: api, email: account.email))),
+            GuideTarget(
+                id: 'admin_keys',
+                child: RowTile(
+                    icon: Icons.key_outlined,
+                    title: 'API keys',
+                    chevron: true,
+                    onTap: () => open(
+                        'API keys',
+                        ApiIntegrationsScreen(
+                            api: api, email: account.email)))),
             RowTile(
                 icon: CupertinoIcons.sparkles,
                 title: 'Sufi: model and limit',

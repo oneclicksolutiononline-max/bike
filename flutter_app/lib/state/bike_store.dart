@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../api_client.dart';
 import '../data/answer_cache.dart';
@@ -124,6 +125,60 @@ class BikeStore extends ChangeNotifier {
       dash?['open_ride'] as Map<String, dynamic>?;
   List get alerts => (dash?['alerts'] as List?) ?? [];
   List get bikeAlerts => (dash?['bike_alerts'] as List?) ?? [];
+
+  // ---------- Which alerts were read ----------
+  /// The same alert counts as new again only when it gets more serious.
+  static String _alertKey(Map a) => '${a['id']}:${a['severity']}';
+  static const _kRead = 'mb_alerts_read', _kTold = 'mb_alerts_told';
+  Set<String> _read = {}, _told = {};
+  bool _readKnown = false;
+
+  Future<void> _loadRead() async {
+    if (_readKnown) return;
+    final prefs = await SharedPreferences.getInstance();
+    _read = {...?prefs.getStringList(_kRead)};
+    _told = {...?prefs.getStringList(_kTold)};
+    _readKnown = true;
+  }
+
+  List<Map> get unreadAlerts => !_readKnown
+      ? const []
+      : [
+          for (final a in alerts.cast<Map>())
+            if (!_read.contains(_alertKey(a))) a
+        ];
+
+  /// The person has seen the list: the number, the notification and the dot
+  /// on the app's icon go away.
+  Future<void> readAlerts() async {
+    await _loadRead();
+    final now = {for (final a in alerts.cast<Map>()) _alertKey(a)};
+    await NotificationService.clearAlerts();
+    if (_read.containsAll(now)) return;
+    // Those that are over are forgotten, so the list stays short.
+    _read = now;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(_kRead, _read.toList());
+    _notify();
+  }
+
+  /// Tells about each alert once, not every time My Bike is opened.
+  Future<void> _tellAlerts() async {
+    if (dash == null) return;
+    await _loadRead();
+    final unread = unreadAlerts, keys = {for (final a in unread) _alertKey(a)};
+    if (keys.isEmpty) {
+      await NotificationService.clearAlerts();
+    } else if (!_told.containsAll(keys)) {
+      await NotificationService.syncAlertSummary(unread);
+    }
+    if (!setEquals(_told, keys)) {
+      _told = keys;
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(_kTold, keys.toList());
+    }
+    _notify();
+  }
 
   /// Newest first, whatever month is open in Trips.
   List<Map<String, dynamic>> get todaysTrips => [
@@ -528,11 +583,12 @@ class BikeStore extends ChangeNotifier {
       bikeId = sel['id']?.toString();
       await _rememberBike();
     }
-    // Only touch the system notification when the alerts themselves change.
-    final sig = jsonEncode(alerts);
+    final sig = jsonEncode([
+      for (final a in alerts.cast<Map>()) _alertKey(a),
+    ]);
     if (dash != null && sig != _alertSignature) {
       _alertSignature = sig;
-      await NotificationService.syncAlertSummary(alerts);
+      await _tellAlerts();
     }
   }
 

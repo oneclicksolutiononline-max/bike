@@ -6,6 +6,7 @@ import {
 } from "./user_api.js";
 import { OLD_TOKENS_UNTIL, SESSION_DAYS } from "./sessions.js";
 import { handleAdmin } from "./admin.js";
+import { handleGet } from "./get.js";
 import { PAID_PAGE, PAY_PAGE, PAY_SCRIPT, handlePlan, handleWebhook } from "./plans.js";
 export { UserData } from "./user_data.js";
 
@@ -480,6 +481,7 @@ export default {
       if (path === APP_LINK_PATH) {
         return new Response(OPEN_PAGE, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" } });
       }
+      if (path === "/get/apk" || path === "/get/info") return await handleGet(request, path);
       if (path === "/pay") return page(PAY_PAGE, "default-src 'none'; script-src 'self' https://sdk.cashfree.com; style-src 'unsafe-inline'; connect-src https://*.cashfree.com; frame-src https://*.cashfree.com; form-action https://*.cashfree.com; img-src https://*.cashfree.com data:; base-uri 'none'");
       if (path === "/pay.js") return new Response(PAY_SCRIPT, { headers: { "Content-Type": "text/javascript; charset=utf-8", "Cache-Control": "no-store" } });
       if (path === "/pay/done") return page(PAID_PAGE, "default-src 'none'; style-src 'unsafe-inline'");

@@ -26,6 +26,7 @@ class MainActivity : FlutterFragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        UpdatedReceiver.opened(this)
         noteIntent(intent)
     }
 
@@ -38,6 +39,14 @@ class MainActivity : FlutterFragmentActivity() {
         if (intent?.action != ACTION_END_RIDE) return
         endRideRequested = true
         RideLocationService.eventListener?.invoke(mapOf("type" to "end_requested"))
+    }
+
+    /** Work with a large file, away from the thread that draws. */
+    private fun apart(result: MethodChannel.Result, work: () -> Map<String, Any?>) {
+        Thread {
+            val answer = try { work() } catch (e: Exception) { mapOf("started" to false, "valid" to false, "error" to (e.message ?: "")) }
+            runOnUiThread { result.success(answer) }
+        }.start()
     }
 
     /** Short name of a place, from Android's own geocoder: no key needed. */
@@ -231,13 +240,16 @@ class MainActivity : FlutterFragmentActivity() {
                     val appId = call.argument<String>("expectedAppId") ?: packageName
                     val vc = (call.argument<Number>("expectedVersionCode") ?: 0).toLong()
                     val signer = call.argument<String>("expectedSignerSha256")
-                    result.success(AppUpdaterBridge.verifyApkFile(this, path, appId, vc, signer))
+                    apart(result) { AppUpdaterBridge.verifyApkFile(this, path, appId, vc, signer) }
                 }
                 "installApk" -> {
                     val path = call.argument<String>("path") ?: ""
                     val quiet = call.argument<Boolean>("quiet") ?: false
-                    result.success(AppUpdaterBridge.installViaPackageInstaller(this, path, quiet))
+                    // My Bike is closed by its own update. What it then says is kept ready here.
+                    UpdatedReceiver.expect(this, call.argument<String>("doneTitle"), call.argument<String>("doneText"))
+                    apart(result) { AppUpdaterBridge.installViaPackageInstaller(this, path, quiet) }
                 }
+                "ownFile" -> apart(result) { AppUpdaterBridge.ownFile(this) }
                 "freeBytes" -> result.success(AppUpdaterBridge.freeBytes(this))
                 "openExternalUrl" -> {
                     val url = call.argument<String>("url") ?: ""

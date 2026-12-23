@@ -1396,3 +1396,23 @@ test("Sufi never runs in circles and says so when there is no answer", async () 
   assert.equal((await callApi(ctx.env, "GET", "/api/sufi", { cookie })).json.chats.length, 1);
   assert.equal((await ask("   ")).status, 400);
 });
+
+test("a shared link leads to the newest signed file and nowhere else", async () => {
+  const { default: worker } = await import("../worker.js"), { env } = await setupEnv(), real = globalThis.fetch;
+  const at = "https://github.com/oneclicksolutiononline-max/bike/releases/download/v9.0.0/";
+  let feed = { versionName: "9.0.0", apkUrl: `${at}MyBike-v9.0.0.apk`, sizeBytes: 140, variants: [{ abi: "arm64-v8a", apkUrl: `${at}MyBike-v9.0.0-arm64.apk`, sizeBytes: 60 }] };
+  globalThis.fetch = async () => new Response(JSON.stringify(feed));
+  const get = (path) => worker.fetch(new Request(`https://bike-api.test${path}`), env, {}), to = async (path) => (await get(path)).headers.get("Location");
+  try {
+    assert.equal(await to("/get/apk"), `${at}MyBike-v9.0.0-arm64.apk`);
+    assert.equal(await to("/get/apk?all=1"), `${at}MyBike-v9.0.0.apk`);
+    assert.deepEqual(await (await get("/get/info")).json(), { ok: true, version: "9.0.0", bytes: 60 });
+    feed = { ...feed, variants: [] };
+    assert.equal(await to("/get/apk"), `${at}MyBike-v9.0.0.apk`);
+    // Never to a file of someone else, and never to nothing.
+    feed = { ...feed, apkUrl: "https://example.com/x.apk" };
+    assert.equal(await to("/get/apk"), "https://github.com/oneclicksolutiononline-max/bike/releases/latest");
+    globalThis.fetch = async () => { throw new Error("no connection"); };
+    assert.equal(await to("/get/apk"), "https://github.com/oneclicksolutiononline-max/bike/releases/latest");
+  } finally { globalThis.fetch = real; }
+});

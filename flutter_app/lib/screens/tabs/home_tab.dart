@@ -3,6 +3,7 @@ import 'package:flutter/cupertino.dart' hide Text;
 import 'package:flutter/material.dart' hide Text;
 import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
+import '../../guide/guide.dart';
 import '../../core/calc.dart';
 import '../../l10n/app_localizations.dart';
 import '../../services/gps_tracker.dart';
@@ -235,19 +236,22 @@ class _HomeTabState extends State<HomeTab> {
                     account: widget.account,
                     goTo: widget.goTo)),
             const SizedBox(width: 8),
-            Badge(
-              isLabelVisible: store.alerts.isNotEmpty,
-              backgroundColor: BikeColors.danger,
-              textColor: Colors.white,
-              offset: const Offset(-1, 0),
-              label: Text('${store.alerts.length}'),
-              child: _round(
-                  context,
-                  CupertinoIcons.bell,
-                  'Alerts',
-                  () =>
-                      pushPage(context, 'Alerts', AlertsScreen(store: store))),
-            ),
+            GuideTarget(
+                id: 'home_alerts',
+                child: Badge(
+                  // Only what was not read yet.
+                  isLabelVisible: store.unreadAlerts.isNotEmpty,
+                  backgroundColor: BikeColors.danger,
+                  textColor: Colors.white,
+                  offset: const Offset(-1, 0),
+                  label: Text('${store.unreadAlerts.length}'),
+                  child: _round(
+                      context,
+                      CupertinoIcons.bell,
+                      'Alerts',
+                      () => pushPage(
+                          context, 'Alerts', AlertsScreen(store: store))),
+                )),
           ]),
         );
       });

@@ -1,4 +1,7 @@
 import 'dart:convert';
+import 'dart:io';
+import 'package:crypto/crypto.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -57,8 +60,8 @@ void main() {
     final u = _service();
     await u.checkForUpdate(client: client());
     expect(u.canOffer, isTrue);
-    // Nothing covers the pages before the person has said yes.
-    expect(u.showBanner, isFalse);
+    // Nothing is fetched before the person has said yes.
+    expect(u.wanted, isFalse);
     await u.dismissUpdate();
     expect(u.canOffer, isFalse);
 
@@ -138,15 +141,137 @@ void main() {
     expect(said('ask_later', again), isNull);
   });
 
-  test('the Updates page is not doubled by the card', () async {
-    final u = _service();
-    await u.checkForUpdate(
-        client: MockClient((_) async => http.Response(_manifest(90000), 200)));
-    u.heard('cancelled');
-    expect(u.showBanner, isTrue);
-    u.watch(true);
-    expect(u.showBanner, isFalse);
-    u.watch(false);
-    expect(u.showBanner, isTrue);
+  group('one press on Update', () {
+    final apk = List<int>.generate(300000, (i) => i % 251);
+    late List<String> calls;
+    late bool allowed, metered, valid;
+    late UpdaterService u;
+
+    Map<String, dynamic> manifest() => jsonDecode(_manifest(90000))
+      ..['sizeBytes'] = apk.length
+      ..['sha256'] = sha256.convert(apk).toString();
+
+    setUp(() async {
+      calls = [];
+      allowed = valid = true;
+      metered = false;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(
+              const MethodChannel('com.mybike.my_bike/updater'), (c) async {
+        calls.add(c.method);
+        return switch (c.method) {
+          'canRequestInstalls' => allowed,
+          'isMetered' => metered,
+          'freeBytes' => 1 << 40,
+          'verifyApk' => {'valid': valid},
+          'installApk' => {'started': true},
+          _ => null,
+        };
+      });
+      final old = Directory('${Directory.systemTemp.path}/updates');
+      if (old.existsSync()) old.deleteSync(recursive: true);
+      u = _service()
+        ..deviceSdk = 34
+        ..newClient = () => MockClient((_) async {
+              calls.add('download');
+              return http.Response.bytes(apk, 200);
+            });
+      await u.checkForUpdate(
+          client: MockClient(
+              (_) async => http.Response(jsonEncode(manifest()), 200)));
+    });
+
+    test('fetches, checks and installs without another press', () async {
+      final seen = <UpdaterState>[];
+      u.addListener(() {
+        if (seen.isEmpty || seen.last != u.state) seen.add(u.state);
+      });
+      u.popupOpen = true;
+      await u.start();
+      expect(calls.where((c) => c != 'canRequestInstalls'),
+          ['isMetered', 'freeBytes', 'download', 'verifyApk', 'installApk']);
+      expect(seen.toSet(), {
+        UpdaterState.downloading,
+        UpdaterState.verifying,
+        UpdaterState.readyToInstall,
+        UpdaterState.installing
+      });
+      u.installing(.4);
+      u.installing(.2);
+      expect(u.installProgress, .4, reason: 'it never runs backwards');
+    });
+
+    test('with the popup closed it says so before My Bike closes', () async {
+      await u.start();
+      expect(calls, isNot(contains('installApk')));
+      expect(u.wantsToInstall, isTrue);
+      u.isRiding = () => true;
+      expect(u.wantsToInstall, isFalse, reason: 'never during a trip');
+      u.isRiding = () => false;
+      u.notNow();
+      expect(u.wantsToInstall, isFalse);
+      u.setAway(true);
+      await pumpEventQueue();
+      expect(calls, isNot(contains('installApk')), reason: '"Later" is no');
+    });
+
+    test('the permission is asked first and it then goes on by itself',
+        () async {
+      allowed = false;
+      u.popupOpen = true;
+      await u.start();
+      expect(u.state, UpdaterState.needsPermission);
+      expect(calls, ['canRequestInstalls']);
+      u.setAway(true);
+      allowed = true;
+      u.setAway(false);
+      await u.goOn();
+      for (var i = 0; i < 100 && u.state != UpdaterState.installing; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      expect(u.state, UpdaterState.installing);
+      expect(calls.where((c) => c == 'download').length, 1);
+    });
+
+    test('on mobile data it asks once, and starts by itself on Wi-Fi',
+        () async {
+      metered = true;
+      u.popupOpen = true;
+      await u.start();
+      expect(u.waitingForWifi, isTrue);
+      expect(calls, isNot(contains('download')));
+      metered = false;
+      await u.goOn();
+      expect(calls, contains('installApk'));
+    });
+
+    test('a no in the question of Android is not asked again', () async {
+      u.popupOpen = true;
+      await u.start();
+      u.heard('pending_user_action');
+      // Back from that question while Android is still at work.
+      u.setAway(true);
+      u.setAway(false);
+      expect(u.state, UpdaterState.installing);
+      u.heard('cancelled');
+      expect((u.state, u.wanted), (UpdaterState.readyToInstall, false));
+      u.popupOpen = false;
+      expect([u.canOffer, u.wantsToInstall], [false, false]);
+      await u.goOn();
+      expect(calls.where((c) => c == 'installApk').length, 1);
+      // Asked for again it takes the file that is there.
+      u.popupOpen = true;
+      await u.start();
+      expect(calls.where((c) => c == 'installApk').length, 2);
+      expect(calls.where((c) => c == 'download').length, 1);
+    });
+
+    test('a file that is not right is never installed', () async {
+      valid = false;
+      u.popupOpen = true;
+      await u.start();
+      expect(u.state, UpdaterState.error);
+      expect(calls, isNot(contains('installApk')));
+    });
   });
 }

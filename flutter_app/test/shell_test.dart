@@ -1,12 +1,18 @@
+import 'dart:async';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:my_bike/api_client.dart';
 import 'package:my_bike/data/local_db.dart';
+import 'package:my_bike/guide/guide.dart';
+import 'package:my_bike/guide/whats_new.dart';
 import 'package:my_bike/services/gps_warmup.dart';
 import 'package:my_bike/services/updater_service.dart';
 import 'package:my_bike/state/bike_store.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'support/app.dart';
 import 'support/fakes.dart';
 
@@ -36,10 +42,20 @@ Future<void> _back(WidgetTester t) async {
 Future<void> _openDocuments(WidgetTester t) async {
   await t.scrollUntilVisible(find.text('Documents'), 200,
       scrollable: find.byType(Scrollable).hitTestable().first);
-  await t.drag(
-      find.byType(Scrollable).hitTestable().first, const Offset(0, -150));
+  // To the middle, however long the page is.
+  await Scrollable.ensureVisible(t.element(find.text('Documents')),
+      alignment: .5);
   await t.pumpAndSettle();
   await t.tap(find.text('Documents'));
+}
+
+/// The first alert has become more serious since.
+class _Worse extends FakeApi {
+  @override
+  List<Map<String, dynamic>> get alerts => [
+        for (final (i, a) in super.alerts.indexed)
+          i == 0 ? {...a, 'severity': 'worse'} : a
+      ];
 }
 
 void main() {
@@ -374,27 +390,253 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('New update is ready'), findsNothing);
 
-    app.updater
-      ..state = UpdaterState.downloading
-      ..downloadProgress = .45;
-    await app.updater.setWifiOnly(true);
-    await t.pump(const Duration(seconds: 1));
-    expect(find.text('Updating to 9.2.0'), findsOneWidget);
-    expect(find.textContaining('45% downloaded'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('"Update now" starts at once and shows live how far it is',
+      (t) async {
+    final calls = <String>[];
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        const MethodChannel('com.mybike.my_bike/updater'), (c) async {
+      calls.add(c.method);
+      return switch (c.method) {
+        'canRequestInstalls' => true,
+        'isMetered' => false,
+        'installApk' => {'started': true},
+        _ => null,
+      };
+    });
+    final app = await _open(t);
+    final u = app.updater;
+    u.availableUpdate = UpdateManifest.fromJson({
+      'versionName': '9.2.0',
+      'versionCode': 90200,
+      'sizeBytes': 61 * 1048576,
+      'apkUrl':
+          'https://github.com/oneclicksolutiononline-max/bike/releases/download/v9.2.0/MyBike.apk',
+      'notes': {'en': 'First news'}
+    });
+    u.state = UpdaterState.available;
+    // Somewhere to wait, so that the popup can be looked at meanwhile.
+    u.newClient = () => MockClient((_) => Completer<http.Response>().future);
+    await u.setWifiOnly(true);
+    await t.pumpAndSettle();
+    await t.runAsync(() async {
+      await t.tap(find.text('Update now'));
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+    });
+    await t.pump(const Duration(milliseconds: 400));
+    expect(u.wanted, isTrue);
+    expect(calls, contains('isMetered'));
+    expect(u.state, UpdaterState.downloading);
+    // The popup stays, with the numbers as they are.
+    u
+      ..downloadProgress = .45
+      ..downloadedBytes = 27 * 1048576;
+    await u.setWifiOnly(true);
+    await t.pump(const Duration(milliseconds: 400));
+    expect(find.text('Updating My Bike'), findsOneWidget);
+    expect(find.text('45%'), findsOneWidget);
+    expect(find.text('27.0 MB of 61.0 MB'), findsOneWidget);
+
+    // Closed it goes on, and nothing lies over the pages.
+    await t.tap(find.text('Close'));
+    await t.pumpAndSettle();
+    expect(find.text('45%'), findsNothing);
+    expect(u.state, UpdaterState.downloading);
     await _tapTab(t, 'Trips');
     expect(
         find.textContaining('Baner → Hinjawadi').hitTestable(), findsOneWidget);
-    // Closing the card leaves the download alone.
-    await t.tap(find.byTooltip('Close'));
-    await t.pumpAndSettle();
-    expect(find.text('Updating to 9.2.0'), findsNothing);
-    expect(app.updater.state, UpdaterState.downloading);
-    app.updater.state = UpdaterState.readyToInstall;
-    await app.updater.setWifiOnly(true);
-    await t.pumpAndSettle();
-    expect(find.text('9.2.0 is ready'), findsOneWidget);
-    expect(find.text('Install'), findsOneWidget);
+    await _tapTab(t, 'Profile');
+    expect(find.text('45%', skipOffstage: false), findsOneWidget);
+
+    // The file is there: it is said before My Bike closes.
+    u
+      ..state = UpdaterState.readyToInstall
+      ..verifiedApkPath = '/x.apk';
+    await u.setWifiOnly(true);
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 500));
+    expect(find.textContaining('Installs in'), findsOneWidget);
+    expect(calls, isNot(contains('installApk')));
+    for (var i = 0; i < 9; i++) {
+      await t.pump(const Duration(seconds: 1));
+    }
+    expect(calls, contains('installApk'));
+    expect(u.state, UpdaterState.installing);
+    u.installing(.6);
+    await t.pump(const Duration(milliseconds: 300));
+    expect(find.text('60%'), findsOneWidget);
+    u.cancelDownload();
     await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('My Bike is handed on as a link or as the app itself', (t) async {
+    final shared = <String>[];
+    final m = t.binding.defaultBinaryMessenger;
+    m.setMockMethodCallHandler(
+        const MethodChannel('dev.fluttercommunity.plus/share'), (c) async {
+      final a = c.arguments as Map;
+      shared.add('${a['text'] ?? a['paths']}');
+      return 'done';
+    });
+    m.setMockMethodCallHandler(
+        const MethodChannel('com.mybike.my_bike/updater'),
+        (c) async => c.method == 'ownFile' ? {'path': '/x/MyBike.apk'} : null);
+    await _open(t);
+    await _tapTab(t, 'Profile');
+    Future<void> open() async {
+      await t.scrollUntilVisible(find.text('Share My Bike'), 200,
+          scrollable: find.byType(Scrollable).hitTestable().first);
+      await t.drag(
+          find.byType(Scrollable).hitTestable().first, const Offset(0, -120));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Share My Bike'));
+      await t.pumpAndSettle();
+    }
+
+    await open();
+    await t.tap(find.text('Send the link'));
+    await t.pumpAndSettle();
+    expect(shared.single, endsWith('/get?l=en'));
+    expect(shared.single, contains('https://'));
+    await open();
+    await t.tap(find.text('Send the app itself'));
+    await t.pumpAndSettle();
+    expect(shared.last, contains('MyBike.apk'));
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('read alerts are no longer counted, more serious ones are',
+      (t) async {
+    final app = await _open(t);
+    Finder number(String n) => find.descendant(
+        of: find.byWidgetPredicate(
+            (w) => w is GuideTarget && w.id == 'home_alerts'),
+        matching: find.text(n));
+    final all = app.api.alerts.length;
+    expect(all, greaterThan(0));
+    expect(number('$all'), findsOneWidget);
+    await t.tap(find.byTooltip('Alerts').hitTestable());
+    await t.pumpAndSettle();
+    await _back(t);
+    expect(number('$all'), findsNothing);
+    // Also the next time My Bike is opened.
+    await t.pumpWidget(const SizedBox());
+    await _open(t);
+    expect(number('$all'), findsNothing);
+    await t.pumpWidget(const SizedBox());
+    await _open(t, _Worse());
+    expect(number('1'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  group('the guide after an update', () {
+    Future<TestApp> updated(WidgetTester t,
+        {bool admin = false, int? before = 30800}) async {
+      t.view.physicalSize = const Size(1179, 2556);
+      t.view.devicePixelRatio = 3;
+      addTearDown(t.view.reset);
+      final app = TestApp()..updater.previousVersionCode = before;
+      await app.account.set({...sampleUser, 'super_admin': admin});
+      await t.pumpWidget(app.widget);
+      await t.pumpAndSettle();
+      return app;
+    }
+
+    /// Until place [n] is lit. It waits for pages to open, so no frame may be
+    /// due for a moment.
+    Future<void> lit(WidgetTester t, int n) async {
+      for (var i = 0;
+          i < 100 && find.textContaining('$n / ').evaluate().isEmpty;
+          i++) {
+        await t.pump(const Duration(milliseconds: 100));
+      }
+      await t.pumpAndSettle();
+    }
+
+    testWidgets('leads to every place, one after the other, and only once',
+        (t) async {
+      final app = await updated(t, admin: true);
+      expect(find.textContaining('What is new in My Bike'), findsOneWidget);
+      await t.tap(find.text('Show me where'));
+      await t.pumpAndSettle();
+      final steps = WhatsNew.steps(admin: true);
+      for (final (i, s) in steps.indexed) {
+        await lit(t, i + 1);
+        expect(find.text('${i + 1} / ${steps.length}'), findsOneWidget,
+            reason: s.target);
+        expect(find.text(s.text), findsOneWidget);
+        // The lit place is on the screen and not under the card.
+        final place = t.getRect(find
+            .byWidgetPredicate((w) => w is GuideTarget && w.id == s.target));
+        final card = t.getRect(find
+            .ancestor(of: find.text(s.text), matching: find.byType(Material))
+            .first);
+        expect(place.top, greaterThanOrEqualTo(0), reason: s.target);
+        expect(place.bottom, lessThanOrEqualTo(852), reason: s.target);
+        expect(place.overlaps(card), isFalse, reason: s.target);
+        await t.tap(find.text(s.tap
+            ? 'Open it'
+            : i == steps.length - 1
+                ? 'Done'
+                : 'Next'));
+        await t.pumpAndSettle();
+      }
+      expect(find.text('Sign out', skipOffstage: false), findsOneWidget);
+      expect(find.text('Done'), findsNothing);
+      await t.pumpWidget(const SizedBox());
+
+      await t.pumpWidget(app.widget);
+      await t.pumpAndSettle();
+      expect(find.textContaining('What is new in My Bike'), findsNothing);
+      await t.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('a finger on the lit place goes on too, and it can be left',
+        (t) async {
+      await updated(t);
+      await t.tap(find.text('Show me where'));
+      await lit(t, 1);
+      // Everything else is covered.
+      await t.tapAt(const Offset(200, 500));
+      await t.pumpAndSettle();
+      expect(find.textContaining('1 / '), findsOneWidget);
+      await t.tap(find.text('Next'));
+      await lit(t, 2);
+      await t.tapAt(t.getCenter(find.byWidgetPredicate(
+          (w) => w is GuideTarget && w.id == 'tab_profile')));
+      await lit(t, 3);
+      expect(find.textContaining('3 / '), findsOneWidget);
+      expect(find.text('Asha Patil'), findsOneWidget);
+      await _back(t);
+      expect(find.textContaining('3 / '), findsNothing);
+      // Nothing about the admin for anyone else.
+      expect(
+          WhatsNew.steps(admin: false).where((s) => s.target.contains('admin')),
+          isEmpty);
+      // Opened again from Profile.
+      await t.scrollUntilVisible(find.text('What is new'), 200,
+          scrollable: find.byType(Scrollable).hitTestable().first);
+      await t.drag(
+          find.byType(Scrollable).hitTestable().first, const Offset(0, -150));
+      await t.pumpAndSettle();
+      await t.tap(find.text('What is new'));
+      await lit(t, 1);
+      expect(find.textContaining('1 / '), findsOneWidget);
+      await t.tap(find.text('Skip'));
+      await t.pumpAndSettle();
+      expect(find.textContaining('1 / '), findsNothing);
+      await t.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('someone new is not asked, nor later', (t) async {
+      await updated(t, before: null);
+      expect(find.textContaining('What is new in My Bike'), findsNothing);
+      expect((await SharedPreferences.getInstance()).getInt(WhatsNew.seenKey),
+          WhatsNew.version);
+      await t.pumpWidget(const SizedBox());
+    });
   });
 
   testWidgets('the bike and the map open nothing, and nothing says Live',

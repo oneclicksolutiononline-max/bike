@@ -68,9 +68,34 @@ Future<void> completeService(
   if (res.ok) await store.refreshGarage();
 }
 
-class AlertsScreen extends StatelessWidget {
+class AlertsScreen extends StatefulWidget {
   final BikeStore store;
   const AlertsScreen({super.key, required this.store});
+
+  @override
+  State<AlertsScreen> createState() => _AlertsScreenState();
+}
+
+class _AlertsScreenState extends State<AlertsScreen> {
+  BikeStore get store => widget.store;
+
+  @override
+  void initState() {
+    super.initState();
+    store.addListener(_read);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _read());
+  }
+
+  @override
+  void dispose() {
+    store.removeListener(_read);
+    super.dispose();
+  }
+
+  /// Whatever is on this page has been read, also what arrives meanwhile.
+  void _read() {
+    if (store.unreadAlerts.isNotEmpty) unawaited(store.readAlerts());
+  }
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(

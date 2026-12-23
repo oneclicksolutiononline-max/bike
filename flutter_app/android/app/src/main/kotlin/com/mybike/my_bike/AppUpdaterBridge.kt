@@ -8,6 +8,8 @@ import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import java.io.File
 import java.io.FileInputStream
@@ -131,9 +133,38 @@ object AppUpdaterBridge {
         )
     }
 
+    /** A copy of this app's own file under a name that people recognise, to hand on. */
+    fun ownFile(context: Context): Map<String, Any?> {
+        val info = context.packageManager.getPackageInfo(context.packageName, 0)
+        val folder = File(context.cacheDir, "handed_on").apply { mkdirs() }
+        folder.listFiles()?.forEach { it.delete() }
+        val copy = File(folder, "MyBike-${info.versionName}.apk")
+        File(context.applicationInfo.sourceDir).copyTo(copy, overwrite = true)
+        return mapOf("path" to copy.path)
+    }
+
     /** Room for the update, as the installer will need it. */
     fun freeBytes(context: Context): Long = android.os.StatFs(context.filesDir.path).availableBytes
 
+    /** Tells how far Android is with [sessionId], from 0 to 1. */
+    private fun follow(context: Context, sessionId: Int) {
+        val installer = context.packageManager.packageInstaller
+        Handler(Looper.getMainLooper()).post {
+            installer.registerSessionCallback(object : PackageInstaller.SessionCallback() {
+                override fun onCreated(id: Int) {}
+                override fun onBadgingChanged(id: Int) {}
+                override fun onActiveChanged(id: Int, active: Boolean) {}
+                override fun onProgressChanged(id: Int, progress: Float) {
+                    if (id == sessionId) UpdateInstallReceiver.statusCallback?.invoke(mapOf("status" to "progress", "value" to progress.toDouble()))
+                }
+                override fun onFinished(id: Int, success: Boolean) {
+                    if (id == sessionId) installer.unregisterSessionCallback(this)
+                }
+            })
+        }
+    }
+
+    /** Copies the whole file, so never on the main thread. */
     fun installViaPackageInstaller(context: Context, apkPath: String, quiet: Boolean): Map<String, Any?> {
         if (!canRequestInstalls(context)) {
             return mapOf("started" to false, "needsPermission" to true)
@@ -153,12 +184,25 @@ object AppUpdaterBridge {
             }
         }
 
+        // What an earlier try left behind would only take up room.
+        for (old in installer.mySessions) {
+            try { installer.abandonSession(old.sessionId) } catch (_: Exception) {}
+        }
         val sessionId = installer.createSession(params)
+        follow(context, sessionId)
         val session = installer.openSession(sessionId)
         try {
             session.openWrite("mybike_update.apk", 0, file.length()).use { out ->
                 FileInputStream(file).use { input ->
-                    input.copyTo(out)
+                    val part = ByteArray(256 * 1024)
+                    var done = 0L
+                    while (true) {
+                        val n = input.read(part)
+                        if (n < 0) break
+                        out.write(part, 0, n)
+                        done += n
+                        session.setStagingProgress(done.toFloat() / file.length())
+                    }
                 }
                 session.fsync(out)
             }

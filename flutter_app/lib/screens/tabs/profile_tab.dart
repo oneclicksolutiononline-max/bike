@@ -3,6 +3,7 @@ import 'package:flutter/material.dart' hide Text;
 import 'package:flutter/services.dart';
 import '../../services/app_lock.dart';
 import '../../services/gps_tracker.dart';
+import '../../services/share_app.dart';
 import '../../services/updater_service.dart';
 import '../../state/account.dart';
 import '../../state/bike_store.dart';
@@ -17,6 +18,7 @@ import '../profile_screen.dart';
 import '../ride_actions.dart';
 import '../search_screen.dart';
 import '../updates_screen.dart';
+import '../../guide/guide.dart';
 import '../../widgets/words.dart';
 import '../../l10n/tongue.dart';
 import '../records_check_screens.dart';
@@ -34,6 +36,9 @@ class ProfileTab extends StatefulWidget {
   final ValueChanged<int> goTo;
   final GpsTracker gps;
   final UpdaterService updater;
+
+  /// Shows what is new, place by place.
+  final VoidCallback onGuide;
   final ValueNotifier<ThemeMode> themeMode;
   final ValueChanged<ThemeMode> onThemeChanged;
   final VoidCallback onLogout;
@@ -47,6 +52,7 @@ class ProfileTab extends StatefulWidget {
     required this.goTo,
     required this.gps,
     required this.updater,
+    required this.onGuide,
     required this.themeMode,
     required this.onThemeChanged,
     required this.onLogout,
@@ -331,12 +337,17 @@ class _ProfileTabState extends State<ProfileTab> {
             value: AppLockScreen.summary,
             chevron: true,
             onTap: () => pushPage(context, 'App lock', const AppLockScreen())),
-        RowTile(
-            icon: CupertinoIcons.device_phone_portrait,
-            title: 'Signed-in phones',
-            chevron: true,
-            onTap: () => pushPage(context, 'Signed-in phones',
-                DevicesScreen(api: store.api, onSignedOut: widget.onLogout))),
+        GuideTarget(
+            id: 'row_phones',
+            child: RowTile(
+                icon: CupertinoIcons.device_phone_portrait,
+                title: 'Signed-in phones',
+                chevron: true,
+                onTap: () => pushPage(
+                    context,
+                    'Signed-in phones',
+                    DevicesScreen(
+                        api: store.api, onSignedOut: widget.onLogout)))),
         RowTile(
             icon: CupertinoIcons.sparkles,
             title: 'Use Claude AI',
@@ -352,14 +363,32 @@ class _ProfileTabState extends State<ProfileTab> {
                     }))),
       ]),
       Section(children: [
-        RowTile(
-            icon: CupertinoIcons.arrow_down_circle,
-            title: 'App updates',
-            value: update?.versionName,
-            badge: update != null,
-            chevron: true,
-            onTap: () => pushPage(context, 'Updates',
-                UpdatesScreen(updater: updater, actions: actions))),
+        GuideTarget(
+            id: 'row_updates',
+            child: RowTile(
+                icon: CupertinoIcons.arrow_down_circle,
+                title: 'App updates',
+                value: updater.state == UpdaterState.downloading
+                    ? '${(updater.downloadProgress * 100).round()}%'
+                    : update?.versionName,
+                badge: update != null,
+                chevron: true,
+                onTap: () => pushPage(context, 'Updates',
+                    UpdatesScreen(updater: updater, actions: actions)))),
+        GuideTarget(
+            id: 'row_share',
+            child: RowTile(
+                icon: CupertinoIcons.share,
+                title: 'Share My Bike',
+                chevron: true,
+                onTap: () => shareMyBike(context, store.api.baseUrl))),
+        GuideTarget(
+            id: 'row_guide',
+            child: RowTile(
+                icon: CupertinoIcons.sparkles,
+                title: 'What is new',
+                chevron: true,
+                onTap: widget.onGuide)),
         RowTile(
             icon: CupertinoIcons.arrow_2_circlepath,
             title: 'Sync now',
@@ -378,35 +407,41 @@ class _ProfileTabState extends State<ProfileTab> {
               chevron: true,
               onTap: () => pushPage(
                   context, 'Waiting to sync', WaitingScreen(store: store))),
-        RowTile(
-            icon: CupertinoIcons.doc_on_doc,
-            title: 'Find double entries',
-            chevron: true,
-            onTap: () => pushPage(context, 'Find double entries',
-                DoubleEntriesScreen(store: store))),
-        RowTile(
-            icon: CupertinoIcons.square_arrow_up,
-            title: 'Backup and restore',
-            chevron: true,
-            onTap: () => pushPage(
-                context, 'Backup and restore', BackupScreen(store: store))),
+        GuideTarget(
+            id: 'row_double',
+            child: RowTile(
+                icon: CupertinoIcons.doc_on_doc,
+                title: 'Find double entries',
+                chevron: true,
+                onTap: () => pushPage(context, 'Find double entries',
+                    DoubleEntriesScreen(store: store)))),
+        GuideTarget(
+            id: 'row_backup',
+            child: RowTile(
+                icon: CupertinoIcons.square_arrow_up,
+                title: 'Backup and restore',
+                chevron: true,
+                onTap: () => pushPage(context, 'Backup and restore',
+                    BackupScreen(store: store)))),
       ]),
       if (account.isAdmin)
         Section(
           footer: 'Only you see this.',
           children: [
-            RowTile(
-                icon: CupertinoIcons.gauge,
-                title: 'Admin',
-                subtitle: 'Costs, plans, people and keys',
-                chevron: true,
-                onTap: () => pushPage(
-                    context,
-                    'Admin',
-                    AdminScreen(
-                        api: store.api,
-                        account: account,
-                        bikeId: store.bikeId))),
+            GuideTarget(
+                id: 'row_admin',
+                child: RowTile(
+                    icon: CupertinoIcons.gauge,
+                    title: 'Admin',
+                    subtitle: 'Costs, plans, people and keys',
+                    chevron: true,
+                    onTap: () => pushPage(
+                        context,
+                        'Admin',
+                        AdminScreen(
+                            api: store.api,
+                            account: account,
+                            bikeId: store.bikeId)))),
           ],
         ),
       Section(

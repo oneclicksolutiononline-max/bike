@@ -77,6 +77,15 @@
             android:name=".UpdateInstallReceiver"
             android:exported="false" />
 
+        <!-- Says that the new version is ready; Android does not open it by itself -->
+        <receiver
+            android:name=".UpdatedReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
         <meta-data
             android:name="com.google.android.geo.API_KEY"
             android:value="${MAPS_API_KEY}" />

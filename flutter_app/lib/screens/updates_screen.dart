@@ -1,10 +1,12 @@
+import 'dart:async';
 import 'package:flutter/cupertino.dart' hide Text;
+import 'package:flutter/material.dart' show FilledButton;
 import '../l10n/app_localizations.dart';
 import '../services/updater_service.dart';
 import '../theme.dart';
 import '../utils.dart';
 import '../widgets/ios_ui.dart';
-import '../widgets/update_banner.dart';
+import '../widgets/update_sheet.dart';
 import 'ride_actions.dart';
 import '../widgets/words.dart';
 import '../layout.dart';
@@ -22,22 +24,6 @@ class UpdatesScreen extends StatefulWidget {
 class _UpdatesScreenState extends State<UpdatesScreen> {
   UpdaterService get updater => widget.updater;
   RideActions get actions => widget.actions;
-
-  /// Only while this page is really on the screen, not behind another tab.
-  void _watch(bool shown) =>
-      WidgetsBinding.instance.addPostFrameCallback((_) => updater.watch(shown));
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _watch(TickerMode.of(context));
-  }
-
-  @override
-  void dispose() {
-    _watch(false);
-    super.dispose();
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -69,12 +55,11 @@ class _UpdatesScreenState extends State<UpdatesScreen> {
                           '${Fmt.date(upd.publishedAt)} · ${Fmt.bytesHuman(upd.sizeBytes)}',
                           style:
                               TextStyle(fontSize: Type.small, color: p.muted)),
-                      if (upd.notes.isNotEmpty) ...[
-                        const SizedBox(height: 12),
-                        Text(upd.notes,
-                            style: const TextStyle(
-                                fontSize: Type.label, height: 1.4)),
-                      ],
+                      const SizedBox(height: 14),
+                      if (updateUnderWay(updater))
+                        UpdateSteps(updater: updater)
+                      else
+                        NewsLines(lines: upd.news, color: p.bg),
                       if (updater.statusMessage != null) ...[
                         const SizedBox(height: 12),
                         Text(updater.statusMessage!,
@@ -85,9 +70,16 @@ class _UpdatesScreenState extends State<UpdatesScreen> {
                                     : p.muted)),
                       ],
                       const SizedBox(height: 16),
-                      UpdateAction(
-                          updater: updater,
-                          isRideActive: actions.recordingHere),
+                      // One way to do it, with the same live popup.
+                      FilledButton(
+                          onPressed: () => unawaited(showUpdateSheet(
+                              context, updater,
+                              start: !updateUnderWay(updater))),
+                          child: Text(!updateUnderWay(updater)
+                              ? 'Update now'
+                              : updater.state == UpdaterState.readyToInstall
+                                  ? 'Install now'
+                                  : 'Show progress')),
                     ],
                   ),
                 ),

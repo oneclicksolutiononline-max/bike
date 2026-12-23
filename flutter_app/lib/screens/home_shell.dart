@@ -3,18 +3,21 @@ import 'dart:async';
 import 'package:flutter/cupertino.dart' hide Text;
 import 'package:flutter/material.dart' hide Text;
 import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../api_client.dart';
+import '../guide/guide.dart';
+import '../guide/whats_new.dart';
 import '../l10n/app_localizations.dart';
 import '../services/gps_tracker.dart';
 import '../services/gps_warmup.dart';
 import '../services/maps_service.dart';
+import '../services/notification_service.dart';
 import '../services/sync_engine.dart';
 import '../services/updater_service.dart';
 import '../state/account.dart';
 import '../state/bike_store.dart';
 import '../theme.dart';
 import '../widgets/motion.dart';
-import '../widgets/update_banner.dart';
 import 'ride_actions.dart';
 import 'tabs/transactions_tab.dart';
 import 'tabs/home_tab.dart';
@@ -170,13 +173,60 @@ class _HomeShellState extends State<HomeShell>
   // ---------- Updates ----------
   bool _offering = false;
 
-  /// Once each time the app is opened, never during a trip.
+  /// Once each time the app is opened, never during a trip. Again only when
+  /// the download is there and the popup was closed meanwhile.
   Future<void> _offerUpdate() async {
-    if (_offering || !widget.updater.canOffer || _actions.recordingHere) return;
+    final u = widget.updater;
+    if (_offering ||
+        u.popupOpen ||
+        _actions.recordingHere ||
+        !(u.canOffer || u.wantsToInstall)) {
+      return;
+    }
     _offering = true;
     await WidgetsBinding.instance.endOfFrame;
-    if (mounted) await showUpdateSheet(context, widget.updater);
+    if (mounted && (u.canOffer || u.wantsToInstall)) {
+      await showUpdateSheet(context, u);
+    }
     _offering = false;
+  }
+
+  // ---------- What is new ----------
+  bool _guiding = false;
+
+  /// After an update, once, as soon as Home shows something. Someone new has
+  /// nothing to compare with and is not asked.
+  Future<void> _welcome() async {
+    final prefs = await SharedPreferences.getInstance();
+    final seen = prefs.getInt(WhatsNew.seenKey) ?? 0;
+    if (seen >= WhatsNew.version) return;
+    if (widget.updater.previousVersionCode != null) {
+      for (var i = 0; i < 40 && mounted && _store.dash == null; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+      }
+      // Later, when the trip is over, it is asked with the next start.
+      if (!mounted || _away || _actions.recordingHere) return;
+      await prefs.setInt(WhatsNew.seenKey, WhatsNew.version);
+      _offering = true;
+      if (mounted &&
+          await askForGuide(context,
+              version: widget.updater.installedVersionName,
+              admin: widget.account.isAdmin)) {
+        await _showNews();
+      }
+      _offering = false;
+      unawaited(_offerUpdate());
+      return;
+    }
+    await prefs.setInt(WhatsNew.seenKey, WhatsNew.version);
+  }
+
+  Future<void> _showNews() async {
+    if (_guiding || !mounted) return;
+    _guiding = true;
+    await showGuide(context, WhatsNew.steps(admin: widget.account.isAdmin),
+        goTo: _goTo, page: () => _navKeys[_tab].currentContext);
+    _guiding = false;
   }
 
   void _beginTo(Place to, RouteOption? way) {
@@ -204,11 +254,15 @@ class _HomeShellState extends State<HomeShell>
     _startUpdateTimer();
     _warmUp();
     widget.gps.addListener(_warmUp);
+    widget.updater.isRiding = () => _actions.recordingHere;
     widget.updater.addListener(_offerUpdate);
     unawaited(_offerUpdate());
     widget.gps.endRequested.addListener(_endFromNotification);
+    NotificationService.tapped.addListener(_openAlerts);
     WidgetsBinding.instance
         .addPostFrameCallback((_) => widget.gps.checkEndRequest());
+    if (NotificationService.tapped.value > 0) _openAlerts();
+    unawaited(_welcome());
   }
 
   @override
@@ -222,6 +276,8 @@ class _HomeShellState extends State<HomeShell>
   void _warmUp() {
     final want = !_actions.recordingHere && !_away;
     if (want == _warm) return;
+    // A trip has ended: an update that waited for it goes on.
+    if (want) unawaited(widget.updater.goOn());
     _warm = want;
     want ? unawaited(GpsWarmup.start()) : GpsWarmup.stop();
   }
@@ -231,7 +287,9 @@ class _HomeShellState extends State<HomeShell>
   void _startUpdateTimer() {
     _updateTimer?.cancel();
     _updateTimer = Timer.periodic(
-        _updateCheckEvery, (_) => widget.updater.checkForUpdate());
+        _updateCheckEvery,
+        (_) =>
+            widget.updater.checkForUpdate().then((_) => widget.updater.goOn()));
   }
 
   @override
@@ -239,6 +297,7 @@ class _HomeShellState extends State<HomeShell>
     WidgetsBinding.instance.removeObserver(this);
     _updateTimer?.cancel();
     widget.gps.endRequested.removeListener(_endFromNotification);
+    NotificationService.tapped.removeListener(_openAlerts);
     widget.gps.removeListener(_warmUp);
     widget.updater.removeListener(_offerUpdate);
     _sufi.dispose();
@@ -256,7 +315,7 @@ class _HomeShellState extends State<HomeShell>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _store.startLive();
-      widget.updater.backInApp();
+      widget.updater.setAway(false);
       _away = _warm = false;
       _warmUp();
       _startUpdateTimer();
@@ -266,12 +325,20 @@ class _HomeShellState extends State<HomeShell>
       unawaited(widget.gps.checkEndRequest());
     } else if (state == AppLifecycleState.paused) {
       _store.stopLive();
-      unawaited(widget.updater
-          .installWhileAway(isRideActive: _actions.recordingHere));
+      widget.updater.setAway(true);
       _away = true;
       _warmUp();
       _updateTimer?.cancel();
     }
+  }
+
+  static const _alertsPage = (label: '', page: 'alerts', place: null);
+
+  /// The notification about alerts was tapped.
+  void _openAlerts() {
+    if (NotificationService.tapped.value == 0) return;
+    NotificationService.tapped.value = 0;
+    if (!_actions.recordingHere) _follow(_alertsPage);
   }
 
   void _endFromNotification() {
@@ -347,6 +414,7 @@ class _HomeShellState extends State<HomeShell>
             goTo: _goTo,
             gps: widget.gps,
             updater: widget.updater,
+            onGuide: _showNews,
             themeMode: _theme,
             onThemeChanged: widget.onThemeChanged,
             onLogout: widget.onLogout,
@@ -408,12 +476,6 @@ class _HomeShellState extends State<HomeShell>
           bottomNavigationBar: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              ListenableBuilder(
-                listenable: widget.gps,
-                builder: (_, __) => UpdateBanner(
-                    updater: widget.updater,
-                    isRideActive: _actions.recordingHere),
-              ),
               ListenableBuilder(
                 listenable: Listenable.merge([widget.updater, widget.account]),
                 builder: (_, __) => _TabBar(
@@ -560,7 +622,11 @@ class _TabBar extends StatelessWidget {
               ),
               Row(children: [
                 for (int i = 0; i < labels.length; i++)
-                  SizedBox(width: share[i], child: _item(i, p)),
+                  SizedBox(
+                      width: share[i],
+                      child: i == labels.length - 1
+                          ? GuideTarget(id: 'tab_profile', child: _item(i, p))
+                          : _item(i, p)),
               ]),
             ],
           );

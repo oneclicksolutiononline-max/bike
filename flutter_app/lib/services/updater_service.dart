@@ -133,7 +133,12 @@ class UpdaterService extends ChangeNotifier {
   int downloadedBytes = 0;
   String? verifiedApkPath;
   String? statusMessage;
-  String? whatsNewBanner;
+
+  /// How far Android is with putting the new version in, from 0 to 1.
+  double installProgress = 0;
+
+  /// The version before this one, when My Bike was on this phone already.
+  int? previousVersionCode;
 
   /// Set when a download was held back because only mobile data is available.
   bool waitingForWifi = false;
@@ -141,38 +146,31 @@ class UpdaterService extends ChangeNotifier {
   /// The user chose "Later"; asked again when the app is opened next time.
   bool dismissed = false;
 
-  /// The card about a running download was closed; the download goes on.
-  bool _hidden = false;
+  /// The person said yes. From then on every step follows by itself, until
+  /// the new version is in or something needs an answer.
+  bool wanted = false;
+
+  /// The popup is on the screen.
+  bool popupOpen = false;
+
+  /// My Bike is behind another app or the phone is locked.
+  bool away = false;
+
+  /// Nothing is installed while a trip is being recorded.
+  bool Function() isRiding = () => false;
 
   /// A new version nobody was told about yet.
   bool get canOffer =>
       availableUpdate != null && !dismissed && state == UpdaterState.available;
 
-  /// Whether the card above the tab bar shows how the update is going.
-  bool get showBanner =>
-      !_watched &&
-      availableUpdate != null &&
-      switch (state) {
-        UpdaterState.downloading || UpdaterState.verifying => !_hidden,
-        UpdaterState.readyToInstall ||
-        UpdaterState.needsPermission ||
-        UpdaterState.installing =>
-          true,
-        // Only about an update that was asked for.
-        UpdaterState.available ||
-        UpdaterState.error =>
-          waitingForWifi || _asked,
-        _ => false,
-      };
-  bool _asked = false;
-
-  void hideBanner() {
-    _hidden = true;
-    if (state == UpdaterState.available || state == UpdaterState.error) {
-      _asked = waitingForWifi = false;
-    }
-    notifyListeners();
-  }
+  /// Downloaded after the popup was closed: said once more before My Bike
+  /// closes, so that nobody loses what they are typing.
+  bool get wantsToInstall =>
+      wanted &&
+      !popupOpen &&
+      !away &&
+      state == UpdaterState.readyToInstall &&
+      !isRiding();
 
   bool get _busy =>
       state == UpdaterState.checking ||
@@ -182,6 +180,8 @@ class UpdaterService extends ChangeNotifier {
       state == UpdaterState.needsPermission ||
       state == UpdaterState.installing;
 
+  @visibleForTesting
+  http.Client Function() newClient = http.Client.new;
   http.Client? _activeClient;
   bool _cancelled = false;
   StreamSubscription? _sub;
@@ -210,17 +210,18 @@ class UpdaterService extends ChangeNotifier {
 
     // Detect successful upgrade on reopen -> show "What's new" once & clean stale downloaded APKs
     final prevCode = prefs.getInt(_kLastSeenCode) ?? 0;
+    if (prevCode > 0) previousVersionCode = prevCode;
     if (prevCode > 0 && installedVersionCode > prevCode) {
-      whatsNewBanner =
-          'Updated to v$installedVersionName (build $installedVersionCode). All rides and settings kept.';
       await _cleanUpdateDir();
     }
     await prefs.setInt(_kLastSeenCode, installedVersionCode);
 
     _sub ??= _events.receiveBroadcastStream().listen((raw) {
       if (raw is! Map) return;
-      final s = raw['status']?.toString();
-      _heard('$s');
+      if (raw['status'] == 'progress') {
+        return _installing((raw['value'] as num?)?.toDouble() ?? 0);
+      }
+      _heard('${raw['status']}');
     }, onError: (_) {});
 
     notifyListeners();
@@ -272,6 +273,10 @@ class UpdaterService extends ChangeNotifier {
     };
     state = next;
     statusMessage = text;
+    // Said no, or something is wrong: nothing starts again by itself.
+    if (!const ['pending_user_action', 'success', 'ask_later'].contains(word)) {
+      wanted = false;
+    }
     if (word == 'invalid') {
       verifiedApkPath = null;
       unawaited(_cleanUpdateDir());
@@ -282,25 +287,21 @@ class UpdaterService extends ChangeNotifier {
   @visibleForTesting
   void heard(String word) => _heard(word);
 
-  /// The Updates page shows all this itself, so there is no card on top.
-  void watch(bool shown) {
-    if (_watched == shown) return;
-    _watched = shown;
+  void _installing(double progress) {
+    if (progress <= installProgress) return;
+    installProgress = progress.clamp(0, 1);
+    _patience?.cancel();
     notifyListeners();
   }
 
-  bool _watched = false;
+  @visibleForTesting
+  void installing(double progress) => _installing(progress);
 
   Future<void> setWifiOnly(bool val) async {
     wifiOnly = val;
     waitingForWifi = false;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_kWifiOnly, val);
-    notifyListeners();
-  }
-
-  Future<void> dismissWhatsNew() async {
-    whatsNewBanner = null;
     notifyListeners();
   }
 
@@ -422,6 +423,88 @@ class UpdaterService extends ChangeNotifier {
     }
   }
 
+  // ---------- From "Update" to the new version ----------
+  /// Everything after one press: whether Android lets My Bike install, the
+  /// download, the check, the installation.
+  Future<void> start({bool allowMobileData = false}) async {
+    if (_starting ||
+        availableUpdate == null ||
+        state == UpdaterState.installing) {
+      return;
+    }
+    // Coming back, Wi-Fi and a press can all happen at the same moment.
+    _starting = true;
+    try {
+      await _run(allowMobileData);
+    } finally {
+      _starting = false;
+    }
+  }
+
+  bool _starting = false;
+
+  Future<void> _run(bool allowMobileData) async {
+    wanted = dismissed = true;
+    if (isRiding()) {
+      _finish(state, 'It goes on when your trip has ended.');
+      return;
+    }
+    // Asked at the beginning, so that nothing has to wait at the end.
+    if (!await _mayInstall()) {
+      _finish(UpdaterState.needsPermission, null);
+      return;
+    }
+    if (state == UpdaterState.needsPermission) {
+      state = UpdaterState.available;
+    }
+    if (verifiedApkPath == null) {
+      await downloadAndVerify(allowMobileData: allowMobileData);
+    }
+    if (state != UpdaterState.readyToInstall || !wanted) return;
+    if (away) return installWhileAway(isRideActive: isRiding());
+    // With the popup closed the shell opens it again first; see wantsToInstall.
+    popupOpen ? await installVerifiedUpdate() : notifyListeners();
+  }
+
+  Future<bool> _mayInstall() async {
+    try {
+      return await _method.invokeMethod<bool>('canRequestInstalls') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> openInstallPermission() => _method
+      .invokeMethod<void>('openUnknownSourcesSettings')
+      .catchError((Object _) => null);
+
+  /// "Later": it is asked again when the app is opened the next time.
+  void notNow() {
+    wanted = false;
+    dismissed = true;
+    notifyListeners();
+  }
+
+  /// Goes on where something was missing before: a permission, or Wi-Fi.
+  Future<void> goOn() async {
+    if (!wanted || away) return;
+    if (state == UpdaterState.readyToInstall && popupOpen && !isRiding()) {
+      return installVerifiedUpdate();
+    }
+    if (state == UpdaterState.needsPermission && await _mayInstall()) {
+      return start();
+    }
+    if (waitingForWifi &&
+        state == UpdaterState.available &&
+        !await _onMeteredNetwork()) {
+      return start();
+    }
+    if (state == UpdaterState.available && !waitingForWifi && !isRiding()) {
+      return start();
+    }
+    notifyListeners();
+  }
+
   Future<void> downloadAndVerify(
       {bool isRideActive = false, bool allowMobileData = false}) async {
     if (isRideActive) {
@@ -433,7 +516,7 @@ class UpdaterService extends ChangeNotifier {
     if (upd == null || state == UpdaterState.downloading) return;
     if (wifiOnly && !allowMobileData && await _onMeteredNetwork()) {
       waitingForWifi = true;
-      statusMessage = 'You are on mobile data. Connect to Wi-Fi to download.';
+      statusMessage = null;
       notifyListeners();
       return;
     }
@@ -445,8 +528,8 @@ class UpdaterService extends ChangeNotifier {
       return;
     }
 
-    _cancelled = _hidden = false;
-    _asked = true;
+    _cancelled = false;
+    installProgress = 0;
     state = UpdaterState.downloading;
     downloadProgress = 0;
     downloadedBytes = 0;
@@ -479,7 +562,7 @@ class UpdaterService extends ChangeNotifier {
         return;
       }
 
-      _activeClient = http.Client();
+      _activeClient = newClient();
       final req = http.Request('GET', Uri.parse(upd.apkUrl));
       final streamed =
           await _activeClient!.send(req).timeout(const Duration(seconds: 30));
@@ -489,11 +572,13 @@ class UpdaterService extends ChangeNotifier {
       final total = streamed.contentLength ?? upd.sizeBytes;
       final sink = partialFile.openWrite();
       int received = 0;
+      var drawn = DateTime.now();
       await for (final chunk in streamed.stream) {
         if (_cancelled) {
           await sink.close();
           if (await partialFile.exists()) await partialFile.delete();
           state = UpdaterState.available;
+          wanted = false;
           statusMessage = 'Download cancelled.';
           notifyListeners();
           return;
@@ -501,8 +586,16 @@ class UpdaterService extends ChangeNotifier {
         sink.add(chunk);
         received += chunk.length;
         downloadedBytes = received;
+        final before = downloadProgress;
         if (total > 0) downloadProgress = (received / total).clamp(0.0, 1.0);
-        notifyListeners();
+        // Drawn when there is something to see, not for each of ten thousand parts.
+        if (downloadProgress - before > .002 ||
+            DateTime.now().difference(drawn).inMilliseconds > 250) {
+          drawn = DateTime.now();
+          notifyListeners();
+        } else {
+          downloadProgress = before;
+        }
       }
       await sink.flush();
       await sink.close();
@@ -528,6 +621,11 @@ class UpdaterService extends ChangeNotifier {
           await partialFile.delete();
         } catch (_) {}
       }
+      if (_cancelled) {
+        wanted = false;
+        _finish(UpdaterState.available, 'Download cancelled.');
+        return;
+      }
       state = UpdaterState.error;
       statusMessage = 'The download stopped. Check the internet and try again.';
       notifyListeners();
@@ -543,6 +641,7 @@ class UpdaterService extends ChangeNotifier {
   /// that allow it without a question.
   Future<void> installWhileAway({required bool isRideActive}) async {
     if (state != UpdaterState.readyToInstall ||
+        !wanted ||
         isRideActive ||
         _triedAway ||
         deviceSdk < 31) {
@@ -558,11 +657,30 @@ class UpdaterService extends ChangeNotifier {
     await installVerifiedUpdate(isRideActive: isRideActive, quiet: true);
   }
 
-  /// Back in the app and still the old version: it can be tried again.
-  void backInApp() {
-    if (state != UpdaterState.installing) return;
-    _finish(UpdaterState.readyToInstall, null);
+  /// The person left My Bike, or came back.
+  void setAway(bool gone) {
+    if (away == gone) return;
+    away = gone;
+    if (gone) {
+      _triedAway = false;
+      unawaited(installWhileAway(isRideActive: isRiding()));
+      return;
+    }
+    if (state == UpdaterState.installing) {
+      // Android tells when it is done or when the person said no. Only when it
+      // says nothing at all can it be tried again; until then nothing is asked.
+      _patience?.cancel();
+      _patience = Timer(const Duration(seconds: 20), () {
+        if (state != UpdaterState.installing) return;
+        wanted = false;
+        _finish(UpdaterState.readyToInstall, null);
+      });
+      return;
+    }
+    unawaited(goOn());
   }
+
+  Timer? _patience;
 
   void cancelDownload() {
     _cancelled = true;
@@ -586,8 +704,7 @@ class UpdaterService extends ChangeNotifier {
       }
       verifiedApkPath = file.path;
       state = UpdaterState.readyToInstall;
-      statusMessage =
-          'Verified v${upd.versionName} (${upd.versionCode}). Ready to install.';
+      statusMessage = null;
     } catch (_) {
       state = UpdaterState.error;
       statusMessage = 'APK verification failed.';
@@ -605,25 +722,22 @@ class UpdaterService extends ChangeNotifier {
     final path = verifiedApkPath;
     if (path == null) return;
     try {
-      final canInstall =
-          await _method.invokeMethod<bool>('canRequestInstalls') ?? false;
-      if (!canInstall) {
-        state = UpdaterState.needsPermission;
-        statusMessage =
-            'Allow "Install unknown apps" for My Bike, then tap Install again.';
-        notifyListeners();
-        await _method.invokeMethod('openUnknownSourcesSettings');
+      if (!await _mayInstall()) {
+        _finish(UpdaterState.needsPermission, null);
         return;
       }
-      final res = await _method.invokeMapMethod<String, dynamic>(
-          'installApk', {'path': path, 'quiet': quiet});
+      // Copying the file into the installer is the first part of it.
+      installProgress = 0;
+      _finish(UpdaterState.installing, null);
+      final res = await _method.invokeMapMethod<String, dynamic>('installApk', {
+        'path': path,
+        'quiet': quiet,
+        'doneTitle': tr('My Bike is updated'),
+        'doneText': tr('Tap to open it and see what is new.'),
+      });
       if (res?['needsPermission'] == true) {
         state = UpdaterState.needsPermission;
-        await _method.invokeMethod('openUnknownSourcesSettings');
-      } else if (res?['started'] == true) {
-        state = UpdaterState.installing;
-        statusMessage = 'Confirm update in Android system prompt.';
-      } else {
+      } else if (res?['started'] != true) {
         state = UpdaterState.error;
         statusMessage = 'Could not open Android installer.';
       }
@@ -669,6 +783,7 @@ class UpdaterService extends ChangeNotifier {
   @override
   void dispose() {
     _activeClient?.close();
+    _patience?.cancel();
     _sub?.cancel();
     super.dispose();
   }

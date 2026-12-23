@@ -720,9 +720,10 @@ export async function handleAdmin(request, env, admin, path, method, proven) {
     } else if (p[2] === "stop-plan") {
       const sub = await DB.prepare("SELECT * FROM subscriptions WHERE id = ? AND user_id = ?").bind(String(body.subscription_id || ""), user.id).first();
       if (!sub) return errRes("Not found", 404);
+      let ended = true;
       if (sub.provider === "cashfree") {
         try {
-          await stopAutoPay(env, sub);
+          ended = await stopAutoPay(env, sub);
           await reconcile(env, sub, { quiet: true });
         } catch (e) {
           logEvent("plan_not_stopped", { error: String(e?.message || e).slice(0, 160) });
@@ -731,7 +732,7 @@ export async function handleAdmin(request, env, admin, path, method, proven) {
       } else {
         await DB.prepare("UPDATE subscriptions SET status = 'ended', updated_at = ? WHERE id = ?").bind(ts, sub.id).run();
       }
-      await audit(DB, admin, "plan_stopped", user.id, { status: sub.status }, { subscription: sub.id }, reason).run();
+      await audit(DB, admin, ended ? "plan_stopped" : "plan_stop_asked", user.id, { status: sub.status }, { subscription: sub.id }, reason).run();
     } else return errRes("Not found", 404);
     await tellPerson(env, user.id);
     return jsonRes({ ok: true, user: (await describe(env, await all(DB, "SELECT id, email, first_name, surname, email_proven, google_sub IS NOT NULL AS google, created_at, last_seen_day, suspended_at FROM users WHERE id = ?", user.id)))[0] });

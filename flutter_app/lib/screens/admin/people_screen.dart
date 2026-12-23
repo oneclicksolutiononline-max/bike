@@ -407,6 +407,7 @@ String auditText(String a) =>
       'extend': 'Days added',
       'trial_again': 'Another trial allowed',
       'plan_stopped': 'Plan stopped',
+      'plan_stop_asked': 'Asked to stop the plan',
       'refund': 'Money given back',
       'refund_refused': 'Giving money back was refused',
       'plan_changed': 'Plan changed',

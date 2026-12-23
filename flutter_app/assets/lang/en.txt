@@ -1444,3 +1444,4 @@ Something has changed since. Look at it again.
 People still pay with this key. Switch it off instead.
 Confirm with your Google account.
 Asked to stop. Look again in a few minutes.
+Asked to stop the plan

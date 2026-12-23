@@ -734,6 +734,25 @@ test("which one was approved last is the bank's time, whatever order we hear it 
   }
 });
 
+test("an approval whose payment is not listed yet does not end another plan by a guess", async () => {
+  const s = await setup();
+  await sellAll(s);
+  const p = await s.person("asha@example.com"), a = await buy(p, "basic", 1), b = await buy(p, "premium", 1), rs = (id) => s.cf.of(id).body.plan_details.plan_amount;
+  s.cf.of(b.id).status = "ACTIVE";
+  s.cf.pay(b.id, "AUTH", rs(b.id), "SUCCESS", new Date(Date.now() - 60000).toISOString());
+  await s.hook(b.id);
+  s.cf.of(a.id).status = "ACTIVE";
+  assert.equal((await s.hook(a.id)).status, 500, "they send it again");
+  assert.equal(s.cf.of(b.id).status, "ACTIVE");
+  s.cf.pay(a.id, "AUTH", rs(a.id), "SUCCESS", new Date(Date.now() - 5 * 60000).toISOString());
+  assert.equal((await s.hook(a.id)).status, 200);
+  assert.deepEqual([s.cf.of(a.id).status, s.cf.of(b.id).status], ["CANCELLED", "ACTIVE"]);
+  // Said to be on its way, and written down as that.
+  s.cf.answer = (m, path, body, json) => (body?.action === "CANCEL" ? json(200, { subscription_status: "ACTIVE" }) : null);
+  assert.equal((await s.boss("POST", `/api/admin/users/${p.id}/stop-plan`, { subscription_id: b.id, reason: "x" })).status, 200);
+  assert.equal((await s.boss("GET", "/api/admin/audit")).json.entries[0].action, "plan_stop_asked");
+});
+
 test("many messages at once are all answered", async () => {
   const s = await setup();
   await sellAll(s);

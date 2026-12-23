@@ -324,7 +324,9 @@ async function look(env, c, sub) {
   const mine = (await DB.prepare("SELECT * FROM payments WHERE subscription_id = ?").bind(sub.id).all()).results || [];
   const next = stateOf(sub, { status: s.subscription_status, next_charge_at: toIso(s.next_schedule_date) }, mine, ts);
   // The time of the bank's own yes, not of when we heard of it.
-  next.approved_at = sub.approved_at ?? mine.filter((p) => p.kind === "auth" && p.status === "paid").map((p) => p.paid_at).sort()[0] ?? (RUNNING.includes(s.subscription_status) ? ts : null);
+  const yes = mine.filter((p) => p.kind === "auth" && p.status === "paid").map((p) => p.paid_at).sort()[0];
+  const guessed = !yes;
+  next.approved_at = yes ?? sub.approved_at ?? (RUNNING.includes(s.subscription_status) ? ts : null);
   if (next.status === "trial" && sub.status !== "trial") {
     // Only the first one of a person counts, however many are agreed to at once.
     await DB.prepare(`INSERT INTO trials (user_id, subscription_id, started_at) VALUES (?1, ?2, ?3)
@@ -339,11 +341,11 @@ async function look(env, c, sub) {
   }
   if (["status", "autopay", "period_start", "period_end", "next_charge_at", "approved_at"].every((k) => (next[k] ?? null) === (sub[k] ?? null))) {
     const same = await DB.prepare("UPDATE subscriptions SET checked_at = ? WHERE id = ? AND v = ?").bind(ts, sub.id, sub.v).run();
-    return same.meta.changes ? sub : null;
+    return same.meta.changes ? { ...sub, guessed } : null;
   }
   const saved = await DB.prepare(`UPDATE subscriptions SET status = ?, autopay = ?, period_start = ?, period_end = ?, next_charge_at = ?, approved_at = ?, updated_at = ?, checked_at = ?, v = v + 1
     WHERE id = ? AND v = ?`).bind(next.status, next.autopay, next.period_start, next.period_end, next.next_charge_at, next.approved_at, ts, ts, sub.id, sub.v).run();
-  return saved.meta.changes ? { ...sub, ...next, v: sub.v + 1 } : null;
+  return saved.meta.changes ? { ...sub, ...next, v: sub.v + 1, guessed } : null;
 }
 
 /**
@@ -379,6 +381,9 @@ async function oneAutoPay(env, c, sub) {
   const { results } = await env.DB.prepare(`SELECT * FROM subscriptions WHERE user_id = ? AND id <> ? AND provider = 'cashfree' AND mode = ?
     AND autopay IN ('active', 'paused', 'on_hold') ORDER BY created_at DESC LIMIT 20`).bind(sub.user_id, sub.id, sub.mode).all();
   if (!results?.length) return sub;
+  // Heard of before its payment is listed: the bank's time comes with the next message. It is
+  // not waited for long, because two that are running are worse than the wrong one of them.
+  if (sub.guessed && Date.now() - Date.parse(sub.approved_at) < 10 * 60000) throw new GatewayError(0, "The time of the approval is not known yet.");
   const when = (s) => `${s.approved_at || ""}|${s.created_at}|${s.id}`;
   const [stays, ...others] = [sub, ...results].sort((a, b) => when(b).localeCompare(when(a)));
   // Known as running, and it may have ended since.
@@ -572,9 +577,13 @@ export async function handleWebhook(request, env) {
   const sub = subject && (await env.DB.prepare("SELECT * FROM subscriptions WHERE id = ?").bind(subject).first());
   if (!sub || sub.mode !== c.mode) return jsonRes({ ok: true, known: false });
   // Also when it came before: the first time may have failed half way. An error makes them send it again.
-  if (String(m.type).includes("REFUND")) await checkRefunds(env, sub);
-  await reconcile(env, sub);
-  await tellPerson(env, sub.user_id);
+  try {
+    if (String(m.type).includes("REFUND")) await checkRefunds(env, sub);
+    await reconcile(env, sub);
+  } finally {
+    // What is known by now counts, also when something else is still open.
+    await tellPerson(env, sub.user_id);
+  }
   return jsonRes({ ok: true });
 }
 

@@ -64,6 +64,33 @@ test("the website takes a message without an account, not many", async () => {
   assert.equal((await say({ text: "Again", email: "a@b.in" })).status, 429);
 });
 
+test("with Cloudflare's check a message needs a person, and robots do not use up the day", async () => {
+  const t = await setupEnv(), before = globalThis.fetch, asked = [];
+  t.env.TURNSTILE_SECRET = "s3"; t.env.TURNSTILE_SITE_KEY = "0xKEY";
+  let answer = { success: true, action: "contact" };
+  globalThis.fetch = async (url, init) => {
+    assert.match(String(url), /challenges\.cloudflare\.com\/turnstile\/v0\/siteverify$/);
+    asked.push(JSON.parse(init.body));
+    if (!answer) throw new Error("down");
+    return new Response(JSON.stringify(answer));
+  };
+  try {
+    const say = (check, ip) => callApi(t.env, "POST", "/api/contact", { body: { text: "Hello there", email: "a@b.in", check }, headers: { "CF-Connecting-IP": ip } });
+    assert.deepEqual((await callApi(t.env, "GET", "/api/contact")).json, { ok: true, check: "0xKEY" });
+    assert.equal((await say(undefined, "1.1.1.1")).status, 403);
+    assert.equal(asked.length, 0);
+    assert.equal((await say("tok", "1.1.1.1")).status, 201);
+    assert.deepEqual(asked[0], { secret: "s3", response: "tok", remoteip: "1.1.1.1" });
+    answer = { success: true, action: "login" };
+    assert.equal((await say("tok", "1.1.1.2")).status, 403, "made for another page");
+    answer = { success: false, "error-codes": ["timeout-or-duplicate"] };
+    for (let i = 0; i < 210; i++) await say("tok", `2.2.${i}.1`);
+    answer = null;
+    assert.equal((await say("tok", "3.3.3.3")).status, 201, "it goes on when the check itself is down");
+    assert.equal(all(t.accounts, "SELECT * FROM reports").length, 2);
+  } finally { globalThis.fetch = before; }
+});
+
 test("faults are counted by version and name nobody", async () => {
   const t = await setupEnv(), b = await boss(t);
   const send = (faults, ip = "1.1.1.1") => callApi(t.env, "POST", "/api/faults", { body: { faults }, headers: { "CF-Connecting-IP": ip } });

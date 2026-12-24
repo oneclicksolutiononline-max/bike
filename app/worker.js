@@ -583,6 +583,7 @@ export default {
         if (!(await checkRateLimit(env, `help:${clientIp(request)}`, 30, WINDOW_SEC)).allowed) return errRes(TOO_MANY, 429);
         return await handleHelp(request, env, lenderOf, MAIL_FROM);
       }
+      if (path === "/api/contact" && method === "GET") return jsonRes({ ok: true, check: env.TURNSTILE_SECRET && env.TURNSTILE_SITE_KEY || null });
       if (path === "/api/contact" && method === "POST") return await handleContact(request, env, clientIp(request));
       if (path === "/api/faults" && method === "POST") return await handleErrors(request, env, clientIp(request));
       if (path === "/api/pay/cashfree" && method === "POST") return await handleWebhook(request, withKeys(env));

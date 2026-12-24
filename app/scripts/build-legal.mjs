@@ -21,7 +21,7 @@ export function render(read = (l) => fs.readFileSync(at(`../../flutter_app/asset
     }
     end();
     return `<article lang="${l}" dir="${l === "ur" ? "rtl" : "ltr"}"><h1>${names.title}</h1><p class="since">${names.since}</p>${out.join("\n")}
-<form><h2>${names.write}</h2><label>${names.email}<input name="email" type="email" required maxlength="120" autocomplete="email"></label><label>${names.text}<textarea name="text" rows="5" required minlength="3" maxlength="4000"></textarea></label><button>${names.send}</button><p class="say" role="status" data-sent="${names.sent}" data-failed="${names.failed}"></p></form></article>`;
+<form><h2>${names.write}</h2><label>${names.email}<input name="email" type="email" required maxlength="120" autocomplete="email"></label><label>${names.text}<textarea name="text" rows="5" required minlength="3" maxlength="4000"></textarea></label><div class="check"></div><button>${names.send}</button><p class="say" role="status" data-sent="${names.sent}" data-failed="${names.failed}"></p></form></article>`;
   };
   return `<!doctype html>
 <!-- Written by app/scripts/build-legal.mjs. Change flutter_app/assets/legal instead. -->
@@ -29,7 +29,7 @@ export function render(read = (l) => fs.readFileSync(at(`../../flutter_app/asset
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; style-src 'unsafe-inline'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="description" content="What My Bike keeps, who gets it, how to delete it, and the terms of use.">
 <title>My Bike: Privacy and terms</title>
 <link rel="icon" href="/mybike.webp">

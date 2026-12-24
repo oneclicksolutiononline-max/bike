@@ -69,11 +69,33 @@ export class Reports {
 }
 
 // ---------- From the website, without an account ----------
+/** Cloudflare Turnstile: whether a person's browser made [token]. Without its key, as in tests, nothing is asked. */
+async function isPerson(env, token, ip) {
+  if (!env.TURNSTILE_SECRET) return true;
+  if (typeof token !== "string" || !token || token.length > 2048) return false;
+  try {
+    const res = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
+      method: "POST", headers: { "Content-Type": "application/json" }, signal: AbortSignal.timeout(8000),
+      body: JSON.stringify({ secret: env.TURNSTILE_SECRET, response: token, remoteip: ip }),
+    });
+    const said = await res.json();
+    if (!said.success) logEvent("contact_check", { codes: said["error-codes"] });
+    return said.success === true && said.action === "contact";
+  } catch {
+    // The check itself is out of order. A message matters more, and the limits still hold.
+    return true;
+  }
+}
+
 export async function handleContact(request, env, ip) {
-  if (!(await checkRateLimit(env, `contact:${ip}`, 5, 3600)).allowed || !(await checkRateLimit(env, "contact:all", 200, 86400)).allowed) return errRes("Too many messages. Try again later.", 429);
+  const late = () => errRes("Too many messages. Try again later.", 429);
+  if (!(await checkRateLimit(env, `contact:${ip}`, 5, 3600)).allowed) return late();
   const body = await request.json().catch(() => ({})), text = words(body.text, 4000), email = words(body.email, 120).toLowerCase();
   if (!isEmail(email)) return errRes("Enter a valid email address.");
   if (text.length < 3) return errRes("Write what is wrong or what you would like.");
+  if (!(await isPerson(env, body.check, ip))) return errRes("The check against robots did not pass. Try again.", 403);
+  // Counted after the check, so that robots cannot use up the day of everyone else.
+  if (!(await checkRateLimit(env, "contact:all", 200, 86400)).allowed) return late();
   const id = uid("rep");
   await env.DB.prepare("INSERT INTO reports (id, kind, text, email, created_at) VALUES (?, 'web', ?, ?, ?)").bind(id, text, email, nowIso()).run();
   await tellAdmin(env, `report:${id}`, "info", "Someone wrote to My Bike.", { name: "report", report: id });

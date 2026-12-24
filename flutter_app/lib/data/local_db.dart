@@ -305,6 +305,8 @@ class LocalDb {
   }
 
   static Future<int> pendingCount(String person) => _count('1 = 1', person);
+  static Future<bool> hasPhotos(String person) async =>
+      await _count("entity_type = 'photo'", person) > 0;
   static Future<int> attentionCount(String person) =>
       _count("status = 'needs_attention'", person);
 

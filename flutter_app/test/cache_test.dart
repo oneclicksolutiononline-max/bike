@@ -296,6 +296,22 @@ void main() {
     await _until(() => api.isLive);
   });
 
+  test('what waited goes out the moment the connection is back', () async {
+    final (api, store) = await open();
+    server.reachable = false;
+    await server.sockets.single.close();
+    await _until(() => !api.isLive);
+    final r = await store.sync.submit(
+        id: 'f1', type: 'fuel', path: '/api/fuel', body: {'bike_id': 'b1'});
+    expect(r.kept, true);
+    await store.refresh();
+    expect(store.online, false);
+    server.reachable = true;
+    await _until(() => store.sync.pendingCount == 0);
+    await _until(() => store.online);
+    expect(store.dash!['made_at'], server.rev);
+  });
+
   test('an answer that was overtaken by a change is asked again', () async {
     final (api, _) = await open();
     const path = '/api/transactions?bike_id=b1&month=2024-05';

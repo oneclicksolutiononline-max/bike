@@ -2151,3 +2151,4 @@ trips. Say for each one what it was.
 Lasts for about
 It went to reserve? Tap the pencil beside the litres and set the petrol right
 Trips the phone noticed by itself: how many there are, and what each one was
+Saved at once, also where the internet is weak: photos follow by themselves

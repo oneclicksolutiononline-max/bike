@@ -1061,8 +1061,8 @@ class FakeSync extends SyncEngine {
   int flushes = 0;
 
   @override
-  Future<void> flush({bool force = false}) {
+  Future<void> flush({bool force = false, bool early = false}) {
     flushes++;
-    return super.flush(force: force);
+    return super.flush(force: force, early: early);
   }
 }

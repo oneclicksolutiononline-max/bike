@@ -94,6 +94,9 @@ class BikeApi {
   Timer? _again;
   int _tries = 0;
   VoidCallback? _onChange;
+
+  /// Called when the live connection is up again.
+  VoidCallback? onBack;
   bool get isLive => _live != null;
 
   /// Keeps one live connection and calls [onChange] when records change
@@ -149,12 +152,17 @@ class BikeApi {
     } catch (_) {}
     if (n == null) return;
     // The first message says everything that was missed.
+    final back = _live == null;
     _live = ws;
     _tries = 0;
     final heard = cache.hear(n);
     if (heard.news) _alsoTell(n);
     if (heard.gap) unawaited(check().then((_) => _onChange?.call()));
-    if (heard.news) _onChange?.call();
+    if (heard.news) {
+      _onChange?.call();
+    } else if (back) {
+      onBack?.call();
+    }
   }
 
   void _lost(WebSocket? ws) {
@@ -452,9 +460,19 @@ class BikeApi {
     throw Exception(r.data['error'] ?? 'Upload failed');
   }
 
-  /// With an [uploadId] a photo sent twice is still one photo.
+  final Map<String, Future<ApiResult>> _uploading = {};
+
+  /// With an [uploadId] a photo sent twice is still one photo, and one that
+  /// is on its way is not sent a second time beside it.
   Future<ApiResult> upload(File file, String category,
-      {String? bikeId, String? uploadId}) async {
+      {String? bikeId, String? uploadId}) {
+    if (uploadId == null) return _upload(file, category, bikeId, null);
+    return _uploading[uploadId] ??= _upload(file, category, bikeId, uploadId)
+        .whenComplete(() => _uploading.remove(uploadId));
+  }
+
+  Future<ApiResult> _upload(
+      File file, String category, String? bikeId, String? uploadId) async {
     final session = _session;
     try {
       final req =
@@ -464,7 +482,8 @@ class BikeApi {
       if (bikeId != null) req.fields['bike_id'] = bikeId;
       if (uploadId != null) req.fields['upload_id'] = uploadId;
       req.files.add(await http.MultipartFile.fromPath('file', file.path));
-      final streamed = await req.send().timeout(const Duration(seconds: 30));
+      // Half a megabyte takes long where the network is weak.
+      final streamed = await req.send().timeout(const Duration(minutes: 3));
       final res = await http.Response.fromStream(streamed)
           .timeout(const Duration(seconds: 15));
       if (session != _session) return ApiResult.dropped();

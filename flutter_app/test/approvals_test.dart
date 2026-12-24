@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:my_bike/api_client.dart';
 import 'package:my_bike/l10n/tongue.dart';
@@ -24,8 +25,17 @@ Future<TestApp> _open(WidgetTester t, Widget Function(TestApp app) page) async {
   app.api.replies['/api/consents'] = ApiResult(200, true, {'ok': true});
   await t.runAsync(() => Consents.load(app.api, app.sync));
   Consents.pretend(const []);
-  await t.pumpWidget(MaterialApp(
-      navigatorKey: _pages, theme: BikeTheme.light(), home: page(app)));
+  // As in main.dart: the whole app changes its language.
+  final home = page(app);
+  await t.pumpWidget(ValueListenableBuilder(
+      valueListenable: Tongue.code,
+      builder: (_, language, __) => MaterialApp(
+          navigatorKey: _pages,
+          locale: Locale(language),
+          supportedLocales: Tongue.locales,
+          localizationsDelegates: Tongue.delegates,
+          theme: BikeTheme.light(),
+          home: home)));
   await _read(t);
   return app;
 }
@@ -122,27 +132,75 @@ void main() {
     expect(delete, 1);
   });
 
-  testWidgets('the first page has the notice in all four languages', (t) async {
+  testWidgets('it opens only with the two it needs, the others are free',
+      (t) async {
     addTearDown(() => Tongue.code.value = 'en');
-    var agreed = 0;
+    var opened = 0;
+    var phone = 0; // 0 is denied, 2 is while in use
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        const MethodChannel('flutter.baseflow.com/geolocator'), (c) async {
+      if (c.method == 'requestPermission') phone = 2;
+      return phone;
+    });
+    final app = await _open(
+        t,
+        (_) => PermissionScreen(
+            onDone: () => opened++, onSignOut: () {}, onDelete: () {}));
+    bool ready() =>
+        t
+            .widget<FilledButton>(
+                find.widgetWithText(FilledButton, 'Open My Bike'))
+            .onPressed !=
+        null;
+    Future<void> allow(String p, String answer) async {
+      await t.ensureVisible(find.byKey(ValueKey('allow_$p')));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(ValueKey('allow_$p')));
+      await _read(t);
+      await _tap(t, answer);
+    }
+
+    expect(find.text('Allow'), findsNWidgets(5));
+    expect(ready(), isFalse);
+    await allow('account', 'I agree');
+    expect(ready(), isFalse);
+    await allow('location', 'I do not agree');
+    expect([ready(), phone, Consents.closed], [false, 0, true],
+        reason: 'Android is not even asked');
+    await allow('location', 'I agree');
+    expect([ready(), phone, Consents.closed], [true, 2, false]);
+    // The others do not keep it closed.
+    await allow('ai', 'I do not agree');
+    expect([ready(), Consents.closed], [true, false]);
+    expect(_said(app).single['choice'], 'refused');
+    await t.tap(find.text('Open My Bike'));
+    expect(opened, 1);
+    expect(await Consents.mayOpen(), isTrue);
+    phone = 0;
+    expect(await Consents.mayOpen(), isFalse,
+        reason: 'taken away in the settings of Android');
+  });
+
+  testWidgets('the first page fits small phones in all four languages',
+      (t) async {
+    addTearDown(() => Tongue.code.value = 'en');
     await _open(
         t,
-        (_) => AgreeScreen(
-            onAgree: () => agreed++, onSignOut: () {}, onDelete: () {}));
-    for (final (l, word, yes) in [
-      ('mr', 'My Bike मधल्या माझ्या नोंदी', 'मला मान्य आहे'),
-      ('hi', 'My Bike में मेरे रिकॉर्ड', 'मुझे मंज़ूर है'),
-      ('ur', 'My Bike میں میرے ریکارڈ', 'مجھے منظور ہے'),
+        (_) =>
+            PermissionScreen(onDone: () {}, onSignOut: () {}, onDelete: () {}));
+    t.view.physicalSize = const Size(320, 568);
+    t.view.devicePixelRatio = 1;
+    for (final (l, word) in [
+      ('mr', 'परवानग्या'),
+      ('hi', 'इजाज़तें'),
+      ('ur', 'اجازتیں'),
     ]) {
       await t.runAsync(() => Tongue.choose(l));
       await _read(t);
       expect(find.text(word), findsOneWidget, reason: l);
-      expect(yes, isNotEmpty);
+      expect(t.takeException(), isNull, reason: l);
     }
     await t.runAsync(() => Tongue.choose('en'));
-    await _read(t);
-    await _tap(t, 'I agree');
-    expect(agreed, 1);
   });
 
   test('the receipt has the words, the day and the seal', () async {

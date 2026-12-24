@@ -2075,3 +2075,18 @@ Camera and photos
 Agreed
 Lent vehicle
 My records in My Bike
+Permissions
+My records
+Trips, petrol, bills and papers, kept for you
+Counts kilometres and petrol, shows the way
+Reads bills and keeps your papers
+Speak instead of typing
+Answers from your own records
+Allowed
+Tap Allow to read what each one is for, and decide. You can take it back later in your profile.
+Needed
+My Bike does not open without these two.
+Your choice
+Without one of these only that thing does not work. My Bike asks again when you use it.
+Open My Bike
+My Bike closes until you allow it again. Your records stay.

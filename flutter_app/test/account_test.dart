@@ -132,8 +132,8 @@ void main() {
   testWidgets('every setup step can be skipped', (t) async {
     var done = false;
     await show(t, SetupGuide(api: FakeApi(), onDone: () => done = true));
-    for (var i = 1; i <= 6; i++) {
-      expect(find.text('Step $i of 6'), findsOneWidget);
+    for (var i = 1; i <= 4; i++) {
+      expect(find.text('Step $i of 4'), findsOneWidget);
       expect(t.takeException(), isNull);
       final next = find.text('Not now').hitTestable();
       await t.tap(next.evaluate().isNotEmpty

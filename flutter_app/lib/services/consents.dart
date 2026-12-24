@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
@@ -40,6 +41,11 @@ class Consents {
     'crash'
   ];
 
+  /// Without these there is nothing left that My Bike could do. Only they may
+  /// keep it closed: what is not necessary has to stay a free choice
+  /// (section 6(1) of the Act).
+  static const needed = ['account', 'location'];
+
   static final changed = ValueNotifier(0);
   static GlobalKey<NavigatorState>? pages;
   static SyncEngine? _sync;
@@ -58,6 +64,24 @@ class Consents {
 
   /// Not answered yet, or answered for other words.
   static bool open(String purpose) => _state[purpose]?['version'] != version;
+
+  /// Said no to what it cannot do without.
+  static bool get closed => needed.any(refused);
+
+  /// Agreed to here, and allowed in Android too.
+  static Future<bool> mayOpen() async =>
+      needed.every(has) && await locationAllowed();
+
+  static Future<bool> locationAllowed() async {
+    try {
+      final p = await Geolocator.checkPermission();
+      return p == LocationPermission.whileInUse ||
+          p == LocationPermission.always;
+    } on MissingPluginException {
+      return true;
+    }
+  }
+
   static bool refused(String purpose) => !open(purpose) && !has(purpose);
 
   @visibleForTesting
@@ -120,6 +144,7 @@ class Consents {
     final yes = await askApproval(context, purpose, hint: hint);
     if (yes == null) return false;
     await _say(purpose, yes ? 'given' : 'refused');
+    if (!yes) await _stop(purpose);
     return yes;
   }
 
@@ -128,14 +153,22 @@ class Consents {
   /// Taken back: what it was for stops now.
   static Future<void> takeBack(String purpose, BikeApi api) async {
     await _say(purpose, 'taken_back');
+    await _stop(purpose);
+    if (purpose == 'crash') {
+      await api.send('PUT', '/api/help', body: {'people': const []});
+    }
+  }
+
+  static Future<void> _stop(String purpose) async {
     switch (purpose) {
       case 'location':
         GpsWarmup.stop();
+        // My Bike is closed now, so nothing goes on behind it either.
+        await Journeys().turnOff();
       case 'journeys':
         await Journeys().turnOff();
       case 'crash':
         await CrashHelp.forget();
-        await api.send('PUT', '/api/help', body: {'people': const []});
     }
   }
 

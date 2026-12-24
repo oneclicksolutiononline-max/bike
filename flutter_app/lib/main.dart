@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'package:flutter/cupertino.dart' hide Text;
 import 'package:flutter/material.dart' hide Text;
-import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'api_client.dart';
 import 'data/local_db.dart';
@@ -17,7 +16,6 @@ import 'services/backup_service.dart';
 import 'services/auto_backup.dart';
 import 'services/consents.dart';
 import 'services/faults.dart';
-import 'services/gps_warmup.dart';
 import 'services/gps_tracker.dart';
 import 'services/lent_link.dart';
 import 'services/notification_service.dart';
@@ -113,11 +111,13 @@ class _MyBikeNativeAppState extends State<MyBikeNativeApp> {
       if (c.method == 'opened') await _lent();
     });
     Consents.pages = _pages;
+    Consents.changed.addListener(_consents);
     unawaited(_boot().whenComplete(() => _lent(resume: true)));
   }
 
   @override
   void dispose() {
+    Consents.changed.removeListener(_consents);
     _opening.dispose();
     _gps.dispose();
     _updater.dispose();
@@ -195,7 +195,9 @@ class _MyBikeNativeAppState extends State<MyBikeNativeApp> {
     unawaited(LocalDb.tidyTrips());
     unawaited(BackupService.tidy());
     // Someone who is riding is asked the next time.
-    _to(!Consents.has('account') && _gps.localRideId == null
+    final open = _gps.localRideId != null || await Consents.mayOpen();
+    if (!mounted) return;
+    _to(!open
         ? _Stage.agree
         : prefs.getBool(_setupKey(_account.id)) == true
             ? _Stage.ready
@@ -213,8 +215,19 @@ class _MyBikeNativeAppState extends State<MyBikeNativeApp> {
     await AutoBackup.ifDue(_api, person);
   }
 
+  /// Taken back what it cannot do without, here or on another phone.
+  void _consents() {
+    if (!mounted ||
+        _stage != _Stage.ready ||
+        _gps.localRideId != null ||
+        !Consents.closed) {
+      return;
+    }
+    _pages.currentState?.popUntil((r) => r.isFirst);
+    setState(() => _stage = _Stage.agree);
+  }
+
   Future<void> _agreed() async {
-    await Consents.agree('account');
     final prefs = await SharedPreferences.getInstance();
     if (!mounted) return;
     final before = prefs.getBool(_setupKey(_account.id)) == true;
@@ -234,12 +247,6 @@ class _MyBikeNativeAppState extends State<MyBikeNativeApp> {
         _account.id == person &&
         _gps.localRideId == null &&
         !AppLock.covered;
-    if (here() &&
-        Consents.open('location') &&
-        await Permission.locationWhenInUse.isGranted &&
-        await Consents.need('location')) {
-      unawaited(GpsWarmup.start());
-    }
     if (here() && Consents.open('journeys')) {
       final journeys = Journeys();
       await journeys.load();
@@ -340,8 +347,8 @@ class _MyBikeNativeAppState extends State<MyBikeNativeApp> {
                     town: _opening,
                     onSignedIn: _signedIn,
                   ),
-                _Stage.agree => AgreeScreen(
-                    onAgree: _agreed,
+                _Stage.agree => PermissionScreen(
+                    onDone: _agreed,
                     onSignOut: _signOut,
                     onDelete: _deleteAccount),
                 _Stage.setup => SetupGuide(api: _api, onDone: _setupDone),

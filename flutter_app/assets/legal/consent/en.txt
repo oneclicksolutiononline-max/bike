@@ -13,7 +13,7 @@ without My Bike cannot keep an account for you.
 data Where this phone is, with time and speed: during a trip, and while a map is open.
 use To record the route and the kilometres of a trip, to show the way and places nearby, and to remember where the vehicle stands.
 who Google Maps gets it for the map, for places nearby, for a route and to name a place. Whoever you share a trip with sees it.
-without Trips are not recorded. You can enter them yourself.
+without My Bike does not open: trips, kilometres and petrol are all counted from it.
 # journeys My travel history
 data Where this phone is also while My Bike is closed, and whether you are moving. The full route for 60 days, then one line for each journey.
 use To notice your journeys by itself and to ask how you went and what it cost.

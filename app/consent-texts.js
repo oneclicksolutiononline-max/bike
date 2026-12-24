@@ -23,7 +23,7 @@ export const TEXTS = {
     "data": "Where this phone is, with time and speed: during a trip, and while a map is open.",
     "use": "To record the route and the kilometres of a trip, to show the way and places nearby, and to remember where the vehicle stands.",
     "who": "Google Maps gets it for the map, for places nearby, for a route and to name a place. Whoever you share a trip with sees it.",
-    "without": "Trips are not recorded. You can enter them yourself."
+    "without": "My Bike does not open: trips, kilometres and petrol are all counted from it."
    },
    "journeys": {
     "title": "My travel history",
@@ -82,7 +82,7 @@ export const TEXTS = {
     "data": "यह फ़ोन कहाँ है, समय और स्पीड के साथ: ट्रिप के दौरान, और जब मैप खुला हो।",
     "use": "ट्रिप का रास्ता और किमी रिकॉर्ड करने, रास्ता और पास की जगहें दिखाने, और गाड़ी कहाँ खड़ी है यह याद रखने को।",
     "who": "मैप, पास की जगह, रास्ता और जगह के नाम के लिए यह Google Maps को जाती है। जिसके साथ आप ट्रिप शेयर करते हैं उसे दिखती है।",
-    "without": "ट्रिप रिकॉर्ड नहीं होतीं। आप ख़ुद लिख सकते हैं।"
+    "without": "My Bike नहीं खुलता: ट्रिप, किमी और पेट्रोल सब इसी से गिने जाते हैं।"
    },
    "journeys": {
     "title": "मेरा सफ़र का इतिहास",
@@ -141,7 +141,7 @@ export const TEXTS = {
     "data": "हा फोन कुठे आहे, वेळ आणि वेगासह: ट्रिप चालू असताना, आणि मॅप उघडा असताना.",
     "use": "ट्रिपचा रस्ता आणि किमी नोंदवायला, रस्ता आणि जवळच्या जागा दाखवायला, आणि गाडी कुठे उभी आहे ते लक्षात ठेवायला.",
     "who": "मॅप, जवळच्या जागा, रस्ता आणि जागेचे नाव यासाठी ते Google Maps ला जाते. ज्याच्यासोबत तुम्ही ट्रिप शेअर करता त्याला दिसते.",
-    "without": "ट्रिप नोंदवल्या जात नाहीत. तुम्ही स्वतः लिहू शकता."
+    "without": "My Bike उघडत नाही: ट्रिप, किमी आणि पेट्रोल सगळे यावरूनच मोजले जाते."
    },
    "journeys": {
     "title": "माझा प्रवास इतिहास",
@@ -200,7 +200,7 @@ export const TEXTS = {
     "data": "یہ فون کہاں ہے، وقت اور رفتار کے ساتھ: ٹرپ کے دوران، اور جب نقشہ کھلا ہو۔",
     "use": "ٹرپ کا راستہ اور کلومیٹر ریکارڈ کرنے، راستہ اور پاس کی جگہیں دکھانے، اور گاڑی کہاں کھڑی ہے یہ یاد رکھنے کو۔",
     "who": "نقشے، پاس کی جگہ، راستے اور جگہ کے نام کے لیے یہ Google Maps کو جاتی ہے۔ جس کے ساتھ آپ ٹرپ شیئر کرتے ہیں اسے دکھتی ہے۔",
-    "without": "ٹرپ ریکارڈ نہیں ہوتے۔ آپ خود لکھ سکتے ہیں۔"
+    "without": "My Bike نہیں کھلتا: ٹرپ، کلومیٹر اور پیٹرول سب اسی سے گنے جاتے ہیں۔"
    },
    "journeys": {
     "title": "میری سفر کی تاریخ",

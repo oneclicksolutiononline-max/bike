@@ -18,7 +18,7 @@ import 'package:my_bike/screens/modals.dart';
 import 'package:my_bike/services/lent_link.dart';
 import 'package:my_bike/services/share_app.dart';
 import 'package:my_bike/theme.dart';
-import 'package:my_bike/screens/approval_sheet.dart';
+import 'package:my_bike/screens/approvals_screen.dart';
 import 'package:my_bike/services/consents.dart';
 import 'package:my_bike/widgets/ride_map.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -306,12 +306,14 @@ final Map<String, Future<void> Function(_Tour)> _pictures = {
     Consents.pretend(['account', 'location', 'photos', 'ai']);
     await u.row('My approvals');
   },
-  'approval_ask': (u) async {
+  'allow': (u) async {
     // ignore: invalid_use_of_visible_for_testing_member
     Consents.pretend(['account']);
-    Consents.pages = GlobalKey<NavigatorState>();
-    unawaited(
-        askApproval(u.t.element(find.byType(Scaffold).first), 'location'));
+    unawaited(Navigator.of(u.t.element(find.byType(Scaffold).first),
+            rootNavigator: true)
+        .push(CupertinoPageRoute<void>(
+            builder: (_) => PermissionScreen(
+                onDone: () {}, onSignOut: () {}, onDelete: () {}))));
     await u.settle();
   },
   'report': (u) async {

@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/cupertino.dart' hide Text;
 import 'package:flutter/material.dart' hide Text;
+import 'package:geolocator/geolocator.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:printing/printing.dart';
 import '../api_client.dart';
 import '../l10n/tongue.dart';
@@ -161,7 +163,9 @@ class _Approval extends StatelessWidget {
     if (purpose == 'account') return onDelete();
     if (!await confirmDialog(context,
         title: 'Take it back?',
-        message: 'It stops now. You can agree again at any time.',
+        message: purpose == 'location'
+            ? 'My Bike closes until you allow it again. Your records stay.'
+            : 'It stops now. You can agree again at any time.',
         action: 'Take back',
         destructive: true)) {
       return;
@@ -225,55 +229,201 @@ Future<String> receiptHtml(Map data) async {
       '<h1>My Bike</h1><p class="by">One Click Solution</p><h2>${e.convert(tr('My digital approval'))}</h2><p>${e.convert(tr(data['whole'] == true ? 'Nothing in it was changed later.' : 'Something in it does not fit together.'))}</p>$out</body></html>';
 }
 
-/// Before My Bike keeps anything: once for each person, and again when the
-/// words change.
-class AgreeScreen extends StatelessWidget {
-  final VoidCallback onAgree, onSignOut, onDelete;
-  const AgreeScreen(
+/// Every permission with its own button, before the app opens. It stays closed
+/// without the two that everything is counted from; the others are free, and
+/// asked for again where they are used.
+class PermissionScreen extends StatefulWidget {
+  final VoidCallback onDone, onSignOut, onDelete;
+  const PermissionScreen(
       {super.key,
-      required this.onAgree,
+      required this.onDone,
       required this.onSignOut,
       required this.onDelete});
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-        body: SafeArea(
-          child: Centred(
-            most: 560,
-            child: ListView(
-                padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
-                children: [
-                  Align(
-                      alignment: AlignmentDirectional.centerEnd,
-                      child: TextButton.icon(
-                          onPressed: () => pushPage(
-                              context, 'Language', const LanguageScreen()),
-                          icon: const Icon(CupertinoIcons.globe, size: 19),
-                          label: Text(own(Tongue.now.own)))),
-                  const Text('Your approval',
-                      style: TextStyle(
-                          fontSize: Type.title,
-                          height: 1.2,
-                          letterSpacing: -.9,
-                          fontWeight: FontWeight.w700)),
-                  const SizedBox(height: 6),
-                  Text(
-                      'My Bike keeps your records only if you agree. Location, camera and everything else is asked for separately, when it is needed.',
-                      style: TextStyle(
-                          height: 1.45, color: context.palette.muted)),
-                  const SizedBox(height: 18),
-                  const NoticeView(purpose: 'account'),
-                  FilledButton(
-                      onPressed: onAgree, child: const Text('I agree')),
-                  const SizedBox(height: 10),
-                  OutlinedButton(
-                      onPressed: onSignOut,
-                      child: const Text('I do not agree, sign me out')),
-                  TextButton(
-                      onPressed: onDelete,
-                      child: const Text('Delete my account')),
-                ]),
-          ),
+  State<PermissionScreen> createState() => _PermissionScreenState();
+}
+
+class _PermissionScreenState extends State<PermissionScreen>
+    with WidgetsBindingObserver {
+  static const _free = ['photos', 'voice', 'ai'];
+  static const _short = {
+    'account': ('My records', 'Trips, petrol, bills and papers, kept for you'),
+    'location': ('Location', 'Counts kilometres and petrol, shows the way'),
+    'photos': ('Camera and photos', 'Reads bills and keeps your papers'),
+    'voice': ('Voice', 'Speak instead of typing'),
+    'ai': ('Claude AI', 'Answers from your own records'),
+  };
+
+  Map<String, bool> _ok = const {};
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    Consents.changed.addListener(_look);
+    unawaited(_look());
+  }
+
+  @override
+  void dispose() {
+    Consents.changed.removeListener(_look);
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // The answer may have been given in Android's settings.
+    if (state == AppLifecycleState.resumed) unawaited(_look());
+  }
+
+  static Future<bool> _phone(String purpose) async {
+    try {
+      return switch (purpose) {
+        'location' => await Consents.locationAllowed(),
+        'photos' => await Permission.camera.isGranted,
+        'voice' => await Permission.microphone.isGranted,
+        _ => true,
+      };
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> _look() async {
+    final ok = {
+      for (final p in _short.keys) p: Consents.has(p) && await _phone(p)
+    };
+    if (mounted) setState(() => _ok = ok);
+  }
+
+  /// First in our words, then in Android's.
+  Future<void> _allow(String purpose) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      if (await Consents.need(purpose) && !await _phone(purpose)) {
+        final never = purpose == 'location'
+            ? await Geolocator.requestPermission() ==
+                LocationPermission.deniedForever
+            : await (purpose == 'photos'
+                    ? Permission.camera
+                    : Permission.microphone)
+                .request()
+                .isPermanentlyDenied;
+        if (never) await openAppSettings();
+      }
+    } catch (_) {}
+    if (!mounted) return;
+    setState(() => _busy = false);
+    await _look();
+  }
+
+  Widget _row(String purpose) {
+    final p = context.palette;
+    final (title, text) = _short[purpose]!;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
+      child: Row(children: [
+        Icon(approvalIcons[purpose], size: 24, color: p.text),
+        const SizedBox(width: 14),
+        Expanded(
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(title,
+                style: const TextStyle(
+                    fontSize: Type.body, fontWeight: FontWeight.w600)),
+            const SizedBox(height: 2),
+            Text(text,
+                style: TextStyle(
+                    fontSize: Type.label, height: 1.35, color: p.muted)),
+          ]),
         ),
-      );
+        const SizedBox(width: 10),
+        _ok[purpose] == true
+            ? Semantics(
+                label: tr('Allowed'),
+                child: Padding(
+                    padding: const EdgeInsets.all(10),
+                    child: Icon(CupertinoIcons.checkmark_circle_fill,
+                        size: 28, color: p.success)))
+            : ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 124),
+                child: FilledButton(
+                    key: ValueKey('allow_$purpose'),
+                    onPressed: _busy ? null : () => unawaited(_allow(purpose)),
+                    style: FilledButton.styleFrom(
+                        minimumSize: const Size(0, 44),
+                        padding: const EdgeInsets.symmetric(horizontal: 16)),
+                    child: const FittedBox(
+                        fit: BoxFit.scaleDown, child: Text('Allow')))),
+      ]),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final open = Consents.needed.every((p) => _ok[p] == true);
+    return Scaffold(
+      body: SafeArea(
+        child: Centred(
+          most: 560,
+          child: Column(children: [
+            Expanded(
+              child: ListView(
+                  padding: const EdgeInsets.fromLTRB(20, 10, 20, 8),
+                  children: [
+                    Align(
+                        alignment: AlignmentDirectional.centerEnd,
+                        child: TextButton.icon(
+                            onPressed: () => pushPage(
+                                context, 'Language', const LanguageScreen()),
+                            icon: const Icon(CupertinoIcons.globe, size: 19),
+                            label: Text(own(Tongue.now.own)))),
+                    const Text('Permissions',
+                        style: TextStyle(
+                            fontSize: Type.title,
+                            height: 1.2,
+                            letterSpacing: -.9,
+                            fontWeight: FontWeight.w700)),
+                    const SizedBox(height: 6),
+                    Text(
+                        'Tap Allow to read what each one is for, and decide. You can take it back later in your profile.',
+                        style: TextStyle(
+                            height: 1.45, color: context.palette.muted)),
+                    const SizedBox(height: 20),
+                    Section(
+                        header: 'Needed',
+                        footer: 'My Bike does not open without these two.',
+                        children: [for (final p in Consents.needed) _row(p)]),
+                    Section(
+                        header: 'Your choice',
+                        footer:
+                            'Without one of these only that thing does not work. My Bike asks again when you use it.',
+                        children: [for (final p in _free) _row(p)]),
+                    Wrap(alignment: WrapAlignment.center, children: [
+                      TextButton(
+                          onPressed: widget.onSignOut,
+                          child: const Text('Sign out')),
+                      TextButton(
+                          onPressed: widget.onDelete,
+                          child: const Text('Delete my account')),
+                    ]),
+                  ]),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+              child: SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                      onPressed: open ? widget.onDone : null,
+                      child: const Text('Open My Bike'))),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
 }

@@ -335,10 +335,11 @@ Whatever you wrote down is yours. You can begin again with an empty app, or dele
 Before the app uses your location, camera, voice or anything else about you, it says what is kept, what for and who gets it. You decide.
 - When it asks {Do you agree?}, read the page and tap {I agree} or {I do not agree}.
 - Android then asks in its own words. Both are needed.
+- Your records and your location are needed: without these two My Bike does not open.
 - In your profile, {My approvals} shows everything with the day.
 - Tap one and then {Take back}. It stops at once.
 - {Save my digital approval} makes a PDF with the words, the time and a seal.
-! Without an approval only that one thing does not work. Everything else goes on.
+! Without one of the others only that one thing does not work. Everything else goes on.
 # legal Privacy and terms
 In plain words: what is kept, who gets something, how long, and what applies when you use My Bike.
 - In your profile open {Privacy and terms}.

@@ -5,10 +5,10 @@ import '../../theme.dart';
 import '../../utils.dart';
 import '../../widgets/cockpit.dart';
 import '../../widgets/ios_ui.dart';
+import '../../widgets/shell_actions.dart';
 import '../ride_actions.dart';
 import '../transaction_screen.dart';
 import '../../widgets/words.dart';
-import '../../l10n/tongue.dart';
 import '../../widgets/freshness.dart';
 
 enum _Filter { all, fuel, maintenance, other, income }
@@ -64,13 +64,12 @@ class _TransactionsTabState extends State<TransactionsTab> {
           title: 'Transactions',
           controller: widget.scroll,
           onRefresh: store.refresh,
-          trailing: IconButton(
-              tooltip: tr('Scan any bill'),
-              onPressed: store.bike == null
+          trailing: HeadButton(
+              icon: CupertinoIcons.doc_text_viewfinder,
+              label: 'Scan any bill',
+              onTap: store.bike == null
                   ? null
-                  : () => widget.actions.scanBill(context),
-              icon: Icon(CupertinoIcons.doc_text_viewfinder,
-                  size: 25, color: p.accent)),
+                  : () => widget.actions.scanBill(context)),
           lead: 5,
           children: [
             FreshnessMark(store: store, section: DataSection.money),
@@ -103,21 +102,24 @@ class _TransactionsTabState extends State<TransactionsTab> {
                       ]),
                       const SizedBox(height: 16),
                     ],
-                    FigureRow([
+                    FigureStrip([
                       (
                         value: Fmt.rsWhole(n('fuel_paise')),
                         label: 'Petrol',
-                        color: null
+                        color: null,
+                        icon: null
                       ),
                       (
                         value: Fmt.rsWhole(n('maint_paise')),
                         label: 'Maintenance',
-                        color: n('maint_paise') > 0 ? p.accent : null
+                        color: n('maint_paise') > 0 ? p.accent : null,
+                        icon: null
                       ),
                       (
                         value: Fmt.rsWhole(n('income_paise')),
                         label: 'Income',
-                        color: p.money(n('income_paise'))
+                        color: p.money(n('income_paise')),
+                        icon: null
                       ),
                     ]),
                   ])),
@@ -146,7 +148,7 @@ class _TransactionsTabState extends State<TransactionsTab> {
                     child: const Text('Add')),
               ],
               for (final d in byDay.entries)
-                Section(header: Fmt.dayTitle(d.key), children: [
+                Section(quiet: true, header: Fmt.dayTitle(d.key), children: [
                   for (final t in d.value) transactionTile(context, store, t),
                 ]),
             ],

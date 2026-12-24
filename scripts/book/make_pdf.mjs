@@ -136,7 +136,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       const bad = [];
       for (const s of document.querySelectorAll(".page")) {
         const box = s.querySelector(".fit"), end = () => (box ? box.scrollHeight - box.clientHeight : Math.max(...[...s.children].filter((e) => e.tagName !== "FOOTER").map((e) => e.getBoundingClientRect().bottom)) - (s.querySelector("footer")?.getBoundingClientRect().top ?? 1e9));
-        for (let k = 1; end() > 1 && k > 0.8; k -= 0.02) for (const e of s.querySelectorAll(".about, .how, .how li, aside, .cols, .cols a")) { e.dataset.size ??= parseFloat(getComputedStyle(e).fontSize); e.style.fontSize = `${e.dataset.size * k}px`; }
+        for (let k = 1; end() > 1 && k > 0.8; k -= 0.02) for (const e of s.querySelectorAll(".about, .how, .how li, aside, .cols, .cols a, .news li")) { e.dataset.size ??= parseFloat(getComputedStyle(e).fontSize); e.style.fontSize = `${e.dataset.size * k}px`; }
         if (end() > 1) bad.push(`${s.id || s.className}: ${Math.round(end())} px too long`);
         for (const i of s.querySelectorAll("img")) if (!i.naturalWidth) bad.push(`${s.id}: no picture ${i.src}`);
       }

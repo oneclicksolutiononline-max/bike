@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:ui' show ImageFilter;
 import 'package:flutter/cupertino.dart' hide Text;
 import 'package:flutter/material.dart' hide Text;
 import 'package:flutter/services.dart';
@@ -270,11 +269,10 @@ class _HomeTabState extends State<HomeTab> {
             const SizedBox(width: 4),
             const SufiButton(),
             const SizedBox(width: 8),
-            _round(
-                context,
-                CupertinoIcons.search,
-                'Search',
-                () => openSearch(context,
+            HeadButton(
+                icon: CupertinoIcons.search,
+                label: 'Search',
+                onTap: () => openSearch(context,
                     store: store,
                     actions: widget.actions,
                     account: widget.account,
@@ -289,11 +287,10 @@ class _HomeTabState extends State<HomeTab> {
                   textColor: Colors.white,
                   offset: const Offset(-1, 0),
                   label: Text('${store.unreadAlerts.length}'),
-                  child: _round(
-                      context,
-                      CupertinoIcons.bell,
-                      'Alerts',
-                      () => pushPage(
+                  child: HeadButton(
+                      icon: CupertinoIcons.bell,
+                      label: 'Alerts',
+                      onTap: () => pushPage(
                           context, 'Alerts', AlertsScreen(store: store))),
                 )),
             if (ShellActions.maybeOf(context) case final shell?) ...[
@@ -303,21 +300,6 @@ class _HomeTabState extends State<HomeTab> {
           ]),
         );
       });
-
-  Widget _round(
-          BuildContext context, IconData icon, String label, VoidCallback go) =>
-      Material(
-        color: Colors.transparent,
-        shape: const CircleBorder(),
-        clipBehavior: Clip.antiAlias,
-        child: HeadCircle(
-          child: IconButton(
-              tooltip: tr(label),
-              constraints: const BoxConstraints.tightFor(width: 44, height: 44),
-              onPressed: go,
-              icon: Icon(icon, size: 21, color: context.palette.text)),
-        ),
-      );
 
   List<Widget> _body(BuildContext context) {
     final l = AppLocalizations.of(context);
@@ -1055,27 +1037,12 @@ class _Heading extends StatelessWidget {
             value: p.isDark || light
                 ? SystemUiOverlayStyle.light
                 : SystemUiOverlayStyle.dark,
-            // Frosted glass: what passes under it is felt, not read.
-            child: ClipRect(
-              child: BackdropFilter(
-                enabled: over,
-                filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 180),
-                  padding: EdgeInsets.fromLTRB(
-                      12, MediaQuery.paddingOf(context).top, 12, 0),
-                  decoration: BoxDecoration(
-                      color: (p.isDark ? p.bg : Colors.white)
-                          .withValues(alpha: over ? .78 : 0),
-                      border: Border(
-                          bottom: BorderSide(
-                              color: p.separator
-                                  .withValues(alpha: over ? .8 : 0)))),
-                  child: light
-                      ? Theme(data: BikeTheme.dark(), child: child!)
-                      : child,
-                ),
-              ),
+            child: Frosted(
+              over: over,
+              padding: EdgeInsets.fromLTRB(
+                  12, MediaQuery.paddingOf(context).top, 12, 0),
+              child:
+                  light ? Theme(data: BikeTheme.dark(), child: child!) : child!,
             ),
           );
         },

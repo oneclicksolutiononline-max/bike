@@ -14,7 +14,7 @@ class WhatsNew {
 
   static const lines = [
     'You decide: every permission in plain words, and taken back with one tap',
-    'Home looks calmer, with a silver map',
+    'Home, Trips, Transactions and Reports look calmer',
     'Something wrong or missing? Write to My Bike and get the answer in the app',
     'A backup every week by itself, kept on your phone',
     'What is kept, who gets it and how you delete it: read it under Privacy and terms',

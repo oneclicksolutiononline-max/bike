@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:my_bike/screens/tabs/trips_tab.dart';
 import 'package:my_bike/api_client.dart';
 import 'package:my_bike/data/local_db.dart';
 import 'package:my_bike/guide/guide.dart';
@@ -61,6 +62,11 @@ class _Worse extends FakeApi {
       ];
 }
 
+/// The row of the trip from Baner to Hinjawadi, by where it ended.
+final _trip2 = find.descendant(
+    of: find.ancestor(of: find.text('Baner'), matching: find.byType(TripRow)),
+    matching: find.text('Hinjawadi'));
+
 void main() {
   setUp(mockPlugins);
 
@@ -74,9 +80,8 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('Mark as done'), findsOneWidget);
     await _tapTab(t, 'Trips');
-    expect(
-        find.textContaining('Baner → Hinjawadi').hitTestable(), findsOneWidget);
-    expect(find.text('Trip 2').hitTestable(), findsOneWidget);
+    expect(_trip2.hitTestable(), findsOneWidget);
+    expect(find.textContaining('Trip 2').hitTestable(), findsOneWidget);
     await _tapTab(t, 'Transactions');
     expect(find.text('Spent this month'), findsOneWidget);
     await _tapTab(t, 'Reports');
@@ -133,11 +138,30 @@ void main() {
     await t.pumpWidget(const SizedBox());
   });
 
+  testWidgets('the day stays under the heading while its trips go by',
+      (t) async {
+    await _open(t);
+    await _tapTab(t, 'Trips');
+    final list = find.byType(CustomScrollView).hitTestable().first;
+    // A low screen, so that there is enough to move.
+    t.view.physicalSize = const Size(1179, 1300);
+    await t.pumpAndSettle();
+    await t.drag(list, const Offset(0, -560));
+    await t.pumpAndSettle();
+    final at = t.getTopLeft(find.text('Today').hitTestable());
+    await t.drag(list, const Offset(0, -60));
+    await t.pumpAndSettle();
+    expect(at.dy, lessThan(80), reason: 'right under the heading');
+    expect(t.getTopLeft(find.text('Today').hitTestable()), at);
+    expect(t.takeException(), isNull);
+    await t.pumpWidget(const SizedBox());
+  });
+
   testWidgets('a tab keeps its page; tapping it again returns to its root',
       (t) async {
     await _open(t);
     await _tapTab(t, 'Trips');
-    await t.tap(find.textContaining('Baner → Hinjawadi').hitTestable());
+    await t.tap(_trip2.hitTestable());
     await t.pumpAndSettle();
     expect(find.text('Purpose').hitTestable(), findsOneWidget);
     await _tapTab(t, 'Home');
@@ -707,8 +731,7 @@ void main() {
     app.api.failGets = false;
     await t.pump(BikeStore.liveInterval);
     await t.pumpAndSettle();
-    expect(
-        find.textContaining('Baner → Hinjawadi').hitTestable(), findsOneWidget);
+    expect(_trip2.hitTestable(), findsOneWidget);
     await t.pumpWidget(const SizedBox());
   });
 
@@ -804,8 +827,7 @@ void main() {
     expect(find.text('45%'), findsNothing);
     expect(u.state, UpdaterState.downloading);
     await _tapTab(t, 'Trips');
-    expect(
-        find.textContaining('Baner → Hinjawadi').hitTestable(), findsOneWidget);
+    expect(_trip2.hitTestable(), findsOneWidget);
     await _tapTab(t, 'Profile');
     expect(find.text('45%', skipOffstage: false), findsOneWidget);
 
@@ -1020,7 +1042,7 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.textContaining('km today').first, warnIfMissed: false);
     await t.pumpAndSettle();
-    expect(find.text('Trip 2'), findsNothing);
+    expect(find.textContaining('Trip 2'), findsNothing);
     // Only its arrow leads on, to the list of trips.
     await t.drag(
         find.byType(Scrollable).hitTestable().first, const Offset(0, -180));
@@ -1028,7 +1050,7 @@ void main() {
     await t
         .tap(find.byIcon(CupertinoIcons.chevron_forward).hitTestable().first);
     await t.pumpAndSettle();
-    expect(find.text('Trip 2').hitTestable(), findsOneWidget);
+    expect(find.textContaining('Trip 2').hitTestable(), findsOneWidget);
     await t.pumpWidget(const SizedBox());
   });
 

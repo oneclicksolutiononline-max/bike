@@ -2090,4 +2090,5 @@ Your choice
 Without one of these only that thing does not work. My Bike asks again when you use it.
 Open My Bike
 My Bike closes until you allow it again. Your records stay.
-Home looks calmer, with a silver map
+Home, Trips, Transactions and Reports look calmer
+Personal {#} km

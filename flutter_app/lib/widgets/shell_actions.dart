@@ -1,6 +1,8 @@
+import 'dart:ui' show ImageFilter;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import '../theme.dart';
+import '../l10n/tongue.dart';
 import 'motion.dart';
 
 /// What every page of the tabs can reach: Sufi, search and the person.
@@ -72,6 +74,69 @@ class HeadCircle extends StatelessWidget {
         foregroundDecoration:
             BoxDecoration(shape: BoxShape.circle, border: edge(p)),
         child: child);
+  }
+}
+
+/// One button at the top of a page.
+class HeadButton extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final VoidCallback? onTap;
+  const HeadButton(
+      {super.key, required this.icon, required this.label, this.onTap});
+
+  @override
+  Widget build(BuildContext context) => Material(
+        color: Colors.transparent,
+        shape: const CircleBorder(),
+        clipBehavior: Clip.antiAlias,
+        child: HeadCircle(
+          child: IconButton(
+              tooltip: tr(label),
+              constraints: const BoxConstraints.tightFor(width: 44, height: 44),
+              padding: EdgeInsets.zero,
+              onPressed: onTap,
+              icon: Icon(icon,
+                  size: 21,
+                  color: onTap == null
+                      ? context.palette.muted
+                      : context.palette.text)),
+        ),
+      );
+}
+
+/// The ground of a heading that stays: nothing while the page is at its top,
+/// frosted glass once something passes under it.
+class Frosted extends StatelessWidget {
+  final bool over;
+  final EdgeInsets padding;
+  final Widget child;
+  const Frosted(
+      {super.key,
+      required this.over,
+      required this.padding,
+      required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return ClipRect(
+      child: BackdropFilter(
+        enabled: over,
+        filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          padding: padding,
+          decoration: BoxDecoration(
+              color: (p.isDark ? p.bg : Colors.white)
+                  .withValues(alpha: over ? .78 : 0),
+              border: Border(
+                  bottom: BorderSide(
+                      color: p.separator.withValues(alpha: over ? .8 : 0)))),
+          child: child,
+        ),
+      ),
+    );
   }
 }
 

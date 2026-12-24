@@ -3,6 +3,7 @@ import 'package:flutter/cupertino.dart' hide Text;
 import 'package:flutter/material.dart' hide Text;
 import 'package:flutter/services.dart';
 import '../theme.dart';
+import 'ios_ui.dart';
 import 'motion.dart';
 import 'words.dart';
 import '../l10n/tongue.dart';
@@ -164,12 +165,16 @@ class HeroFigure extends StatelessWidget {
   final String value;
   final String unit;
   final String? note;
+
+  /// The same on small pills, when there are several things to say.
+  final List<String> tags;
   const HeroFigure(
       {super.key,
       required this.label,
       required this.value,
       this.unit = '',
-      this.note});
+      this.note,
+      this.tags = const []});
 
   @override
   Widget build(BuildContext context) {
@@ -202,6 +207,14 @@ class HeroFigure extends StatelessWidget {
         ),
         if (note != null)
           Text(note!, style: TextStyle(fontSize: Type.label, color: p.muted)),
+        if (tags.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 7),
+            child: Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [for (final t in tags) Pill(t)]),
+          ),
       ],
     );
   }
@@ -249,71 +262,259 @@ class FigureRow extends StatelessWidget {
       );
 }
 
-/// One tick per day of a month; the tallest day is marked.
+/// The same in the middle of equal parts with a thin line between them.
+class FigureStrip extends StatelessWidget {
+  final List<({String value, String label, Color? color, IconData? icon})>
+      items;
+  const FigureStrip(this.items, {super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return IntrinsicHeight(
+      child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        for (final (i, f) in items.indexed) ...[
+          if (i > 0)
+            VerticalDivider(
+                width: 1,
+                thickness: 1,
+                indent: 4,
+                endIndent: 4,
+                color: p.separator),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              child: Column(children: [
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: CountText(f.value,
+                      style: TextStyle(
+                          fontSize: Type.large,
+                          letterSpacing: -0.7,
+                          fontWeight: FontWeight.w700,
+                          // Nothing to say yet: it steps back.
+                          color: f.value == '—'
+                              ? p.muted.withValues(alpha: .45)
+                              : f.color ?? p.text,
+                          fontFeatures: _tabular)),
+                ),
+                const SizedBox(height: 3),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    if (f.icon != null) ...[
+                      Icon(f.icon,
+                          size: 13, color: p.muted.withValues(alpha: .8)),
+                      const SizedBox(width: 4),
+                    ],
+                    Text(f.label,
+                        style:
+                            TextStyle(fontSize: Type.caption, color: p.muted)),
+                  ]),
+                ),
+              ]),
+            ),
+          ),
+        ],
+      ]),
+    );
+  }
+}
+
+/// Deep orange above, soft below: the bar that counts.
+const barGlow = LinearGradient(
+    begin: Alignment.topCenter,
+    end: Alignment.bottomCenter,
+    colors: [Color(0xFFF23C00), BikeColors.primary, Color(0xFFFFB491)],
+    stops: [0, .4, 1]);
+
+/// Round steps for the lines behind a chart whose highest value is [most]:
+/// two of them, the upper one at or above it.
+({double step, double top}) chartScale(double most) {
+  if (most <= 0) return (step: 0, top: 1);
+  final half = most / 2;
+  final unit = math.pow(10, (math.log(half) / math.ln10).floor()).toDouble();
+  final step = [1, 2, 2.5, 5, 10]
+      .map((m) => m * unit)
+      .firstWhere((x) => x >= half - 1e-9, orElse: () => half);
+  return (step: step, top: step * 2);
+}
+
+/// Thin dashes across a chart with what they stand for.
+void paintGrid(Canvas canvas, Size size, BikePalette p, double step, double top,
+    TextDirection way) {
+  if (step <= 0) return;
+  final line = Paint()
+    ..color = p.isDark ? const Color(0xFF34383E) : const Color(0xFFD9DCE0)
+    ..strokeWidth = 1;
+  for (final v in [step, top]) {
+    final y = size.height * (1 - v / top);
+    for (var x = 0.0; x < size.width; x += 7) {
+      canvas.drawLine(
+          Offset(x, y), Offset(math.min(x + 3.5, size.width), y), line);
+    }
+    final t = TextPainter(
+        text: TextSpan(
+            text: tr(
+                '${v == v.roundToDouble() ? v.round() : v.toStringAsFixed(1)} km'),
+            style: TextStyle(
+                fontFamily: BikeTheme.fontFamily,
+                fontFamilyFallback: BikeTheme.fontFamilyFallback,
+                fontSize: Type.tiny,
+                color: p.muted)),
+        textDirection: way)
+      ..layout();
+    t.paint(canvas,
+        Offset(way == TextDirection.rtl ? size.width - t.width : 0, y + 2));
+  }
+}
+
+/// One tick per day of a month; the tallest day is marked and named.
 class DayStrip extends StatelessWidget {
   final List<double> values;
   final String semanticLabel;
+
+  /// What stands above the tallest day, for its place in [values].
+  final String Function(int day)? peakLabel;
   const DayStrip(
-      {super.key, required this.values, required this.semanticLabel});
+      {super.key,
+      required this.values,
+      required this.semanticLabel,
+      this.peakLabel});
 
   @override
-  Widget build(BuildContext context) => Semantics(
-        label: tr(semanticLabel),
-        child: Column(
-          children: [
-            SizedBox(
-              height: 72,
-              width: double.infinity,
-              child: TweenAnimationBuilder<double>(
-                tween: Tween(begin: stillness(context) ? null : 0, end: 1),
-                duration: const Duration(milliseconds: 900),
-                curve: Curves.easeOutCubic,
-                builder: (context, v, _) => CustomPaint(
-                    painter: _DayStripPainter(values, context.palette, v)),
-              ),
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final most = values.fold<double>(0, math.max);
+    final peak = values.indexOf(most);
+    final scale = chartScale(most);
+    const height = 96.0, room = 30.0;
+    return Semantics(
+      label: tr(semanticLabel),
+      child: Column(
+        children: [
+          LayoutBuilder(
+            builder: (context, box) => SizedBox(
+              height: height + (most > 0 ? room : 0),
+              child: Stack(clipBehavior: Clip.none, children: [
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  height: height,
+                  child: TweenAnimationBuilder<double>(
+                    tween: Tween(begin: stillness(context) ? null : 0, end: 1),
+                    duration: const Duration(milliseconds: 900),
+                    curve: Curves.easeOutCubic,
+                    builder: (context, v, _) => CustomPaint(
+                        painter: _DayStripPainter(
+                            values, p, v, scale, Directionality.of(context))),
+                  ),
+                ),
+                if (most > 0 && peakLabel != null)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: height * most / scale.top + 6,
+                    // Over its bar, and never past the edge of the card.
+                    child: CustomSingleChildLayout(
+                      delegate: _OverBar((peak + .5) / values.length),
+                      child: _PeakTag(peakLabel!(peak)),
+                    ),
+                  ),
+              ]),
             ),
-            const SizedBox(height: 6),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                for (final d in [1, 10, 20, values.length])
-                  Text('$d',
-                      style: TextStyle(
-                          fontSize: Type.caption,
-                          color: context.palette.muted,
-                          fontFeatures: _tabular)),
-              ],
-            ),
-          ],
-        ),
-      );
+          ),
+          const SizedBox(height: 6),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              for (final d in [1, 10, 20, values.length])
+                Text('$d',
+                    style: TextStyle(
+                        fontSize: Type.caption,
+                        color: p.muted,
+                        fontFeatures: _tabular)),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PeakTag extends StatelessWidget {
+  final String text;
+  const _PeakTag(this.text);
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      decoration: BoxDecoration(
+          color: p.isDark ? const Color(0xFF3A3D43) : BikeColors.darkSurface,
+          borderRadius: BorderRadius.circular(99)),
+      child: Text(text,
+          maxLines: 1,
+          textScaler: TextScaler.noScaling,
+          style: const TextStyle(
+              fontSize: Type.caption,
+              height: 1.2,
+              fontWeight: FontWeight.w600,
+              color: Colors.white,
+              fontFeatures: _tabular)),
+    );
+  }
+}
+
+/// Centres its child at a part of the width, inside of the edges.
+class _OverBar extends SingleChildLayoutDelegate {
+  final double at;
+  const _OverBar(this.at);
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints c) => c.loosen();
+  @override
+  Size getSize(BoxConstraints c) => Size(c.maxWidth, 24);
+  @override
+  Offset getPositionForChild(Size size, Size child) => Offset(
+      (size.width * at - child.width / 2)
+          .clamp(0, math.max(0, size.width - child.width)),
+      size.height - child.height);
+  @override
+  bool shouldRelayout(_OverBar old) => old.at != at;
 }
 
 class _DayStripPainter extends CustomPainter {
   final List<double> values;
   final BikePalette p;
   final double grown;
-  _DayStripPainter(this.values, this.p, this.grown);
+  final ({double step, double top}) scale;
+  final TextDirection way;
+  _DayStripPainter(this.values, this.p, this.grown, this.scale, this.way);
 
   @override
   void paint(Canvas canvas, Size size) {
     if (values.isEmpty) return;
-    final top = values.reduce(math.max);
+    paintGrid(canvas, size, p, scale.step, scale.top, way);
     final slot = size.width / values.length;
-    final peak = values.indexOf(top);
+    final peak = values.indexOf(values.reduce(math.max));
     for (int i = 0; i < values.length; i++) {
       final h =
-          top <= 0 ? 4.0 : math.max(4.0, size.height * values[i] / top * grown);
+          math.max(4.0, size.height * values[i] / scale.top * grown).toDouble();
+      final r =
+          Rect.fromLTWH(i * slot + slot * .18, size.height - h, slot * .64, h);
       canvas.drawRRect(
-        RRect.fromRectAndRadius(
-            Rect.fromLTWH(i * slot + slot * .2, size.height - h, slot * .6, h),
-            const Radius.circular(2)),
-        Paint()
-          ..color = values[i] <= 0
-              ? p.track
-              : i == peak
-                  ? BikeColors.primary
-                  : p.text,
+        RRect.fromRectAndRadius(r, Radius.circular(slot * .32)),
+        values[i] > 0 && i == peak
+            ? (Paint()..shader = barGlow.createShader(r))
+            : (Paint()
+              ..color = values[i] <= 0
+                  ? p.track
+                  : p.isDark
+                      ? const Color(0xFFC9CCD2)
+                      : const Color(0xFF3A3D43)),
       );
     }
   }
@@ -345,24 +546,32 @@ class SplitBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final shown = parts.where((x) => x.$1 > 0).toList();
-    return TweenAnimationBuilder<double>(
-      tween: Tween(begin: stillness(context) ? null : 0, end: 1),
-      duration: const Duration(milliseconds: 900),
-      curve: Curves.easeOutCubic,
-      builder: (_, v, child) => ClipRRect(
-          borderRadius: BorderRadius.circular(4),
-          child: Align(
-              alignment: AlignmentDirectional.centerStart,
-              widthFactor: v,
-              child: child)),
-      child: Row(children: [
-        for (final (i, (n, c)) in shown.indexed) ...[
-          if (i > 0) const SizedBox(width: 3),
-          Expanded(
-              flex: n.round().clamp(1, 1 << 30),
-              child: Container(height: 12, color: c)),
-        ],
-      ]),
+    final p = context.palette;
+    return Container(
+      height: 8,
+      decoration: BoxDecoration(
+          color: p.isDark ? p.track : const Color(0xFFECEEF0),
+          borderRadius: BorderRadius.circular(4)),
+      child: TweenAnimationBuilder<double>(
+        tween: Tween(begin: stillness(context) ? null : 0, end: 1),
+        duration: const Duration(milliseconds: 900),
+        curve: Curves.easeOutCubic,
+        builder: (_, v, child) => FractionallySizedBox(
+            alignment: AlignmentDirectional.centerStart,
+            widthFactor: v,
+            child: child),
+        child: Row(children: [
+          for (final (i, (n, c)) in shown.indexed) ...[
+            if (i > 0) const SizedBox(width: 3),
+            Expanded(
+                flex: n.round().clamp(1, 1 << 30),
+                child: DecoratedBox(
+                    decoration: BoxDecoration(
+                        color: c, borderRadius: BorderRadius.circular(4)),
+                    child: const SizedBox.expand())),
+          ],
+        ]),
+      ),
     );
   }
 }

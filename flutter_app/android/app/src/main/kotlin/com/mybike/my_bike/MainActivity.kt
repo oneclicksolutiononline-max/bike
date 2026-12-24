@@ -22,12 +22,17 @@ class MainActivity : FlutterFragmentActivity() {
     companion object {
         const val ACTION_END_RIDE = "com.mybike.my_bike.action.END_RIDE"
         const val ACTION_LENT = "com.mybike.my_bike.action.LENT"
+        const val ACTION_START = "com.mybike.my_bike.action.START_TRIP"
         const val ACTION_JOURNEY = "com.mybike.my_bike.action.JOURNEY"
     }
 
     private var endRideRequested = false
     private var lentChannel: MethodChannel? = null
     private var journeyChannel: MethodChannel? = null
+    private var widgetChannel: MethodChannel? = null
+
+    /** The button of the widget was tapped, and nobody has asked for it yet. */
+    private var startWanted = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -42,6 +47,10 @@ class MainActivity : FlutterFragmentActivity() {
 
     private fun noteIntent(intent: Intent?) {
         if (intent?.action == ACTION_LENT) lentChannel?.invokeMethod("opened", null)
+        if (intent?.action == ACTION_START) {
+            startWanted = true
+            widgetChannel?.invokeMethod("start", null)
+        }
         if (intent?.action == ACTION_JOURNEY) journeyChannel?.invokeMethod("opened", null)
         if (intent?.action != ACTION_END_RIDE) return
         endRideRequested = true
@@ -244,6 +253,25 @@ class MainActivity : FlutterFragmentActivity() {
                     "forget" -> {
                         if (!LentService.running) LentService.forget(this@MainActivity)
                         result.success(true)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+        }
+
+        // The widget on the phone's home screen.
+        widgetChannel = MethodChannel(messenger, "com.mybike.my_bike/widget").apply {
+            setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "tell" -> {
+                        BikeWidget.tell(applicationContext, call.arguments as? Map<*, *>)
+                        result.success(true)
+                    }
+                    "there" -> result.success(BikeWidget.there(applicationContext))
+                    "offer" -> result.success(try { BikeWidget.offer(applicationContext) } catch (_: Exception) { false })
+                    "takeStart" -> {
+                        result.success(startWanted)
+                        startWanted = false
                     }
                     else -> result.notImplemented()
                 }

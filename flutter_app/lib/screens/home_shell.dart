@@ -10,7 +10,9 @@ import '../guide/guide.dart';
 import '../guide/whats_new.dart';
 import '../l10n/app_localizations.dart';
 import '../services/gps_tracker.dart';
+import '../services/app_lock.dart';
 import '../services/gps_warmup.dart';
+import '../services/home_widget.dart';
 import '../services/journeys.dart';
 import '../services/maps_service.dart';
 import '../services/notification_service.dart';
@@ -256,7 +258,15 @@ class _HomeShellState extends State<HomeShell>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    unawaited(_store.init().then((_) => _journeys()));
+    unawaited(_store.init().then((_) async {
+      if (await HomeWidget.takeStart()) _startFromWidget();
+      await _journeys();
+    }));
+    HomeWidget.listen();
+    HomeWidget.start.addListener(_startFromWidget);
+    for (final x in _onWidget) {
+      x.addListener(_tellWidget);
+    }
     Journeys.listen();
     Journeys.opened.addListener(_showJourney);
     _startUpdateTimer();
@@ -307,6 +317,10 @@ class _HomeShellState extends State<HomeShell>
     widget.gps.endRequested.removeListener(_endFromNotification);
     NotificationService.tapped.removeListener(_openAlerts);
     Journeys.opened.removeListener(_showJourney);
+    HomeWidget.start.removeListener(_startFromWidget);
+    for (final x in _onWidget) {
+      x.removeListener(_tellWidget);
+    }
     widget.gps.removeListener(_warmUp);
     widget.updater.removeListener(_offerUpdate);
     _sufi.dispose();
@@ -347,6 +361,31 @@ class _HomeShellState extends State<HomeShell>
     if (!mounted) return;
     await _store.journeys.load();
     if (mounted) await _store.journeys.bring(_store);
+  }
+
+  /// What the widget on the phone's home screen depends on.
+  late final List<Listenable> _onWidget = [
+    _store,
+    AppLock.enabled,
+    Tongue.code
+  ];
+  void _tellWidget() => unawaited(HomeWidget.tell(_store));
+
+  /// Its button: the same as the slider on Home, with the same questions.
+  Future<void> _startFromWidget() async {
+    unawaited(HomeWidget.takeStart());
+    if (!mounted) return;
+    _goTo(0);
+    if (_actions.recordingHere) return;
+    // Behind the app lock nothing begins. It closes a moment after coming back.
+    if (AppLock.enabled.value) {
+      do {
+        await Future<void>.delayed(const Duration(milliseconds: 600));
+        if (!mounted) return;
+      } while (AppLock.covered);
+    }
+    final home = _navKeys[0].currentContext;
+    if (home != null && home.mounted) await _actions.startTrip(home);
   }
 
   /// The question stands on Home.

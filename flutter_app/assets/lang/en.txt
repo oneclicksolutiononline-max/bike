@@ -1779,3 +1779,8 @@ A petrol budget for the month, and a word when the mileage drops
 Reports show what your work really left, and the hours that pay best
 Enter what petrol may cost in a month. My Bike tells you before it is used up.
 Bike, auto, bus: your whole day in one list. Open it and switch on "Follow my journeys". It is off until you do.
+Widget for the home screen
+Hold an empty place on your home screen, choose Widgets, then My Bike.
+km left
+{} L in the tank
+{} km today

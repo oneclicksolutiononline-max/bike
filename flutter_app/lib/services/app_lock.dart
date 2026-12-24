@@ -17,6 +17,9 @@ class AppLock {
   static final after = ValueNotifier(1);
   static DateTime? _excused;
 
+  /// The app is covered until its owner confirms.
+  static bool covered = false;
+
   /// Call before the app itself opens something outside, such as the photo
   /// gallery: coming back from there does not ask again.
   static void excuseOnce() => _excused = DateTime.now();
@@ -149,6 +152,7 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
+    AppLock.covered = _locked;
     return Stack(
       children: [
         // Kept in place, so nothing being filled in is lost.

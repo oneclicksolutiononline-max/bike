@@ -27,6 +27,7 @@ import '../../services/ai_consent.dart';
 import '../../layout.dart';
 import '../admin/admin_screen.dart';
 import '../plan_screens.dart';
+import '../../services/home_widget.dart';
 
 /// The person first, then their bike and papers, then the app's settings.
 class ProfileTab extends StatefulWidget {
@@ -331,6 +332,16 @@ class _ProfileTabState extends State<ProfileTab> {
             value: own(Tongue.now.own),
             chevron: true,
             onTap: () => pushPage(context, 'Language', const LanguageScreen())),
+        RowTile(
+            icon: CupertinoIcons.square_grid_2x2,
+            title: 'Widget for the home screen',
+            chevron: true,
+            onTap: () async {
+              if (!await HomeWidget.offer() && context.mounted) {
+                showSnack(context,
+                    'Hold an empty place on your home screen, choose Widgets, then My Bike.');
+              }
+            }),
         RowTile(
             icon: CupertinoIcons.lock,
             title: 'App lock',

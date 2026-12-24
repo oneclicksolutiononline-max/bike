@@ -1,4 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="opening">#EF7A47</color>
+    <!-- The widget on the phone's home screen -->
+    <color name="widget_card">#FFFFFF</color>
+    <color name="widget_ink">#111315</color>
+    <color name="widget_quiet">#5B616A</color>
+    <color name="widget_track">#E1E5E9</color>
 </resources>

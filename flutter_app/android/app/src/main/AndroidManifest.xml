@@ -131,6 +131,19 @@
             android:name=".UpdateInstallReceiver"
             android:exported="false" />
 
+        <!-- My Bike on the phone's home screen -->
+        <receiver
+            android:name=".BikeWidget"
+            android:exported="false"
+            android:label="My Bike">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/bike_widget" />
+        </receiver>
+
         <!-- Reminders that come while My Bike is closed -->
         <receiver
             android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver"

@@ -104,6 +104,36 @@ void main() {
     });
   });
 
+  testWidgets('keeps the three newest backups, and hands over what broke',
+      (t) async {
+    await t.runAsync(() async {
+      const phone = MethodChannel('com.mybike.my_bike/updater');
+      expect(await phone.invokeMethod<bool>('canShelve'), isTrue);
+      final f = File('${(await getTemporaryDirectory()).path}/one.mybike');
+      for (var day = 1; day <= 5; day++) {
+        await f.writeAsString('backup $day');
+        final r = await phone.invokeMapMethod<String, dynamic>('shelveBackup',
+            {'path': f.path, 'name': 'my-bike-auto-2026-12-0$day.mybike'});
+        expect(r!['saved'], isTrue, reason: '$r');
+      }
+      final kept = [
+        for (final x
+            in Directory('/storage/emulated/0/Download/My Bike').listSync())
+          if (x is File) x
+      ]..sort((a, b) => a.path.compareTo(b.path));
+      expect([for (final x in kept) await x.readAsString()],
+          ['backup 3', 'backup 4', 'backup 5']);
+
+      final dir = await getApplicationSupportDirectory();
+      final line = {'kind': 'android', 'error': 'x', 'stack': 'at a'};
+      await File('${dir.path}/faults.txt').writeAsString(jsonEncode(line));
+      final said = await phone.invokeMapMethod<String, dynamic>('faults');
+      expect((said!['faults'] as List).single, line);
+      expect(said['android'], isNotEmpty);
+      expect((await phone.invokeMapMethod('faults'))!['faults'], isEmpty);
+    });
+  });
+
   // check_on_emulator.sh moves the phone, and turns its screen off and on when
   // this says so.
   testWidgets('the widget can be drawn, and after a crash it asks', (t) async {

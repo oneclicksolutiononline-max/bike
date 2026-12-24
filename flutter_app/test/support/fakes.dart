@@ -22,6 +22,25 @@ class FakeApi extends BikeApi {
   final List<String> writes = [];
   num latestOdoM = 24863400;
 
+  /// Everyone with a link of their own, and whom to tell after a crash.
+  final List<Map<String, dynamic>> people = [];
+  Map<String, dynamic> help = {'people': [], 'key': null};
+  static Map<String, dynamic> _person(
+          String id, String name, int m, int cost, int balance) =>
+      {
+        'id': id,
+        'name': name,
+        'url': 'https://bike.example/ride#$id',
+        'month_m': m,
+        'month_cost_paise': cost,
+        'month_petrol_paise': 20000,
+        'balance_paise': balance,
+      };
+  void withPeople() => people.addAll([
+        _person('p1', 'Ravi', 86200, 18400, 6600),
+        _person('p2', 'Asha', 31000, 6500, -6500),
+      ]);
+
   /// Where the server says the bike stands.
   Map<String, dynamic>? parked;
   List<Map<String, dynamic>> signs = const [], ask = const [];
@@ -85,6 +104,26 @@ class FakeApi extends BikeApi {
         'expires_at': isoAt(1, 14, 30),
       };
       return {'ok': true, 'share': share};
+    }
+    if (path == '/api/people') {
+      people.add(_person('p${people.length + 1}', '${body['name']}', 0, 0, 0));
+      return {'ok': true, 'person': people.last};
+    }
+    if (path.startsWith('/api/people/')) {
+      final p = people.firstWhere((x) => x['id'] == path.split('/')[3]);
+      if (writes.last == 'DELETE $path' && path.split('/').length == 4) {
+        people.remove(p);
+      }
+      if (path.endsWith('/money')) {
+        final n = (num.parse('${body['amount']}') * 100).round();
+        p['balance_paise'] =
+            (p['balance_paise'] as int) + (body['kind'] == 'gave' ? n : -n);
+      }
+      return {'ok': true, 'person': p, 'url': 'https://bike.example/ride#new'};
+    }
+    if (path == '/api/help') {
+      help = {'people': body['people'], 'key': 'K' * 22};
+      return {'ok': true, ...help};
     }
     if (path.endsWith('/cancel')) share = null;
     if (path.endsWith('/close') && openRide?['rider_name'] != null) {
@@ -492,6 +531,42 @@ class FakeApi extends BikeApi {
     }
     if (path == '/api/rides/srv_9' && lentDone != null) {
       return {'ok': true, 'ride': lentDone};
+    }
+    if (path == '/api/help') return {'ok': true, ...help};
+    if (path.startsWith('/api/people?')) {
+      return {
+        'ok': true,
+        'me': {'month_m': 214000, 'month_cost_paise': 45200},
+        'people': people,
+      };
+    }
+    if (path.startsWith('/api/people/')) {
+      return {
+        'ok': true,
+        'person': people.firstWhere((x) => x['id'] == path.split('/')[3]),
+        'entries': [
+          {
+            'id': 't1',
+            'kind': 'trip',
+            'business_date': isoAt(0, 9, 0).substring(0, 10),
+            'distance_m': 12400,
+            'amount_paise': 2640
+          },
+          {
+            'id': 'f1',
+            'kind': 'petrol',
+            'business_date': isoAt(1, 9, 0).substring(0, 10),
+            'amount_paise': 20000
+          },
+          {
+            'id': 'm1',
+            'kind': 'gave',
+            'business_date': isoAt(3, 9, 0).substring(0, 10),
+            'amount_paise': 5000,
+            'note': 'cash'
+          },
+        ],
+      };
     }
     if (path.startsWith('/api/shares/live')) {
       return lentNow ?? {'ok': true, 'share': null};

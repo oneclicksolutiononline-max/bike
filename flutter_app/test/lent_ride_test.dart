@@ -33,6 +33,13 @@ class _World {
       LentTrip('https://bike.test', client: MockClient((r) async {
     asked.add(r);
     if (status == 0) throw http.ClientException('no internet');
+    if (status == 200 && r.url.path.endsWith('/end')) {
+      trip = {...trip, 'status': 'waiting', 'mine': false};
+      (trip['person'] as Map)['month_m'] = 12340;
+    }
+    if (status == 200 && r.url.path.endsWith('/fuel')) {
+      (trip['person'] as Map)['balance_paise'] = 20000;
+    }
     if (status == 200 && r.url.path.endsWith('/start')) {
       trip = {
         ...trip,
@@ -70,6 +77,7 @@ class _World {
               'waiting': 0,
             };
             return true;
+          case 'ended':
           case 'forget':
             forgotten = true;
             phone = null;
@@ -155,6 +163,51 @@ void main() {
     await _settle(t);
     expect(find.text('The trip has ended'), findsOneWidget);
     expect(w.forgotten, isTrue);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a link of one\'s own: ends the trip here, and stays good',
+      (t) async {
+    final w = _World();
+    w.trip = {
+      ...w.trip,
+      'person': {
+        'name': 'Ravi',
+        'month_m': 0,
+        'month_cost_paise': 0,
+        'month_petrol_paise': 0,
+        'balance_paise': -4000,
+        'entries': []
+      }
+    };
+    await _open(t, w);
+    expect(find.text('You owe Meera ₹40'), findsOneWidget);
+    expect(find.byType(TextField), findsNothing);
+    await t.tap(find.text('I paid for petrol'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField).first, '200');
+    await t.tap(find.text('Save'));
+    await t.pumpAndSettle();
+    expect(w.asked.last.url.path, '/api/ride/fuel');
+    expect(find.text('Meera owes you ₹200'), findsOneWidget);
+    await t.tap(find.text('Start the trip'));
+    await _settle(t);
+    expect(find.text('You can lock the phone'), findsOneWidget);
+    await t.tap(find.text('End trip'));
+    await _settle(t);
+    await t.tap(find.text('End trip').last);
+    await _settle(t);
+    expect(w.asked.last.url.path, '/api/ride/end');
+    expect(find.text('12.3 km'), findsOneWidget);
+    expect(find.text('Start the trip'), findsOneWidget);
+    // The owner was quicker this time.
+    await t.tap(find.text('Start the trip'));
+    await _settle(t);
+    w.trip = {...w.trip, 'status': 'waiting', 'mine': false};
+    w.phone = {...w.phone!, 'over': 'ended', 'running': false};
+    await t.pump(const Duration(seconds: 1));
+    await _settle(t);
+    expect(find.text('Start the trip'), findsOneWidget);
     await t.pumpWidget(const SizedBox());
   });
 

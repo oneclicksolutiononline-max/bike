@@ -46,6 +46,7 @@ class LentService : Service(), LocationListener {
         private const val NOTE = 2101
         private const val NOTE_OFF = 2102
         private const val NOTE_OVER = 2103
+        const val ACTION_ENDED = "com.mybike.my_bike.action.LENT_ENDED"
         private const val EVERY_MS = 10_000L
         private const val PREFS = "lent"
 
@@ -66,6 +67,7 @@ class LentService : Service(), LocationListener {
             val token = p.getString("token", null) ?: return null
             return mapOf(
                 "token" to token, "key" to p.getString("key", null), "owner" to p.getString("owner", null), "vehicle" to p.getString("vehicle", null),
+                "person" to p.getString("person", null),
                 "over" to p.getString("over", null), "started_at" to p.getLong("started_at", 0), "distance_m" to p.getLong("distance_m", 0),
                 "running" to running, "waiting" to waiting, "online" to online, "off" to off, "speed" to speed,
                 "last_fix_ms" to if (lastFixAt == 0L) null else SystemClock.elapsedRealtime() - lastFixAt,
@@ -98,6 +100,14 @@ class LentService : Service(), LocationListener {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_ENDED) {
+            // The person ended it on the page, and the server has it already.
+            close()
+            forget(this)
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+            return START_NOT_STICKY
+        }
         val p = prefs(this)
         if (!LentQueue.isToken(p.getString("token", null)) || p.getString("over", null) != null) {
             stopSelf()

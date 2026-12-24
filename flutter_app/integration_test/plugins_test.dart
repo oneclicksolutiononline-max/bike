@@ -15,6 +15,7 @@ import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart
 import 'package:integration_test/integration_test.dart';
 import 'package:local_auth/local_auth.dart';
 import 'package:my_bike/data/local_db.dart';
+import 'package:my_bike/services/crash_help.dart';
 import 'package:my_bike/services/lent_link.dart';
 import 'package:my_bike/services/sync_engine.dart';
 import 'package:my_bike/services/vault.dart';
@@ -105,6 +106,41 @@ void main() {
 
   // check_on_emulator.sh moves the phone, and turns its screen off and on when
   // this says so.
+  testWidgets('the widget can be drawn, and after a crash it asks', (t) async {
+    await t.runAsync(() async {
+      const widget = MethodChannel('com.mybike.my_bike/widget');
+      await widget.invokeMethod('tell', {
+        'start': 'Start trip',
+        'name': 'Shine 125',
+        'range': '311',
+        'unit': 'km left',
+        'petrol': '6.22 L in the tank',
+        'today': '14.4 km today',
+        'left': 48,
+      });
+      expect(await widget.invokeMethod<bool>('draws'), isTrue);
+      expect(await widget.invokeMethod<bool>('there'), isFalse);
+
+      await CrashHelp.tryIt();
+      await Future<void>.delayed(const Duration(seconds: 4));
+      final s = await CrashHelp.state();
+      expect([
+        s['step'],
+        s['seen'],
+        (s['left'] as int) < 30
+      ], [
+        'COUNTING',
+        true,
+        true
+      ], reason: '$s');
+      await CrashHelp.phone.invokeMethod('fine');
+      await Future<void>.delayed(const Duration(seconds: 3));
+      final after = await CrashHelp.state();
+      expect([after['step'], after['seen']], ['OVER', false]);
+      debugPrint('HELP seen');
+    });
+  });
+
   testWidgets('a journey is followed, closed and handed over', (t) async {
     await t.runAsync(() async {
       const phone = MethodChannel('com.mybike.my_bike/journeys');

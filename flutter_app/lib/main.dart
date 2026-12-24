@@ -23,6 +23,7 @@ import 'widgets/ride_map.dart';
 import 'widgets/ios_ui.dart';
 import 'widgets/opening.dart';
 import 'widgets/words.dart';
+import 'services/crash_help.dart';
 import 'services/home_widget.dart';
 import 'services/journeys.dart';
 
@@ -208,6 +209,7 @@ class _MyBikeNativeAppState extends State<MyBikeNativeApp> {
     await NotificationService.forgetReminders();
     await Journeys.forget();
     await HomeWidget.forget();
+    await CrashHelp.forget();
     await AppLock.reset();
     if (mounted) _to(_Stage.signedOut);
   }

@@ -28,6 +28,8 @@ import '../../layout.dart';
 import '../admin/admin_screen.dart';
 import '../plan_screens.dart';
 import '../../services/home_widget.dart';
+import '../crash_help.dart';
+import '../people.dart';
 
 /// The person first, then their bike and papers, then the app's settings.
 class ProfileTab extends StatefulWidget {
@@ -298,6 +300,27 @@ class _ProfileTabState extends State<ProfileTab> {
         ],
       ]),
       const SizedBox(height: 14),
+      if (store.bike != null)
+        Section(children: [
+          GuideTarget(
+              id: 'row_people',
+              child: RowTile(
+                  icon: CupertinoIcons.person_2,
+                  title: 'People',
+                  subtitle: 'Who else uses it, each with their own account',
+                  chevron: true,
+                  onTap: () =>
+                      pushPage(context, 'People', PeopleScreen(store: store)))),
+          GuideTarget(
+              id: 'row_help',
+              child: RowTile(
+                  icon: CupertinoIcons.heart,
+                  title: 'Help after a crash',
+                  subtitle: 'Your family is called and gets the place',
+                  chevron: true,
+                  onTap: () => pushPage(context, 'Help after a crash',
+                      CrashHelpScreen(api: store.api)))),
+        ]),
       if (store.plans.worthShowing)
         Section(children: [
           RowTile(

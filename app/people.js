@@ -30,9 +30,9 @@ export class People {
     const trips = this.one(`SELECT COUNT(*) AS trips, COALESCE(SUM(distance_m), 0) AS distance_m, COALESCE(SUM(est_fuel_cost_paise), 0) AS cost_paise,
       COALESCE(SUM(CASE WHEN business_date LIKE ?1 THEN 1 END), 0) AS month_trips, COALESCE(SUM(CASE WHEN business_date LIKE ?1 THEN distance_m END), 0) AS month_m,
       COALESCE(SUM(CASE WHEN business_date LIKE ?1 THEN est_fuel_cost_paise END), 0) AS month_cost_paise FROM rides WHERE person_id = ?2 AND status != 'open'`, month, id);
-    const petrol = this.one("SELECT COALESCE(SUM(amount_paise), 0) AS n FROM fuel_logs WHERE paid_by = ?", id).n;
+    const { n: petrol, month: monthPetrol } = this.one("SELECT COALESCE(SUM(amount_paise), 0) AS n, COALESCE(SUM(CASE WHEN business_date LIKE ? THEN amount_paise END), 0) AS month FROM fuel_logs WHERE paid_by = ?", month, id);
     const money = this.one("SELECT COALESCE(SUM(CASE kind WHEN 'gave' THEN amount_paise ELSE -amount_paise END), 0) AS n FROM people_money WHERE person_id = ?", id).n;
-    return { ...trips, petrol_paise: petrol, money_paise: money, balance_paise: petrol + money - trips.cost_paise };
+    return { ...trips, petrol_paise: petrol, month_petrol_paise: monthPetrol, money_paise: money, balance_paise: petrol + money - trips.cost_paise };
   }
 
   /** Everything of one person, newest first. */

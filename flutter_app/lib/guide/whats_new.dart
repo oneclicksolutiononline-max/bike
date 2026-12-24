@@ -9,31 +9,25 @@ import 'guide.dart';
 /// What the guide after an update shows. With a new version that brings
 /// something to show: raise [version] and replace the steps.
 class WhatsNew {
-  static const version = 31300;
+  static const version = 31400;
   static const seenKey = 'mb_guide_seen';
 
   static const lines = [
-    'Travel history: My Bike notices a journey and asks how you went, bike or auto, and what you paid. You switch it on yourself',
-    'After a trip it keeps where your bike stands and leads you back to it',
-    'PUC, insurance and service are reminded of while My Bike is closed too',
-    'A petrol budget for the month, and a word when the mileage drops',
-    'Reports show what your work really left, and the hours that pay best',
+    'After this one updates are small: only what changed is downloaded',
+    'Several people on one vehicle: everyone starts and ends their own trips and has their own account',
+    'Help after a crash: the phone asks whether you are all right, then calls your family and sends them the place',
+    'A widget for the home screen of your phone: how far the petrol lasts, and a trip with one tap',
   ];
-  static const adminLines = ['Admin: also on the computer, as My Bike Studio'];
+  static const adminLines = <String>[];
 
   static List<GuideStep> steps({required bool admin}) => [
-        const GuideStep('home_budget', 'Petrol budget',
-            'Enter what petrol may cost in a month. My Bike tells you before it is used up.',
-            tab: 0),
-        const GuideStep('trips_history', 'Travel history',
-            'Bike, auto, bus: your whole day in one list. Open it and switch on "Follow my journeys". It is off until you do.',
-            tab: 1),
-        const GuideStep('tab_profile', 'Your page',
-            'It is up here now. Your details, your bike and all settings are in it, as before. Tap it.',
-            tap: true),
-        if (admin)
-          const GuideStep('row_admin', 'Admin',
-              'All of this is on the computer too. Open studio.oneclicksolution.online there and sign in with the same Google account.'),
+        const GuideStep(
+            'tab_profile', 'Your page', 'What is new is on your page. Tap it.',
+            tab: 0, tap: true),
+        const GuideStep('row_people', 'People',
+            'Give everyone who uses your bike a link of their own. You see what each has used and paid.'),
+        const GuideStep('row_help', 'Help after a crash',
+            'Enter whom to call. It is off until you do. "Try it" shows what happens, and nobody is called.'),
         const GuideStep('row_guide', 'What is new',
             'You can open this guide again here whenever you like.'),
       ];

@@ -50,6 +50,11 @@ void mockPlugins() {
         MockStreamHandler.inline(onListen: (_, __) {}));
   }
   m.setMockMethodCallHandler(
+      const MethodChannel('com.mybike.my_bike/help'),
+      (c) async => c.method == 'state'
+          ? {'on': true, 'sensor': true, 'may_call': true, 'may_show': true}
+          : true);
+  m.setMockMethodCallHandler(
       const MethodChannel('flutter.baseflow.com/geolocator'),
       (call) async => switch (call.method) {
             'isLocationServiceEnabled' => true,

@@ -231,7 +231,7 @@ export class Shares {
       share: {
         id: s.id, ride_id: s.ride_id, rider_name: s.rider_name, started_at: s.started_at, seen_at: s.seen_at, signal: s.signal, signal_at: s.signal_at,
         distance_m: Math.round((way.m || 0) + (way.hole_m || 0)), hole_m: Math.round(way.hole_m || 0), moving_sec: Math.round((way.moving || 0) / 1000),
-        in_app: !!way.app, here: way.now ?? null,
+        in_app: !!way.app, own: !!s.person_id, here: way.now ?? null,
       },
     });
   }

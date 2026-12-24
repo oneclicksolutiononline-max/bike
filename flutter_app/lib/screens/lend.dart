@@ -14,6 +14,7 @@ import '../widgets/motion.dart';
 import '../widgets/ride_map.dart';
 import '../widgets/words.dart';
 import 'modals.dart';
+import 'people.dart';
 import 'ride_actions.dart';
 
 // A vehicle lent with a link. Whoever has it starts one trip in their browser;
@@ -102,6 +103,16 @@ class _LendState extends State<_Lend> {
           'With My Bike on their phone it goes on when the phone is locked. A browser stops then. The link works for one trip and must be started within a day.',
           textAlign: TextAlign.center,
           style: TextStyle(fontSize: Type.small, height: 1.4, color: p.muted)),
+      const SizedBox(height: 14),
+      Section(children: [
+        RowTile(
+            icon: CupertinoIcons.person_2,
+            title: 'Someone uses it often?',
+            subtitle: 'Give them a link of their own that stays good',
+            chevron: true,
+            onTap: () =>
+                pushPage(context, 'People', PeopleScreen(store: widget.store))),
+      ]),
     ]);
   }
 }
@@ -290,8 +301,10 @@ class _LentViewState extends State<LentView> with WidgetsBindingObserver {
     if (ride == null) return;
     if (!await confirmDialog(context,
         title: 'End this trip?',
-        message:
-            '${Fmt.km2(m)} km. The link stops working, and the location of the other phone is no longer sent.',
+        // Someone with a link of their own can start another one later.
+        message: _now?['own'] == true
+            ? '${Fmt.km2(m)} km'
+            : '${Fmt.km2(m)} km. The link stops working, and the location of the other phone is no longer sent.',
         action: 'End trip')) {
       return;
     }

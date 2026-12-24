@@ -914,21 +914,29 @@ void main() {
       await updated(t);
       await t.tap(find.text('Show me where'));
       await lit(t, 1);
-      // Everything else is covered.
-      await t.tapAt(const Offset(200, 200));
+      // Everything else is covered, wherever the card is.
+      final card = t.getRect(find
+          .ancestor(
+              of: find.textContaining('1 / '), matching: find.byType(Material))
+          .first);
+      final beside = Offset(200, card.center.dy < 426 ? 640 : 200);
+      expect(card.contains(beside), isFalse);
+      await t.tapAt(beside);
       await t.pumpAndSettle();
       expect(find.textContaining('1 / '), findsOneWidget);
-      for (final n in [2, 3]) {
+      // Up to the one that is to be tapped itself.
+      final at = WhatsNew.steps(admin: false).indexWhere((s) => s.tap) + 1;
+      for (var n = 2; n <= at; n++) {
         await t.tap(find.text('Next'));
         await lit(t, n);
       }
       await t.tapAt(t.getCenter(find.byWidgetPredicate(
           (w) => w is GuideTarget && w.id == 'tab_profile')));
-      await lit(t, 4);
-      expect(find.textContaining('4 / '), findsOneWidget);
+      await lit(t, at + 1);
+      expect(find.textContaining('${at + 1} / '), findsOneWidget);
       expect(find.text('Asha Patil'), findsOneWidget);
       await _back(t);
-      expect(find.textContaining('4 / '), findsNothing);
+      expect(find.textContaining('${at + 1} / '), findsNothing);
       // Nothing about the admin for anyone else.
       expect(
           WhatsNew.steps(admin: false).where((s) => s.target.contains('admin')),

@@ -238,7 +238,7 @@ class MainActivity : FlutterFragmentActivity() {
                         val edit = LentService.prefs(this@MainActivity).edit()
                         // What is left of an earlier trip must not go to this one.
                         if (LentService.prefs(this@MainActivity).getString("token", null) != given["token"]) LentService.forget(this@MainActivity)
-                        for (k in listOf("token", "key", "base", "owner", "vehicle")) edit.putString(k, given[k] as? String)
+                        for (k in listOf("token", "key", "base", "owner", "vehicle", "person")) edit.putString(k, given[k] as? String)
                         for ((k, v) in given["words"] as? Map<*, *> ?: emptyMap<Any, Any>()) edit.putString("w_$k", v as? String)
                         edit.putLong("started_at", (given["started_at"] as? Number ?: System.currentTimeMillis()).toLong())
                         edit.remove("over").apply()
@@ -250,12 +250,50 @@ class MainActivity : FlutterFragmentActivity() {
                             false
                         })
                     }
+                    "ended" -> {
+                        if (LentService.running) {
+                            try { startService(Intent(this@MainActivity, LentService::class.java).setAction(LentService.ACTION_ENDED)) } catch (_: Exception) { }
+                        } else {
+                            LentService.forget(this@MainActivity)
+                        }
+                        result.success(true)
+                    }
                     "forget" -> {
                         if (!LentService.running) LentService.forget(this@MainActivity)
                         result.success(true)
                     }
                     else -> result.notImplemented()
                 }
+            }
+        }
+
+        // Help after a crash.
+        MethodChannel(messenger, "com.mybike.my_bike/help").setMethodCallHandler { call, result ->
+            when (call.method) {
+                "set" -> {
+                    CrashHelp.set(applicationContext, call.arguments as? Map<*, *>)
+                    if (RideLocationService.isRunning && !RideLocationService.isPaused) CrashHelp.watch(applicationContext)
+                    result.success(true)
+                }
+                "state" -> result.success(CrashHelp.state(applicationContext))
+                "try" -> {
+                    CrashHelp.begin(this, true)
+                    result.success(true)
+                }
+                "fine" -> {
+                    CrashHelp.fine(applicationContext)
+                    result.success(true)
+                }
+                "allowScreen" -> {
+                    if (Build.VERSION.SDK_INT >= 34) {
+                        try {
+                            startActivity(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.fromParts("package", packageName, null)))
+                        } catch (_: Exception) {
+                        }
+                    }
+                    result.success(true)
+                }
+                else -> result.notImplemented()
             }
         }
 
@@ -267,6 +305,8 @@ class MainActivity : FlutterFragmentActivity() {
                         BikeWidget.tell(applicationContext, call.arguments as? Map<*, *>)
                         result.success(true)
                     }
+                    // Whether Android would draw it: a home screen allows only some kinds of parts.
+                    "draws" -> result.success(try { BikeWidget.view(applicationContext, true).apply(applicationContext, null) != null } catch (_: Exception) { false })
                     "there" -> result.success(BikeWidget.there(applicationContext))
                     "offer" -> result.success(try { BikeWidget.offer(applicationContext) } catch (_: Exception) { false })
                     "takeStart" -> {

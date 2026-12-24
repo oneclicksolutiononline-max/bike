@@ -3,6 +3,7 @@ import 'package:flutter/cupertino.dart' hide Text;
 import 'package:flutter/material.dart' hide Text;
 import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:uuid/uuid.dart';
 import '../l10n/tongue.dart';
 import '../layout.dart';
 import '../services/gps_tracker.dart';
@@ -10,6 +11,9 @@ import '../services/lent_link.dart';
 import '../theme.dart';
 import '../utils.dart';
 import '../widgets/words.dart';
+import '../widgets/ios_ui.dart' show Section, confirmDialog, showSnack;
+import 'modals.dart';
+import 'people.dart';
 import 'ride_actions.dart' show locationReady, offerBackground;
 
 enum _At { looking, ready, riding, over }
@@ -67,6 +71,10 @@ class _LentRideState extends State<LentRide> with WidgetsBindingObserver {
   String get _owner =>
       '${_said['owner'] ?? _phone?['owner'] ?? tr('The owner')}';
 
+  /// Someone who uses the vehicle again and again: the link stays theirs, and
+  /// they end their trips themselves.
+  Map? get _person => _said['person'] as Map?;
+
   Future<void> _begin() async {
     final phone = await LentTrip.state();
     if (!mounted) return;
@@ -77,10 +85,15 @@ class _LentRideState extends State<LentRide> with WidgetsBindingObserver {
       _token = '${phone['token']}';
       _key = '${phone['key']}';
       if (phone['running'] == true) {
-        return setState(() {
+        setState(() {
           _phone = phone;
           _at = _At.riding;
         });
+        if (phone['person'] != null) {
+          final (status, d) = await widget.trip.look(_token, _key);
+          if (mounted && status == 200) setState(() => _said = d);
+        }
+        return;
       }
     } else if (phone?['over'] != null &&
         (_token.isEmpty || phone!['token'] == _token)) {
@@ -209,13 +222,84 @@ class _LentRideState extends State<LentRide> with WidgetsBindingObserver {
         ..._said,
         'owner': s['owner'],
         'vehicle': s['vehicle'],
+        if (s['person'] != null) 'person': {'name': s['person']},
       }).whenComplete(() => _busy = false));
     }
     setState(() => _phone = s);
   }
 
-  void _finish(bool ended) {
+  /// Ends the own trip, with what has not been sent yet.
+  Future<void> _end() async {
+    if (_busy ||
+        !await confirmDialog(context,
+            title: 'End this trip?',
+            message: '${Fmt.km2((_phone?['distance_m'] as num?) ?? 0)} km',
+            action: 'End trip')) {
+      return;
+    }
+    if (!mounted) return;
+    setState(() => _busy = true);
+    for (var i = 0; i < 12; i++) {
+      final s = await LentTrip.state();
+      if (((s?['waiting'] as num?) ?? 0) < 1 || s?['online'] == false) break;
+      await Future<void>.delayed(const Duration(seconds: 1));
+    }
+    String? to;
+    try {
+      final p = await Geolocator.getLastKnownPosition();
+      if (p != null) to = await GpsTracker.placeName(p.latitude, p.longitude);
+    } catch (_) {}
+    final (status, d) = await widget.trip.end(_token, _key, null, to);
+    if (!mounted) return;
+    if (status == 410) return _finish(true);
+    if (status != 200) {
+      setState(() => _busy = false);
+      return showSnack(
+          context,
+          status == 0
+              ? 'No internet connection. Try again.'
+              : d['other'] == true
+                  ? 'This trip is already running on another phone.'
+                  : 'That did not work. Try again.',
+          error: true);
+    }
+    unawaited(HapticFeedback.heavyImpact());
+    await LentTrip.ended();
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _said = d;
+      _phone = null;
+      _why = null;
+      _at = _At.ready;
+    });
+  }
+
+  Future<void> _petrol() async {
+    final d = await showBikeSheet<Map<String, dynamic>>(
+        context,
+        'I paid for petrol',
+        _Petrol(trip: widget.trip, token: _token, phoneKey: _key));
+    if (d == null || !mounted) return;
+    setState(() => _said = d);
+    showSnack(context, 'Saved.');
+  }
+
+  Future<void> _finish(bool ended) async {
     unawaited(LentTrip.forget());
+    if (ended) {
+      // A link of one's own is good for the next trip too.
+      final (status, d) = await widget.trip.look(_token, _key);
+      if (!mounted) return;
+      if (status == 200 && d['person'] != null) {
+        return setState(() {
+          _busy = false;
+          _said = d;
+          _phone = null;
+          _at = _At.ready;
+        });
+      }
+    }
     setState(() {
       _busy = false;
       _ended = ended;
@@ -283,7 +367,9 @@ class _LentRideState extends State<LentRide> with WidgetsBindingObserver {
             Image.asset('assets/bike/${p.isDark ? 'night' : 'bike'}.webp',
                 height: Room.of(context).height * .26),
             const SizedBox(height: 12),
-            if (known) ...[
+            if (known && _person != null)
+              ..._mine(context)
+            else if (known) ...[
               Text('$_owner lends you ${_said['vehicle'] ?? 'My Bike'}',
                   style: const TextStyle(
                       fontSize: Type.title,
@@ -336,6 +422,47 @@ class _LentRideState extends State<LentRide> with WidgetsBindingObserver {
                     : 'Start the trip'),
       ),
     ]);
+  }
+
+  /// The own link: what this person has used, paid and what is open.
+  List<Widget> _mine(BuildContext context) {
+    final p = context.palette, a = _person!;
+    final open = (a['balance_paise'] as num?) ?? 0;
+    final entries = ((a['entries'] as List?) ?? const []).cast<Map>();
+    return [
+      Text(own('${_said['vehicle'] ?? 'My Bike'}'),
+          style: const TextStyle(
+              fontSize: Type.title,
+              height: 1.2,
+              letterSpacing: -.7,
+              fontWeight: FontWeight.w800)),
+      Text('$_owner lets you use it, ${a['name']}. This link stays yours.',
+          style: TextStyle(fontSize: Type.body, height: 1.4, color: p.muted)),
+      const SizedBox(height: 16),
+      PersonFigures(a),
+      const SizedBox(height: 14),
+      Text(
+          open.abs() < 100
+              ? 'Nothing is open'
+              : open > 0
+                  ? '$_owner owes you ${Fmt.rsWhole(open)}'
+                  : 'You owe $_owner ${Fmt.rsWhole(-open)}',
+          style: const TextStyle(
+              fontSize: Type.heading, fontWeight: FontWeight.w700)),
+      const SizedBox(height: 12),
+      OutlinedButton.icon(
+          onPressed: _petrol,
+          icon: const Icon(Icons.local_gas_station_rounded, size: 20),
+          label: const Text('I paid for petrol')),
+      const SizedBox(height: 18),
+      if (entries.isNotEmpty)
+        Section(header: 'Everything so far', children: [
+          for (final e in entries) PersonEntry(e, mine: true),
+        ]),
+      Text(
+          'While you ride, $_owner sees where the vehicle is, its route, distance and speed.',
+          style: TextStyle(fontSize: Type.small, height: 1.45, color: p.muted)),
+    ];
   }
 
   Widget _riding(BuildContext context) {
@@ -423,11 +550,23 @@ class _LentRideState extends State<LentRide> with WidgetsBindingObserver {
                   fontSize: Type.heading, fontWeight: FontWeight.w700)),
           const SizedBox(height: 3),
           Text(
-              'The trip goes on in the background. $_owner ends it when you bring the vehicle back.',
+              _person == null
+                  ? 'The trip goes on in the background. $_owner ends it when you bring the vehicle back.'
+                  : 'The trip goes on in the background. End it here when you are back.',
               style:
                   TextStyle(fontSize: Type.body, height: 1.4, color: p.muted)),
         ]),
       ),
+      if (_person != null) ...[
+        const SizedBox(height: 14),
+        FilledButton(
+            style:
+                FilledButton.styleFrom(minimumSize: const Size(64, Touch.bar)),
+            onPressed: _busy ? null : _end,
+            child: _busy
+                ? const CupertinoActivityIndicator()
+                : const Text('End trip')),
+      ],
     ]);
   }
 
@@ -483,4 +622,78 @@ class _LentRideState extends State<LentRide> with WidgetsBindingObserver {
                 onPressed: () => Navigator.of(context).maybePop(),
                 child: const Text('Done')),
           ]);
+}
+
+class _Petrol extends StatefulWidget {
+  final LentTrip trip;
+  final String token, phoneKey;
+  const _Petrol(
+      {required this.trip, required this.token, required this.phoneKey});
+
+  @override
+  State<_Petrol> createState() => _PetrolState();
+}
+
+class _PetrolState extends State<_Petrol> {
+  final _amount = TextEditingController(), _litres = TextEditingController();
+  final _id = const Uuid().v4();
+  bool _busy = false;
+  String? _why;
+
+  @override
+  void dispose() {
+    _amount.dispose();
+    _litres.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (_busy) return;
+    if ((double.tryParse(_amount.text.trim()) ?? 0) <= 0) {
+      return setState(() => _why = 'Enter an amount.');
+    }
+    setState(() {
+      _busy = true;
+      _why = null;
+    });
+    final (status, d) = await widget.trip.fuel(widget.token, widget.phoneKey,
+        id: _id, amount: _amount.text.trim(), litres: _litres.text.trim());
+    if (!mounted) return;
+    if (status == 200) return Navigator.pop(context, d);
+    setState(() {
+      _busy = false;
+      _why = status == 0
+          ? 'No internet connection. Try again.'
+          : '${d['error'] ?? 'That did not work. Try again.'}';
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    const number = TextInputType.numberWithOptions(decimal: true);
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      TextField(
+          controller: _amount,
+          autofocus: true,
+          keyboardType: number,
+          decoration: InputDecoration(labelText: tr('Amount (₹)'))),
+      const SizedBox(height: 12),
+      TextField(
+          controller: _litres,
+          keyboardType: number,
+          decoration:
+              InputDecoration(labelText: tr('Litres, if you know them'))),
+      if (_why != null)
+        Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Text(_why!,
+                style: TextStyle(
+                    fontSize: Type.body, color: context.palette.danger))),
+      const SizedBox(height: 16),
+      FilledButton(
+          onPressed: _busy ? null : _save,
+          child:
+              _busy ? const CupertinoActivityIndicator() : const Text('Save')),
+    ]);
+  }
 }

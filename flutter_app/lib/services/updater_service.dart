@@ -626,7 +626,7 @@ class UpdaterService extends ChangeNotifier {
       if (small != null) {
         final (:made, :stopped) = await _fromPatch(small, upd, dir, targetFile);
         if (stopped) return _stopped();
-        if (made) return _verifyWithAndroid(targetFile, upd);
+        if (made) return await _verifyWithAndroid(targetFile, upd);
         // Whatever was wrong with it, the whole file is always right.
         _bad.add(small.sha256);
         patch = null;

@@ -51,6 +51,13 @@ class LentTrip {
     } catch (_) {}
   }
 
+  /// This person has ended the trip, and the server knows.
+  static Future<void> ended() async {
+    try {
+      await channel.invokeMethod('ended');
+    } catch (_) {}
+  }
+
   static String newKey() {
     final r = Random.secure();
     return [
@@ -75,6 +82,27 @@ class LentTrip {
             'name': name,
             'fixes': [fix],
           })));
+
+  /// Only with a link of one's own. The names of the places can be unknown.
+  Future<(int, Map<String, dynamic>)> end(
+          String token, String key, String? from, String? to) =>
+      _post('end', token, {'key': key, 'start_place': from, 'place': to});
+
+  /// Petrol that this person has paid for. [id] is the same when it is sent
+  /// again, so it is entered only once.
+  Future<(int, Map<String, dynamic>)> fuel(String token, String key,
+          {required String id,
+          required String amount,
+          required String litres}) =>
+      _post('fuel', token,
+          {'key': key, 'id': id, 'amount': amount, 'litres': litres});
+
+  Future<(int, Map<String, dynamic>)> _post(
+          String what, String token, Map<String, dynamic> body) =>
+      _ask(() => _client.post(Uri.parse('$server/api/ride/$what'),
+          headers: {'X-Ride': token, 'Content-Type': 'application/json'},
+          body: jsonEncode(
+              {...body, 'now': DateTime.now().millisecondsSinceEpoch})));
 
   Future<(int, Map<String, dynamic>)> _ask(
       Future<http.Response> Function() ask) async {
@@ -103,6 +131,8 @@ class LentTrip {
             'base': server,
             'owner': owner,
             'vehicle': '${trip['vehicle'] ?? 'My Bike'}',
+            // Whose link it is, when it is a link of one's own.
+            'person': (trip['person'] as Map?)?['name'],
             // By the clock of this phone, which can be wrong.
             'started_at': started == null || now == null
                 ? null

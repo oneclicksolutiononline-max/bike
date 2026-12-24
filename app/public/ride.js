@@ -83,7 +83,7 @@ function draw() {
     if (own) {
       id("month").textContent = `${(own.month_m / 1000).toFixed(1)} km`;
       id("used").textContent = rupees(own.month_cost_paise);
-      id("paid").textContent = rupees(own.petrol_paise);
+      id("paid").textContent = rupees(own.month_petrol_paise);
       const open = Math.abs(own.balance_paise) >= 100;
       id("balanceT").textContent = say(!open ? "even" : own.balance_paise > 0 ? "get" : "owe");
       id("balance").textContent = open ? rupees(own.balance_paise) : "";
@@ -249,6 +249,7 @@ id("end").addEventListener("click", async () => {
 });
 id("petrol").addEventListener("click", () => { id("pay").hidden = !id("pay").hidden; said = ""; draw(); if (!id("pay").hidden) id("amount").focus(); });
 let tap = makeKey();
+for (const x of ["amount", "litres"]) id(x).addEventListener("input", () => { if (said) { said = ""; draw(); } });
 id("save").addEventListener("click", async () => {
   if (!(Number(id("amount").value) > 0)) { said = "bad"; return draw(); }
   id("save").disabled = true;

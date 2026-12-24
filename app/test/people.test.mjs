@@ -41,7 +41,7 @@ test("everyone has their own trips, petrol and account on one vehicle", async (t
   // Only the phone that rides can end it, and Asha's link not at all.
   assert.equal((await h.rider(ravi.token, "POST", "/end", {}, OTHER)).json.other, true);
   assert.equal((await h.rider(asha.token, "POST", "/end", {})).json.status, "waiting");
-  assert.equal((await h.call("GET", `/api/shares/live?bike_id=${h.bike}`)).json.share.rider_name, "Ravi");
+  assert.equal((await h.call("GET", `/api/shares/live?bike_id=${h.bike}`)).json.share.own, true, "ending it does not end the link");
   const end = await h.rider(ravi.token, "POST", "/end", { place: "Office" });
   assert.equal(end.status, 200, end.text);
   assert.ok(Math.abs(end.json.ride.distance_m - 5980) < 30, String(end.json.ride.distance_m));

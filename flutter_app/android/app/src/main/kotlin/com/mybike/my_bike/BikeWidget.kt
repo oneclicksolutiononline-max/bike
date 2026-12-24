@@ -48,10 +48,13 @@ class BikeWidget : AppWidgetProvider() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-        private fun draw(c: Context, m: AppWidgetManager, id: Int) {
+        private fun draw(c: Context, m: AppWidgetManager, id: Int) =
+            m.updateAppWidget(id, view(c, m.getAppWidgetOptions(id).getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 110) >= 100))
+
+        /** Without the room for all of it, the most important stays. */
+        fun view(c: Context, tall: Boolean): RemoteViews {
             val k = kept(c)
             val v = RemoteViews(c.packageName, R.layout.bike_widget)
-            val tall = m.getAppWidgetOptions(id).getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 110) >= 100
             fun text(view: Int, key: String, other: String? = null, show: Boolean = true) {
                 val s = k.getString(key, null) ?: other
                 v.setTextViewText(view, s ?: "")
@@ -68,7 +71,7 @@ class BikeWidget : AppWidgetProvider() {
             v.setProgressBar(R.id.widget_bar, 100, left.coerceIn(0, 100), false)
             v.setOnClickPendingIntent(R.id.widget_all, open(c, null, 41))
             v.setOnClickPendingIntent(R.id.widget_start, open(c, MainActivity.ACTION_START, 42))
-            m.updateAppWidget(id, v)
+            return v
         }
     }
 

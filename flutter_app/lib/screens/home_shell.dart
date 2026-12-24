@@ -258,9 +258,11 @@ class _HomeShellState extends State<HomeShell>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    unawaited(_store.init().then((_) async {
-      if (await HomeWidget.takeStart()) _startFromWidget();
-      await _journeys();
+    unawaited(_store.init().then((_) {
+      unawaited(HomeWidget.takeStart().then((yes) {
+        if (yes) _startFromWidget();
+      }));
+      return _journeys();
     }));
     HomeWidget.listen();
     HomeWidget.start.addListener(_startFromWidget);

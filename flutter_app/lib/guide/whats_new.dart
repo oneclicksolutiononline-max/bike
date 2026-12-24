@@ -13,6 +13,7 @@ class WhatsNew {
   static const seenKey = 'mb_guide_seen';
 
   static const lines = [
+    'Everything that is due for your bike is in sight on Home, without sliding',
     'The map on Home is clear: its look is in a small list, and the kilometres of today stand below it',
     'After this one updates are small: only what changed is downloaded',
     'Several people on one vehicle: everyone starts and ends their own trips and has their own account',

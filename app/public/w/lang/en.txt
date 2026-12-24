@@ -1883,3 +1883,4 @@ Google's free searches of this month are used up. Google Maps itself still works
 {}: {} of {} free ones used. Stopped until next month, so that it costs nothing.
 {} of {} free ones used. Stopped until next month, so that it costs nothing.
 Places nearby search with opening hours
+Everything that is due for your bike is in sight on Home, without sliding

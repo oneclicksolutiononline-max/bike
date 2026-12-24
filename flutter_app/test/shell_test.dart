@@ -346,12 +346,12 @@ void main() {
     expect(find.text('You usually leave at 9:05 AM'), findsOneWidget);
     expect(find.text('Set work'), findsOneWidget);
 
-    // Two letters are enough, and Google is asked where it is only for the
+    // Three letters are needed, and Google is asked where it is only for the
     // one that is picked, in the same session.
-    await t.enterText(find.byType(CupertinoSearchTextField), 't');
+    await t.enterText(find.byType(CupertinoSearchTextField), 'th');
     await t.pump(const Duration(milliseconds: 600));
     expect(app.api.requests.where((r) => r.contains('suggest')), isEmpty);
-    await t.enterText(find.byType(CupertinoSearchTextField), 'th');
+    await t.enterText(find.byType(CupertinoSearchTextField), 'tha');
     await t.pump(const Duration(milliseconds: 600));
     await t.pumpAndSettle();
     final asked = app.api.requests.where((r) => r.contains('suggest?q=th'));

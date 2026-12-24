@@ -170,12 +170,12 @@ class _WhereToScreenState extends State<WhereToScreen> {
     setState(() {
       _error = null;
       _found = null;
-      if (q.length < 2) _suggested = null;
-      _busy = q.length > 1;
+      if (q.length < 3) _suggested = null;
+      _busy = q.length > 2;
     });
     // Google counts each question, so it waits for a short pause in typing.
-    if (q.length < 2) return;
-    _debounce = Timer(const Duration(milliseconds: 260), () => _suggest(q));
+    if (q.length < 3) return;
+    _debounce = Timer(const Duration(milliseconds: 400), () => _suggest(q));
   }
 
   Future<void> _suggest(String q) async {

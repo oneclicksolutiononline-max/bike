@@ -3603,7 +3603,7 @@ async function respond(request, env, strict = false) {
         }
         const circle = (radius) => ({ circle: { center: { latitude: here.lat, longitude: here.lng }, radius } });
         // During a trip it matters whether a place is open and can be called. Google charges more for that.
-        const more = near && url.searchParams.get("more") === "1";
+        const more = near && url.searchParams.get("more") === "1" && !env.stopped?.includes("google.places_more");
         const resp = await fetch(`https://places.googleapis.com/v1/places:${near ? "searchNearby" : "searchText"}`, {
           method: "POST",
           headers: {

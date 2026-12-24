@@ -5,7 +5,7 @@ import { SUFI_SCHEMA } from "./sufi.js";
 import { OLD_TOKENS_UNTIL, SESSION_SCHEMA, Sessions } from "./sessions.js";
 import { Hub, isHub } from "./hub.js";
 import { wakeHub } from "./admin.js";
-import { DEFAULTS, FEATURES, columnOf, featureFor, gatewayOf, paidService, planPage, policyOf } from "./plans.js";
+import { DEFAULTS, FEATURES, columnOf, featureFor, gatewayOf, googleMetric, paidService, planPage, policyOf } from "./plans.js";
 import { Meter, USAGE_SCHEMA, roomOf } from "./usage.js";
 import { Help } from "./help.js";
 import { People } from "./people.js";
@@ -614,6 +614,10 @@ export class UserData {
     let feature = featureFor(path, request.method);
     const service = paidService(path);
     if (service && policy.stopped.includes(service)) return errRes(service === "claude" ? "Sufi and photo reading are paused until next month." : "Map search is paused until next month. Trips are recorded as always.", 503, { paused: true });
+    let metric = googleMetric(url);
+    // Without opening hours it is another kind, with a larger free part.
+    if (metric === "google.places_more" && policy.stopped.includes(metric)) metric = "google.places_near";
+    if (metric && policy.stopped.includes(metric)) return errRes("Google's free searches of this month are used up. Google Maps itself still works.", 503, { paused: true });
     // Counted from the start, so that many at the same moment cannot all be the last one.
     const mine = [], ask = (f) => {
       const no = this.refuse(policy, f, admin);
@@ -640,7 +644,8 @@ export class UserData {
       admin: admin === true,
       meter: this.meter,
       limits: policy.limits,
-      navigation: admin || !policy.enforced || policy.features.navigation.on,
+      navigation: (admin || !policy.enforced || policy.features.navigation.on) && !policy.stopped.includes("google.navigation"),
+      stopped: policy.stopped,
       // Known only once the request has been read.
       may,
       ...keys,

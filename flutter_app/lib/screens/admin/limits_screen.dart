@@ -154,6 +154,30 @@ class LimitsScreen extends StatelessWidget {
               ],
             ),
             Section(
+                header: 'Google Maps for free',
+                footer:
+                    'Google gives a part free every month. With this on nothing beyond it is asked for: My Bike stops a little earlier, and the phone opens Google Maps itself, which costs nothing. Showing the map is always free, satellite and 3D too.',
+                children: [
+                  RowTile(
+                      title: 'Only what is free',
+                      trailing: CupertinoSwitch(
+                          value: b['free_only'] == true,
+                          activeTrackColor: BikeColors.activeGreen,
+                          onChanged: (v) => page.change(
+                              'PUT', 'settings/budgets', {'free_only': v}))),
+                  for (final f
+                      in ((d['google_free'] as List?) ?? const []).cast<Map>())
+                    RowTile(
+                        title: '${f['name']}',
+                        subtitle: stopped[f['metric']] != null
+                            ? 'Stopped until next month'
+                            : null,
+                        subtitleColor:
+                            stopped[f['metric']] != null ? p.danger : null,
+                        value:
+                            '${Fmt.count(f['units'] as num)} / ${Fmt.count(f['free'] as num)}'),
+                ]),
+            Section(
                 header: 'For each person',
                 footer: 'You yourself are not held back.',
                 children: [

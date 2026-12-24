@@ -3,7 +3,7 @@
 // worker.js lets only the one Super Admin in here. Everything that changes something is written
 // down in admin_audit, and what is delicate needs a fresh proof of who is asking.
 import { releases } from "./get.js";
-import { ACTIVITY, METRICS, SERVICES, addDays, baseOf, daysOf, ledger, marksPassed, partOf, priceOn, projection, rateOn, serviceOf, shareOut, storageUsage, sums, unusual } from "./costs.js";
+import { ACTIVITY, FREE_PART, METRICS, SERVICES, addDays, baseOf, daysOf, freeOf, ledger, marksPassed, partOf, priceOn, projection, rateOn, serviceOf, shareOut, storageUsage, sums, unusual } from "./costs.js";
 import {
   COLUMNS, DEFAULTS, FEATURES, PLAN_IDS, TERMS, catalogOf, checkRefunds, columnOf, currentOf, gatewayOf, hasAccess, reconcile, refund, saveSetting, settingsOf, stopAutoPay, tellPerson,
 } from "./plans.js";
@@ -236,6 +236,7 @@ function checkSetting(key, v, old) {
     }
     if (v.marks) out.marks = [...new Set(v.marks.map((m) => int(m, 1, 200)).filter(Boolean))].sort((a, b) => a - b).slice(0, 8);
     if (v.spike_factor !== undefined) out.spike_factor = Math.min(50, Math.max(1.5, Number(v.spike_factor) || 3));
+    out.free_only = flag(v.free_only, old.free_only);
     if (v.hard) out.hard = { claude: flag(v.hard.claude, old.hard.claude), google: flag(v.hard.google, old.hard.google) };
     return { value: out };
   }
@@ -373,7 +374,7 @@ const rupee = (paise) => `₹${Math.round(paise / 100).toLocaleString("en-IN")}`
 /** After something was used: passes a warning on once, and stops what a hard limit says. */
 export async function review(env) {
   const DB = env.DB, today = todayIst(), month = today.slice(0, 7), settings = await settingsOf(DB), b = settings.budgets;
-  const { book } = await costsOf(DB, addDays(today, -15).slice(0, 7) + "-01", today, settings);
+  const { book, used, prices } = await costsOf(DB, addDays(today, -15).slice(0, 7) + "-01", today, settings);
   const m = sums(book.days, `${month}-01`, today), d = sums(book.days, today, today);
   const [room] = await all(DB, "SELECT db_bytes + media_bytes AS bytes FROM storage_daily ORDER BY day DESC LIMIT 1");
   const claude = m.services.claude?.best || 0, google = m.services.google?.best || 0;
@@ -395,6 +396,13 @@ export async function review(env) {
   const next = `${addDays(addDays(`${month}-28`, 4).slice(0, 8) + "01", 0)}T00:00:00.000Z`, stopped = {};
   if (b.hard.claude && b.ai_month_paise && claude >= b.ai_month_paise) stopped.claude = next;
   if (b.hard.google && b.maps_month_paise && google >= b.maps_month_paise) stopped.google = next;
+  if (b.free_only) {
+    for (const f of freeOf(used, prices, today, settings.billing.region)) {
+      if (f.units < f.free * FREE_PART) continue;
+      stopped[f.metric] = next;
+      say(`free:${f.metric}:${month}`, "warning", `${f.name}: ${f.units} of ${f.free} free ones used. Stopped until next month, so that it costs nothing.`, { name: f.name, period: month });
+    }
+  }
   if (JSON.stringify(stopped) !== JSON.stringify(settings.stopped)) {
     await saveSetting(DB, "stopped", stopped).run();
     await everyoneAgain(env, settings);
@@ -510,9 +518,9 @@ export async function handleAdmin(request, env, admin, path, method, proven) {
       return jsonRes({ ok: true, more: list.length > 40, payments: list.slice(0, 40), refunds: await all(DB, "SELECT * FROM refunds ORDER BY created_at DESC LIMIT 60"), events: await all(DB, "SELECT type, subject, event_at, received_at FROM payment_events ORDER BY received_at DESC LIMIT 30") });
     }
     if (what === "costs") {
-      const settings = await settingsOf(DB);
+      const settings = await settingsOf(DB), month = await costsOf(DB, `${todayIst().slice(0, 7)}-01`, todayIst(), settings);
       return jsonRes({
-        ok: true, services: SERVICES, metrics: Object.fromEntries(Object.entries(METRICS).map(([k, [service, name, unit]]) => [k, { service, name, unit }])), settings: { billing: settings.billing, budgets: settings.budgets, limits: settings.limits, stopped: settings.stopped },
+        ok: true, google_free: freeOf(month.used, month.prices, todayIst(), settings.billing.region), services: SERVICES, metrics: Object.fromEntries(Object.entries(METRICS).map(([k, [service, name, unit]]) => [k, { service, name, unit }])), settings: { billing: settings.billing, budgets: settings.budgets, limits: settings.limits, stopped: settings.stopped },
         prices: await all(DB, "SELECT * FROM service_prices ORDER BY metric, effective_from DESC"), rates: await all(DB, "SELECT * FROM exchange_rates ORDER BY effective_from DESC LIMIT 60"),
         fixed: await all(DB, "SELECT * FROM fixed_costs ORDER BY created_at DESC"), bills: await all(DB, "SELECT * FROM provider_bills ORDER BY period_to DESC LIMIT 200"), sync: await all(DB, "SELECT * FROM provider_sync"),
       });

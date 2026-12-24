@@ -57,7 +57,9 @@ export const DEFAULTS = {
   features: {},
   // Asking Claude has always had a limit for each person; looking for places gets one when the admin sets it.
   limits: { ai_per_user_day: 30, maps_per_user_day: null },
-  budgets: { month_paise: null, day_paise: null, ai_month_paise: null, maps_month_paise: null, storage_mb: null, marks: [50, 75, 90, 100], hard: { claude: false, google: false }, spike_factor: 3, spike_paise: 5000 },
+  budgets: { month_paise: null, day_paise: null, ai_month_paise: null, maps_month_paise: null, storage_mb: null, marks: [50, 75, 90, 100], hard: { claude: false, google: false }, spike_factor: 3, spike_paise: 5000,
+    // Google is only asked for what it gives free. The phone opens Google Maps itself for the rest, which costs nothing.
+    free_only: true },
   // Services that a hard limit has stopped, and until when.
   stopped: {},
   billing: { region: "IN", rules: {}, gateway_fee_bps: null, gateway_tax_bps: null },
@@ -133,6 +135,9 @@ export function featureFor(path, method) {
     "/api/ai/parse-voice": "voice", "/api/ai/analyze": "analytics", "/api/media/upload": "storage" }[path] ?? null;
 }
 /** Services that cost money for every use, so that a spending limit can stop them. */
+/** What Google counts for a request: each kind has its own free part. */
+export const googleMetric = (url) => ({ "/api/places/search": url.searchParams.get("near") ? (url.searchParams.get("more") === "1" ? "google.places_more" : "google.places_near") : "google.places_text",
+  "/api/places/suggest": "google.places_type", "/api/places/pick": "google.places_pick", "/api/geocode": "google.geocode", "/api/routes/compute": "google.routes" })[url.pathname] ?? null;
 export const paidService = (path) => (/^\/api\/(sufi\/ask|ai\/(ocr|parse-voice|analyze))$/.test(path) ? "claude" : /^\/api\/(places\/(search|suggest|pick)|geocode|routes\/compute)$/.test(path) ? "google" : null);
 
 // ---------- Plans as customers see them ----------
@@ -544,7 +549,7 @@ export async function planPage(DB, policy, { userId, isAdmin, used, mode }) {
   const names = Object.fromEntries(((await DB.prepare("SELECT id, name FROM plans").all()).results || []).map((p) => [p.id, p.name]));
   const pays = (await DB.prepare("SELECT id, kind, amount_paise, status, failure, paid_at, due_at, created_at, refunded_paise, receipt_no, mode, subscription_id FROM payments WHERE user_id = ? ORDER BY COALESCE(paid_at, due_at, created_at) DESC LIMIT 60").bind(userId).all()).results || [];
   return {
-    ok: true, enforced: policy.enforced && !isAdmin, super_admin: isAdmin === true, can_buy: show, test_mode: mode === "sandbox",
+    ok: true, enforced: policy.enforced && !isAdmin, super_admin: isAdmin === true, can_buy: show, test_mode: mode === "sandbox", stopped: policy.stopped,
     current: tidy(policy.current), next: tidy(policy.next), autopays: running.map(tidy), valid_until: policy.until,
     features: Object.entries(FEATURES).map(([id, [name, unit]]) => ({ id, name, unit: unit || null, on: !policy.enforced || isAdmin || policy.features[id].on, limit: policy.enforced && !isAdmin ? policy.features[id].limit : null, used: used[id] ?? null })),
     // What is left when the plan ends while the phone is offline.

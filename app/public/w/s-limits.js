@@ -1,5 +1,5 @@
 // How much may be spent, when to warn, and what stops when it is too much.
-import { html, rs0, useGet } from "./core.js";
+import { count, html, rs0, useGet } from "./core.js";
 import { Loaded, Panel, Switch } from "./ui.js";
 import { askFor, change, Edit, Head, rupees, whole } from "./s-common.js";
 export default function Limits() {
@@ -14,7 +14,8 @@ export default function Limits() {
           <${Edit} title="Storage" value=${b.storage_mb === null ? "Not set" : `${b.storage_mb} MB`} onClick=${() => askFor("Storage", { label: "Megabytes", unit: "MB", start: b.storage_mb ?? "", help: "Enter 0 for no limit.", read: (v) => whole(v, { none: true }), send: (n) => change("PUT", "settings/budgets", { storage_mb: n }, { loud: true }) })} />
           <${Edit} title="Warn at" text="Here and by email" value=${`${b.marks.join(", ")} %`} onClick=${() => askFor("Warn at", { label: "Percent, with commas", start: b.marks.join(", "), read: (v) => v.split(",").map((x) => whole(x.trim(), { least: 1, most: 200 })), send: (marks) => change("PUT", "settings/budgets", { marks }, { loud: true }) })} /><//>
         <${Panel} title="Stop at 100%"><p class="muted gap">Only what costs money for every use stops, until the month is over. Trips, records and signing in always go on. A provider can still bill a little more, because some of it is counted late.</p>${hard("claude", "Sufi and photo reading", "ai_month_paise")}${hard("google", "Map search and routes", "maps_month_paise")}<//></div>
-      <div><${Panel} title="For each person"><p class="muted gap">You yourself are not held back.</p>${each("ai_per_user_day", "AI questions a day")}${each("maps_per_user_day", "Map searches a day", true)}<//>
+      <div><${Panel} title="Google Maps for free"><p class="muted gap">Google gives a part free every month. With this on nothing beyond it is asked for: My Bike stops a little earlier, and the phone opens Google Maps itself, which costs nothing. Showing the map is always free, satellite and 3D too.</p><${Switch} label="Only what is free" on=${b.free_only} set=${(on) => change("PUT", "settings/budgets", { free_only: on }, { loud: !on })} />${d.google_free.map((f) => html`<div class="lim1"><div class="row"><span class="grow"><b>${f.name}</b>${stopped[f.metric] && html`<small class="bad">Stopped until next month</small>`}</span><span class="end"><b>${`${count(f.units)} / ${count(f.free)}`}</b></span></div><div class="level"><i class=${stopped[f.metric] ? "bad" : f.units >= f.free * 0.75 ? "soon" : ""} style=${{ width: `${Math.min(100, (f.units / f.free) * 100)}%` }} /></div></div>`)}<//>
+        <${Panel} title="For each person"><p class="muted gap">You yourself are not held back.</p>${each("ai_per_user_day", "AI questions a day")}${each("maps_per_user_day", "Map searches a day", true)}<//>
         <${Panel} title="Fees of the payment company"><p class="muted gap">Used to estimate them until each payment's own fee is known.</p>${percent("gateway_fee_bps", "Fee")}${percent("gateway_tax_bps", "Tax on the fee")}<//></div></div>`;
   }}<//></div>`;
 }

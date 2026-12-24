@@ -1876,3 +1876,10 @@ Enter whom to call. It is off until you do. "Try it" shows what happens, and nob
 What is new is on your page. Tap it.
 Look of the map
 The map on Home is clear: its look is in a small list, and the kilometres of today stand below it
+Google Maps for free
+Only what is free
+Google gives a part free every month. With this on nothing beyond it is asked for: My Bike stops a little earlier, and the phone opens Google Maps itself, which costs nothing. Showing the map is always free, satellite and 3D too.
+Google's free searches of this month are used up. Google Maps itself still works.
+{}: {} of {} free ones used. Stopped until next month, so that it costs nothing.
+{} of {} free ones used. Stopped until next month, so that it costs nothing.
+Places nearby search with opening hours

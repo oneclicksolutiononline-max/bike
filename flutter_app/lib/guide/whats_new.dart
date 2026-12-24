@@ -9,14 +9,15 @@ import 'guide.dart';
 /// What the guide after an update shows. With a new version that brings
 /// something to show: raise [version] and replace the steps.
 class WhatsNew {
-  static const version = 31500;
+  static const version = 31600;
   static const seenKey = 'mb_guide_seen';
 
   static const lines = [
+    'Forgot to start a trip? Tap one of your usual ways, and the kilometres are filled in',
+    'Your data is yours: start afresh or delete your account, and take it back within days',
     'A booklet about the whole app: every part step by step, with pictures, in English, Hindi and Marathi. Read it here or print it on A4',
     'Everything that is due for your bike is in sight on Home, without sliding',
     'The map on Home is clear: its look is in a small list, and the kilometres of today stand below it',
-    'Updates are small now: only what changed is downloaded',
   ];
   static const adminLines = <String>[];
 
@@ -26,6 +27,8 @@ class WhatsNew {
             tab: 0, tap: true),
         const GuideStep('row_about', 'About My Bike',
             'How everything in the app works, step by step and with pictures. You can print it too.'),
+        const GuideStep('row_delete', 'Delete my data',
+            'Start afresh with no records, or delete your account. Both can be taken back for some days.'),
         const GuideStep('row_guide', 'What is new',
             'You can open this guide again here whenever you like.'),
       ];

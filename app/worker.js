@@ -6,6 +6,7 @@ import { isEmail,
 } from "./user_api.js";
 import { OLD_TOKENS_UNTIL, SESSION_DAYS } from "./sessions.js";
 import { handleAdmin } from "./admin.js";
+import { cannotClose, close, closing, currentPlan, daysFor, eraseAccount, reopen, trialOf } from "./erase.js";
 import { handleGet } from "./get.js";
 import { handleHelp } from "./help.js";
 import { hashOf, isToken } from "./shares.js";
@@ -77,7 +78,16 @@ async function sessionToken(env, user, phone) {
   );
 }
 
+/** An account that is being deleted. Whoever asked for that can take it back, or not wait for it. */
+async function closedAnswer(env, user) {
+  const w = await closing(env, user.id), mine = w?.asked_by === "person";
+  return errRes(mine ? `This account is deleted on ${w.erase_at.slice(0, 10)}. Update My Bike to take it back.` : "This account was deleted by My Bike. Write to My Bike if that is wrong.", 403, {
+    closed: { erase_at: w?.erase_at ?? null, by: w?.asked_by ?? "admin", token: mine ? await signToken({ scope: "reopen", uid: user.id, exp: seconds() + SIGNUP_TTL_SEC }, await getSessionSecret(env)) : null },
+  });
+}
+
 async function startSession(request, env, user) {
+  if (user.closed_at) return closedAnswer(env, user);
   if (user.suspended_at) return errRes("This account is paused. Write to My Bike to open it again.", 403, { suspended: true });
   const token = await sessionToken(env, user, await keeper(env, user, "open", { device: deviceOf(request) }));
   await env.DB.prepare("UPDATE users SET last_login_at = ? WHERE id = ?").bind(nowIso(), user.id).run();
@@ -272,6 +282,10 @@ async function signInOrUp(request, env, email, { googleSub = null, firstName = n
     await env.DB.prepare("UPDATE users SET email_proven = 1, google_sub = COALESCE(google_sub, ?) WHERE id = ?").bind(googleSub, user.id).run();
     return startSession(request, env, user);
   }
+  return newPerson(env, email, googleSub, firstName, surname);
+}
+
+async function newPerson(env, email, googleSub, firstName = null, surname = null) {
   const signupToken = await signToken({ scope: "signup", email, google_sub: googleSub, exp: seconds() + SIGNUP_TTL_SEC }, await getSessionSecret(env));
   return jsonRes({ ok: true, new_user: true, signup_token: signupToken, email, first_name: firstName, surname });
 }
@@ -356,8 +370,23 @@ async function handleAuth(request, env, path, method) {
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`)
       .bind(id, t.email, t.google_sub, p.first_name, p.surname, p.birth_date, p.country, p.phone, ts, ts).run();
     const user = await env.DB.prepare("SELECT * FROM users WHERE email = ?").bind(t.email).first();
-    if (user?.id === id) logEvent("account_created");
+    if (user?.id === id) {
+      logEvent("account_created");
+      await trialOf(env, user);
+    }
     return startSession(request, env, user);
+  }
+
+  if (path === "/api/auth/reopen") {
+    const t = await verifyToken(String(body.token || ""), await getSessionSecret(env));
+    const user = t?.scope === "reopen" ? await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(t.uid).first() : null;
+    if (!user?.closed_at || (await closing(env, user.id))?.asked_by !== "person") return errRes("That took too long. Sign in again.", 401);
+    if (body.what === "new") {
+      await eraseAccount(env, user.id);
+      return newPerson(env, user.email, user.google_sub, user.first_name, user.surname);
+    }
+    await reopen(env, user.id);
+    return startSession(request, env, await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(user.id).first());
   }
 
   if (path === "/api/auth/login") {
@@ -418,15 +447,36 @@ async function handleAuth(request, env, path, method) {
   }
   if (path === "/api/auth/sign-out-everywhere") {
     await env.DB.prepare("UPDATE users SET session_version = session_version + 1 WHERE id = ?").bind(user.id).run();
-    // Their records' keeper stops believing the old sessions and closes the live connections.
-    const tell = () => env.USERS.get(env.USERS.idFromName(user.id)).fetch(
-      new Request("https://bike-api/internal/sign-out-everywhere", { method: "POST", headers: { "X-Internal-User": user.id } }));
-    const told = await tell().catch(tell).catch((e) => logEvent("sign_out_not_told", { error: String(e?.message || e).slice(0, 160) }));
+    const told = await signOutAll(env, user.id);
     // The other phones would stay signed in for a few more minutes, so it is not called done.
     if (!told?.ok) return errRes("Not all phones could be reached. Try again in a minute.", 503);
     return jsonRes({ ok: true }, 200, { "Set-Cookie": sessionCookie("", 0) });
   }
   return errRes("Not found", 404);
+}
+
+/** The keeper of someone's records stops believing the old sessions and closes the live connections. */
+async function signOutAll(env, userId) {
+  const tell = () => env.USERS.get(env.USERS.idFromName(userId)).fetch(
+    new Request("https://bike-api/internal/sign-out-everywhere", { method: "POST", headers: { "X-Internal-User": userId } }));
+  return tell().catch(tell).catch((e) => logEvent("sign_out_not_told", { error: String(e?.message || e).slice(0, 160) }));
+}
+
+/** Someone deletes their own account: closed at once, gone after the days they have to take it back, or now. */
+async function handleClose(request, env, user) {
+  const body = await request.json().catch(() => ({}));
+  if (body.confirm !== "DELETE") return errRes("Write DELETE to confirm.");
+  const no = await cannotClose(env, user);
+  if (no) return no;
+  const w = await close(env, user, "person", daysFor(await currentPlan(env.DB, user.id)));
+  await signOutAll(env, user.id);
+  let gone = false;
+  // If that fails now, it is closed all the same and the night does it.
+  if (body.now === true) {
+    await env.DB.prepare("UPDATE deletions SET erase_at = ? WHERE user_id = ? AND kind = 'account'").bind(nowIso(), user.id).run();
+    gone = await eraseAccount(env, user.id).then(() => true).catch((e) => (logEvent("not_erased", { kind: "account", error: String(e?.message || e).slice(0, 120) }), false));
+  }
+  return jsonRes({ ok: true, gone, erase_at: w.erase_at }, 200, { "Set-Cookie": sessionCookie("", 0) });
 }
 
 const page = (html, csp) => new Response(html, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "Content-Security-Policy": csp } });
@@ -437,7 +487,7 @@ const lenders = new Map();
 async function lenderOf(env, token) {
   const hash = await hashOf(token), known = lenders.get(hash);
   if (known && known.until > Date.now()) return known;
-  const row = await env.DB.prepare("SELECT v.user_id, u.first_name FROM vehicle_links v JOIN users u ON u.id = v.user_id WHERE v.hash = ?").bind(hash).first();
+  const row = await env.DB.prepare("SELECT v.user_id, u.first_name FROM vehicle_links v JOIN users u ON u.id = v.user_id WHERE v.hash = ? AND u.closed_at IS NULL").bind(hash).first();
   if (lenders.size > 500) lenders.clear();
   if (!row) return null;
   const found = { ...row, until: Date.now() + 60000 };
@@ -533,11 +583,12 @@ export default {
 
       const session = await sessionOf(request, env);
       // The keeper of the records checks the session version itself, without the accounts database.
-      const central = path === "/api/profile" || path.startsWith("/api/admin/") || path.startsWith("/api/plan/");
+      const central = path === "/api/profile" || path === "/api/account/close" || path.startsWith("/api/admin/") || path.startsWith("/api/plan/");
       const direct = session?.role === "user" && session.uid && !central;
       const user = direct ? { id: session.uid, session_version: session.sv } : session && (await currentUser(request, env, session));
       if (!user) return errRes("Please sign in.", 401, { needs_auth: true });
       if (path === "/api/profile") return await handleProfile(request, env, user, method);
+      if (path === "/api/account/close") return method === "POST" ? await handleClose(request, env, user) : errRes("Not found", 404);
       if (central) {
         const admin = await isAdmin(env, user);
         if (path.startsWith("/api/plan/")) {

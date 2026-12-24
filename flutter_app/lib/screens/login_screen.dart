@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../api_client.dart';
 import '../services/google_auth.dart';
 import '../theme.dart';
+import '../utils.dart';
 import '../widgets/motion.dart';
 import '../widgets/opening.dart';
 import 'profile_fields.dart';
@@ -56,6 +57,11 @@ class _LoginScreenState extends State<LoginScreen> {
     });
     final r = await widget.api.send('POST', path, body: body);
     if (!mounted) return null;
+    final closed = r.data['closed'];
+    if (closed is Map && closed['token'] != null) {
+      setState(() => _busy = false);
+      return _closed(closed);
+    }
     setState(() {
       _busy = false;
       if (!r.ok) {
@@ -63,6 +69,44 @@ class _LoginScreenState extends State<LoginScreen> {
       }
     });
     return r.ok ? r : null;
+  }
+
+  /// They deleted this account a few days ago. It can still come back.
+  Future<ApiResult?> _closed(Map closed) async {
+    final until =
+        Fmt.date(Fmt.ymd(DateTime.parse('${closed['erase_at']}').toLocal()));
+    final what = await showCupertinoDialog<String>(
+        context: context,
+        builder: (ctx) => CupertinoAlertDialog(
+              title: const Text('Have your account back?'),
+              content: Text(
+                  'You deleted it. Until $until everything can still come back.'),
+              actions: [
+                CupertinoDialogAction(
+                    isDefaultAction: true,
+                    onPressed: () => Navigator.pop(ctx, 'back'),
+                    child: const Text('Bring everything back')),
+                CupertinoDialogAction(
+                    isDestructiveAction: true,
+                    onPressed: () => Navigator.pop(ctx, 'new'),
+                    child: const Text('Begin with a new account')),
+                CupertinoDialogAction(
+                    onPressed: () => Navigator.pop(ctx),
+                    child: const Text('Not now')),
+              ],
+            ));
+    if (what == null || !mounted) return null;
+    if (what == 'new' &&
+        !await confirmDialog(context,
+            title: 'Delete the old records for good?',
+            message: 'Nobody can bring them back then, My Bike neither.',
+            action: 'Delete',
+            destructive: true)) {
+      return null;
+    }
+    if (!mounted) return null;
+    return _call(
+        '/api/auth/reopen', {'token': '${closed['token']}', 'what': what});
   }
 
   void _continue(Map<String, dynamic> d) {

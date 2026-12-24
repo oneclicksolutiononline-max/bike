@@ -98,19 +98,31 @@ class Account extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Their records are deleted, or are back: nothing older stays on the phone.
+  Future<void> afresh() async {
+    await LocalDb.wipe(id);
+    await PhotoStore.wipe();
+    api.forgetAnswers();
+    final prefs = await SharedPreferences.getInstance();
+    for (final k in _aboutRecords) {
+      await prefs.remove(k);
+    }
+  }
+
+  static const _aboutRecords = [
+    'mb_selected_bike',
+    'mb_last_purpose',
+    'mb_last_mode',
+    'mb_recent_searches',
+    'mb_parked',
+  ];
+
   static Future<void> _forgetPhoneData(
       SharedPreferences prefs, String person) async {
     await LocalDb.claim(person);
     await LocalDb.forget(person);
     await PhotoStore.wipe();
-    for (final k in [
-      _key,
-      'mb_selected_bike',
-      'mb_last_purpose',
-      'mb_last_mode',
-      'mb_recent_searches',
-      'mb_parked',
-    ]) {
+    for (final k in [_key, ..._aboutRecords]) {
       await prefs.remove(k);
     }
   }

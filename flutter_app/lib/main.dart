@@ -44,6 +44,9 @@ enum _Stage { starting, noConnection, signedOut, setup, ready }
 class _MyBikeNativeAppState extends State<MyBikeNativeApp> {
   final BikeApi _api = BikeApi();
   late final Account _account = Account(_api);
+
+  /// How often the records were emptied or brought back.
+  int _times = 0;
   late SyncEngine _sync = SyncEngine(_api);
   final GpsTracker _gps = GpsTracker();
   final UpdaterService _updater = UpdaterService();
@@ -202,6 +205,15 @@ class _MyBikeNativeAppState extends State<MyBikeNativeApp> {
     _to(_Stage.signedOut);
   }
 
+  /// The person emptied their records, or brought them back: the app opens
+  /// anew on what is there now.
+  Future<void> _fresh() async {
+    await NotificationService.forgetReminders();
+    await HomeWidget.forget();
+    _times++;
+    await _enter();
+  }
+
   Future<void> _signOut() async {
     await _api.send('POST', '/api/auth/logout');
     await _api.clearSession();
@@ -246,7 +258,7 @@ class _MyBikeNativeAppState extends State<MyBikeNativeApp> {
                   ),
                 _Stage.setup => SetupGuide(api: _api, onDone: _setupDone),
                 _Stage.ready => HomeShell(
-                    key: ValueKey(_account.id),
+                    key: ValueKey('${_account.id} $_times'),
                     api: _api,
                     account: _account,
                     sync: _sync,
@@ -255,6 +267,7 @@ class _MyBikeNativeAppState extends State<MyBikeNativeApp> {
                     themeMode: _themeMode,
                     onThemeChanged: _setTheme,
                     onLogout: _signOut,
+                    onFresh: _fresh,
                     onSessionExpired: _sessionExpired,
                   ),
               },

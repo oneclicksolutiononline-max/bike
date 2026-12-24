@@ -106,7 +106,7 @@ export async function policyOf(DB, userId) {
   const [settings, subs, user] = [
     await settingsOf(DB),
     (await DB.prepare("SELECT * FROM subscriptions WHERE user_id = ? AND status NOT IN ('failed', 'ended') ORDER BY created_at DESC LIMIT 20").bind(userId).all()).results || [],
-    await DB.prepare("SELECT suspended_at FROM users WHERE id = ?").bind(userId).first(),
+    await DB.prepare("SELECT suspended_at, closed_at FROM users WHERE id = ?").bind(userId).first(),
   ];
   const now = nowIso(), { on, next } = currentOf(subs, now, settings.plans.grace_days);
   const trial = on?.status === "trial";
@@ -114,7 +114,7 @@ export async function policyOf(DB, userId) {
   const stopped = Object.keys(settings.stopped).filter((s) => settings.stopped[s] > now);
   return {
     enforced: settings.plans.enforced === true,
-    suspended: !!user?.suspended_at,
+    suspended: !!(user?.suspended_at || user?.closed_at),
     plan: on?.plan_id ?? null,
     current: on, next,
     features: columnOf(settings.features, column),

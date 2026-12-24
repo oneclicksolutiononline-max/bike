@@ -30,6 +30,7 @@ import '../plan_screens.dart';
 import '../../services/home_widget.dart';
 import '../about_screen.dart';
 import '../crash_help.dart';
+import '../delete_screen.dart';
 import '../people.dart';
 
 /// The person first, then their bike and papers, then the app's settings.
@@ -46,6 +47,7 @@ class ProfileTab extends StatefulWidget {
   final ValueNotifier<ThemeMode> themeMode;
   final ValueChanged<ThemeMode> onThemeChanged;
   final VoidCallback onLogout;
+  final VoidCallback? onFresh;
   final ScrollController scroll;
 
   const ProfileTab({
@@ -60,6 +62,7 @@ class ProfileTab extends StatefulWidget {
     required this.themeMode,
     required this.onThemeChanged,
     required this.onLogout,
+    this.onFresh,
     required this.scroll,
   });
 
@@ -467,6 +470,21 @@ class _ProfileTabState extends State<ProfileTab> {
                 chevron: true,
                 onTap: () => pushPage(context, 'Backup and restore',
                     BackupScreen(store: store)))),
+        GuideTarget(
+            id: 'row_delete',
+            child: RowTile(
+                icon: CupertinoIcons.trash,
+                title: 'Delete my data',
+                subtitle: 'Start afresh, or delete your account',
+                chevron: true,
+                onTap: () => pushPage(
+                    context,
+                    'Delete my data',
+                    DeleteScreen(
+                        store: store,
+                        account: account,
+                        onFresh: widget.onFresh ?? store.refresh,
+                        onGone: widget.onLogout)))),
       ]),
       if (account.isAdmin)
         Section(

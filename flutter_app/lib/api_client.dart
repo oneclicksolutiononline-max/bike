@@ -49,6 +49,13 @@ class BikeApi {
     unawaited(ws?.close());
   }
 
+  /// The records are other ones now; the session goes on.
+  void forgetAnswers() {
+    _flying.clear();
+    _checkedAt = null;
+    cache.clear();
+  }
+
   /// Own changes are known from their answer, before anyone else is told.
   void _noteOwn(Map<String, String> headers) {
     final news = headers['x-news'];

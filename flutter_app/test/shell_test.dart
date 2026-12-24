@@ -560,6 +560,49 @@ void main() {
     app.gps.dispose();
   });
 
+  testWidgets('a usual way fills in a forgotten trip', (t) async {
+    final app = await _open(t);
+    app.api.usualWays = true;
+    await t.tap(find.text('Forgot to start?'));
+    await t.pumpAndSettle();
+    expect(find.text('Last trip · Ridden 3 times'), findsOneWidget);
+    expect(find.text('Home → Aundh'), findsNothing, reason: 'three are enough');
+    await t.tap(find.text('Home → Work'));
+    await t.pumpAndSettle();
+    final km = find.byKey(const ValueKey('forgot_km'));
+    String said() => t.widget<TextField>(km).controller!.text;
+    expect(said(), '12.4');
+    expect(find.text('0.22 L'), findsOneWidget);
+    // A little further is still that way; much further is another one.
+    await t.enterText(km, '13');
+    await t.pump();
+    app.api.replies['/api/rides/add'] = ApiResult(201, true, {
+      'ok': true,
+      'ride': {'id': 'r9', 'distance_m': 13000, 'est_fuel_cost_paise': 2400}
+    });
+    await t.ensureVisible(find.text('Save trip'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Save trip'));
+    await t.pumpAndSettle();
+    final sent = app.api.bodies['/api/rides/add']!;
+    expect(sent['distance_km'], 13);
+    expect(sent['same_way_as'], 'w2');
+    await t.pump(const Duration(seconds: 4));
+    await t.tap(find.text('Forgot to start?'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Home → Work'));
+    await t.enterText(km, '40');
+    await t.pump();
+    await t.ensureVisible(find.text('Save trip'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Save trip'));
+    await t.pumpAndSettle();
+    expect(app.api.bodies['/api/rides/add']!.containsKey('same_way_as'), false);
+    await t.pump(const Duration(seconds: 4));
+    await t.pumpWidget(const SizedBox());
+    app.gps.dispose();
+  });
+
   testWidgets('Home speaks of location only when it is off or not allowed',
       (t) async {
     await _open(t);

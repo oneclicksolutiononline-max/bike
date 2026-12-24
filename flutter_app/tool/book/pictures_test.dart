@@ -195,8 +195,10 @@ final Map<String, Future<void> Function(_Tour)> _pictures = {
     await u.add('Petrol pumps near me');
   },
   'forgot': (u) async {
+    u.app.api.usualWays = true;
     await u.add('Forgot to start the trip?');
-    await u.type(0, '12');
+    await u.t.tap(find.textContaining(' → ').at(1));
+    await u.settle();
   },
   'trips': (u) => u.tab('Trips'),
   'trip_detail': (u) async {
@@ -293,6 +295,12 @@ final Map<String, Future<void> Function(_Tour)> _pictures = {
   'lock': (u) => u.row('App lock'),
   'phones': (u) => u.row('Signed-in phones'),
   'backup': (u) => u.row('Backup and restore'),
+  'delete': (u) => u.row('Delete my data'),
+  'delete_sure': (u) async {
+    await u.row('Delete my data');
+    await u.show('Start afresh', at: .6);
+    await u.tap('Start afresh');
+  },
   'updates': (u) async {
     u.app.updater.installedVersionName = const String.fromEnvironment('APP');
     await u.row('App updates');

@@ -868,6 +868,42 @@ async function learnPlaces(env, { here, at }) {
   return out.sort((a, b) => b.score - a.score).slice(0, 12).map(({ score: _score, ...p }) => p);
 }
 
+/**
+ * The ways this vehicle goes again and again, for a trip that nobody started in the app: the
+ * last one first, then the usual ones of this time of day, then the others by how often.
+ */
+async function usualRoutes(env, bikeId, at) {
+  const since = new Date(Date.now() - 183 * 864e5).toISOString(), now = clockOf(at);
+  const trips = (await env.DB.prepare(`SELECT id, start_at, start_place, end_place, distance_m, start_lat, start_lng, end_lat, end_lng, substr(track_polyline, 1, 24) AS head
+    FROM rides WHERE bike_id = ? AND status != 'open' AND rider_name IS NULL AND distance_m >= 300 AND start_at >= ? ORDER BY start_at DESC LIMIT 600`).bind(bikeId, since).all()).results || [];
+  const saved = (await env.DB.prepare("SELECT label, kind, lat, lng FROM saved_places").all()).results || [];
+  const end = (lat, lng, name) => {
+    const at = lat === null || lat === undefined ? null : { lat, lng }, known = at && saved.find((x) => apart(x, at) <= SAME_PLACE_M);
+    return { at, name: known?.label || String(name || "").trim() || null, kind: known?.kind || null };
+  };
+  const same = (a, b) => (a.at && b.at ? apart(a.at, b.at) <= SAME_PLACE_M : !!a.name && a.name.toLowerCase() === b.name?.toLowerCase());
+  const routes = [];
+  trips.forEach((t, i) => {
+    const first = t.start_lat === null ? firstPoint(t.head) : null;
+    const from = end(first?.lat ?? t.start_lat, first?.lng ?? t.start_lng, t.start_place), to = end(t.end_lat, t.end_lng, t.end_place);
+    let r = routes.find((x) => same(x.from, from) && same(x.to, to) && Math.abs(x.trips[0].distance_m - t.distance_m) <= Math.max(500, x.trips[0].distance_m * 0.25));
+    if (!r) {
+      // Only ways that can be told apart by their names.
+      if (!from.name || !to.name) return;
+      routes.push((r = { from, to, last: i === 0, trips: [] }));
+    }
+    r.trips.push(t);
+  });
+  const gap = (t) => { const g = Math.abs(clockOf(t.start_at).minute - now.minute); return Math.min(g, 1440 - g); };
+  const score = (r) => r.trips.reduce((n, t) => n + (gap(t) <= 90 ? 3 : 1) * (Date.parse(at) - Date.parse(t.start_at) < 30 * 864e5 ? 2 : 1), 0);
+  const best = routes.filter((r) => r.last || r.trips.length >= 2).sort((a, b) => b.last - a.last || score(b) - score(a)).slice(0, 6);
+  return Promise.all(best.map(async (r) => {
+    const m = median(r.trips.map((t) => t.distance_m)), one = r.trips.find((t) => t.distance_m === m);
+    const line = (await env.DB.prepare("SELECT track_polyline FROM rides WHERE id = ?").bind(one.id).first())?.track_polyline;
+    return { ride_id: one.id, from: r.from.name, from_kind: r.from.kind, to: r.to.name, to_kind: r.to.kind, distance_m: m, trips: r.trips.length, last: r.last, last_date: toIstDateStr(r.trips[0].start_at), track_polyline: line || null };
+  }));
+}
+
 /** How this trip compares with earlier ones between the same two places. */
 async function usualFor(env, ride) {
   const from = ride.start_lat !== null ? { lat: ride.start_lat, lng: ride.start_lng } : firstPoint(ride.track_polyline);
@@ -1004,6 +1040,8 @@ async function addRide(env, body, track = null) {
   if (!bike) return { error: "Bike not found.", status: 404 };
   const m = kmToM(body.distance_km);
   if (!(m >= 50 && m <= 3000e3)) return { error: "Enter how many kilometres it was." };
+  // Ridden the same way as an earlier trip: its two ends and its line on the map are known.
+  const like = body.same_way_as ? await env.DB.prepare("SELECT start_place, end_place, start_lat, start_lng, end_lat, end_lng, track_polyline FROM rides WHERE id = ? AND bike_id = ?").bind(String(body.same_way_as), bike.id).first() : null;
   const at = body.at ? new Date(body.at) : new Date();
   if (Number.isNaN(at.getTime()) || at.getTime() > Date.now() + 10 * 60e3 || at.getUTCFullYear() < 2000) return { error: "Choose a day that has been." };
   const ts = nowIso(), start = at.toISOString(), id = uid("ride");
@@ -1019,10 +1057,11 @@ async function addRide(env, body, track = null) {
       status, close_method, stops_json, note, version, created_at, updated_at
     ) VALUES (?, ?, 'owner', ?, ?, ?, 'gps_only', ?, ?, ?, 0, ?, 'manual_review', 'closed', ?, ?, ?, ?, ?, 'closed', 'added_later', '[]', ?, 1, ?, ?)`).bind(
     id, bike.id, clientId, toIstDateStr(start), ["personal", "rapido", "other_work"].includes(body.ride_purpose) ? body.ride_purpose : "personal",
-    start, text(body.start_place), text(body.end_place), m, fa.active_mileage_kmpl ?? null, rate, fa.mileage_basis, fuel.est_fuel_ml, fuel.est_fuel_cost_paise,
+    start, text(body.start_place ?? like?.start_place), text(body.end_place ?? like?.end_place), m, fa.active_mileage_kmpl ?? null, rate, fa.mileage_basis, fuel.est_fuel_ml, fuel.est_fuel_cost_paise,
     text(body.note), ts, ts)];
   // It was ridden before the fills that came after it, so those stand that much further on.
   if (!latest || start >= latest.reading_at) stmts.push(moveFills(env, bike.id, start, m));
+  if (like) stmts.push(env.DB.prepare("UPDATE rides SET start_lat = ?, start_lng = ?, end_lat = ?, end_lng = ?, track_polyline = ? WHERE id = ?").bind(like.start_lat, like.start_lng, like.end_lat, like.end_lng, like.track_polyline, id));
   if (track) stmts.push(env.DB.prepare(`UPDATE rides SET end_at = ?, end_time_known = 1, start_lat = ?, start_lng = ?, end_lat = ?, end_lng = ?, elapsed_sec = ?, moving_sec = ?,
     track_polyline = ?, gps_distance_m = distance_m, distance_source = 'gps', close_method = 'by_itself' WHERE id = ?`).bind(
     track.end_at, track.start_lat, track.start_lng, track.end_lat, track.end_lng, Math.round((Date.parse(track.end_at) - Date.parse(track.start_at)) / 1000), track.moving_sec, track.track_polyline, id));
@@ -2564,6 +2603,10 @@ async function respond(request, env, strict = false) {
           tools: { json: jsonRes, error: errRes, uid, dayOf: toIstDateStr, addRide: (b, track) => addRide(env, b, track), removeRide: (r) => removeRide(env, r) },
         });
         if (answer) return answer;
+      }
+
+      if (path === "/api/rides/usual" && method === "GET") {
+        return jsonRes({ ok: true, routes: await usualRoutes(env, url.searchParams.get("bike_id") || "", nowIso()) });
       }
 
       if (path.match(/^\/api\/rides\/[^/]+$/) && method === "GET") {

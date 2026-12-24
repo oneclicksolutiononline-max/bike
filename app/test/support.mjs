@@ -66,13 +66,13 @@ export function createMediaShim() {
       };
     },
     async delete(key) {
-      map.delete(key);
+      for (const k of [key].flat()) map.delete(k);
     },
     async head(key) {
       return map.has(key) ? {} : null;
     },
-    async list({ limit = 1000, cursor } = {}) {
-      const keys = [...map.keys()].sort(), from = Number(cursor || 0), objects = keys.slice(from, from + limit).map((key) => ({ key, size: map.get(key).bytes.length, uploaded: map.get(key).uploaded }));
+    async list({ limit = 1000, cursor, prefix = "" } = {}) {
+      const keys = [...map.keys()].filter((k) => k.startsWith(prefix)).sort(), from = Number(cursor || 0), objects = keys.slice(from, from + limit).map((key) => ({ key, size: map.get(key).bytes.length, uploaded: map.get(key).uploaded }));
       return { objects, truncated: from + limit < keys.length, cursor: String(from + limit) };
     },
     _age: (key, date) => { map.get(key).uploaded = date; },
@@ -89,6 +89,11 @@ export function createObjectStorage() {
     getAlarm: async () => alarm,
     setAlarm: async (t) => { alarm = Number(t); },
     deleteAlarm: async () => { alarm = null; },
+    deleteAll: async () => {
+      db.exec("PRAGMA foreign_keys = OFF");
+      for (const { type, name } of db.prepare("SELECT type, name FROM sqlite_master WHERE type IN ('table', 'trigger') AND name NOT LIKE 'sqlite_%' ORDER BY type DESC").all()) db.exec(`DROP ${type} IF EXISTS ${name}`);
+      db.exec("PRAGMA foreign_keys = ON");
+    },
     sql: {
       exec(query, ...params) {
         const rows = db.prepare(query).all(...params);

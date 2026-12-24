@@ -188,6 +188,7 @@ const ANSWERS = [
   }],
   [/^\/api\/places$/, () => over("-", ["places"])],
   [/^\/api\/integrations$/, () => [...over("-", ["integrations"]), DAY]],
+  [/^\/api\/rides\/usual$/, (b) => [...over(b, ["rides"]), ...over("-", ["places"]), DAY]],
   [/^\/api\/rides\/[^/]+$/, () => [...over(ANY, ["rides", "jobs", "expenses", "fuel", "traces"]), ...over("-", ["audit"]), DAY]],
 ];
 

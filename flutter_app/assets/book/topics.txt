@@ -50,6 +50,7 @@ language | language | Language; Appearance
 lock | lock | App lock
 phones | phones | Signed-in phones
 backup | backup | Backup and restore; Restore
+delete | delete, delete_sure | Delete my data
 offline | double | Waiting to sync; Find double entries
 updates | updates, share_app | Updates; Share My Bike
 = trouble

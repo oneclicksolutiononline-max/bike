@@ -158,6 +158,21 @@ class LocalDb {
     });
   }
 
+  /// Everything of [person] on this phone, also what was not sent: they have
+  /// deleted it.
+  static Future<void> wipe(String person) async {
+    final db = await instance();
+    await db.transaction((t) async {
+      await t.rawDelete(
+          'DELETE FROM gps_points WHERE local_ride_id IN '
+          '(SELECT local_id FROM rides_local WHERE owner_id = ?)',
+          [person]);
+      for (final table in ['rides_local', 'outbox_mutations', 'local_cache']) {
+        await t.delete(table, where: 'owner_id = ?', whereArgs: [person]);
+      }
+    });
+  }
+
   // ---------- Active / Local Rides ----------
   static Future<void> upsertLocalRide(Map<String, dynamic> ride) async {
     final db = await instance();

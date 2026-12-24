@@ -2,6 +2,7 @@
 //
 // worker.js lets only the one Super Admin in here. Everything that changes something is written
 // down in admin_audit, and what is delicate needs a fresh proof of who is asking.
+import { askKeeper, cannotClose, close, currentPlan, daysFor, eraseAccount, isPaying, reopen } from "./erase.js";
 import { releases } from "./get.js";
 import { ACTIVITY, FREE_PART, METRICS, SERVICES, addDays, baseOf, daysOf, freeOf, ledger, marksPassed, partOf, priceOn, projection, rateOn, serviceOf, shareOut, storageUsage, sums, unusual } from "./costs.js";
 import {
@@ -67,7 +68,7 @@ async function incomeOf(DB, from, to, settings) {
 
 async function peopleOf(DB, from, to) {
   const now = nowIso(), settings = await settingsOf(DB);
-  const [n] = await all(DB, "SELECT COUNT(*) AS total, SUM(CASE WHEN last_seen_day >= ? THEN 1 ELSE 0 END) AS active, SUM(CASE WHEN suspended_at IS NOT NULL THEN 1 ELSE 0 END) AS suspended FROM users", from);
+  const [n] = await all(DB, "SELECT COUNT(*) AS total, SUM(CASE WHEN last_seen_day >= ? THEN 1 ELSE 0 END) AS active, SUM(CASE WHEN suspended_at IS NOT NULL THEN 1 ELSE 0 END) AS suspended FROM users WHERE closed_at IS NULL", from);
   const subs = await all(DB, "SELECT user_id, plan_id, status, trial_ends_at, period_start, period_end, provider, mode, created_at FROM subscriptions WHERE status IN ('trial', 'active', 'past_due', 'cancelled')");
   const live = subs.filter((s) => hasAccess(s, now, settings.plans.grace_days));
   const people = (of) => new Set(of.map((s) => s.user_id)).size;
@@ -155,7 +156,7 @@ async function costPerPerson(DB, month, settings) {
 async function users(env, url) {
   const DB = env.DB, q = words(url.searchParams.get("q"), 60).toLowerCase(), page = int(url.searchParams.get("page") || 0, 0, 1e6) ?? 0, size = 30;
   const like = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
-  const list = await all(DB, `SELECT id, email, first_name, surname, email_proven, google_sub IS NOT NULL AS google, created_at, last_seen_day, suspended_at FROM users
+  const list = await all(DB, `SELECT id, email, first_name, surname, email_proven, google_sub IS NOT NULL AS google, created_at, last_seen_day, suspended_at, closed_at FROM users
     WHERE ? = '%%' OR LOWER(email || ' ' || COALESCE(first_name, '') || ' ' || COALESCE(surname, '')) LIKE ? ESCAPE '\\' ORDER BY created_at DESC LIMIT ? OFFSET ?`, like, like, size + 1, page * size);
   return { ok: true, more: list.length > size, users: await describe(env, list.slice(0, size)) };
 }
@@ -165,7 +166,7 @@ async function describe(env, list) {
   if (!list.length) return [];
   const DB = env.DB, settings = await settingsOf(DB), month = todayIst().slice(0, 7), now = nowIso();
   const marks = list.map(() => "?").join(","), ids = list.map((u) => u.id);
-  const [subs, pays, rooms, used, trials, costs, admin] = [
+  const [subs, pays, rooms, used, trials, costs, admin, deleting] = [
     await all(DB, `SELECT * FROM subscriptions WHERE user_id IN (${marks}) ORDER BY created_at DESC`, ...ids),
     await all(DB, `SELECT user_id, SUM(CASE WHEN status = 'paid' AND mode = 'live' AND (kind = 'charge' OR amount_paise > 100) THEN amount_paise ELSE 0 END) AS paid, SUM(CASE WHEN mode = 'live' THEN refunded_paise ELSE 0 END) AS refunded,
       (SELECT status FROM payments l WHERE l.user_id = p.user_id AND l.kind = 'charge' ORDER BY COALESCE(l.due_at, l.created_at) DESC LIMIT 1) AS last FROM payments p WHERE user_id IN (${marks}) GROUP BY user_id`, ...ids),
@@ -173,6 +174,7 @@ async function describe(env, list) {
     await all(DB, `SELECT user_id, metric, units FROM usage_user WHERE month = ? AND user_id IN (${marks})`, month, ...ids),
     await all(DB, `SELECT * FROM trials WHERE user_id IN (${marks})`, ...ids),
     await costPerPerson(DB, month, settings), await DB.prepare("SELECT user_id FROM super_admin").first(),
+    await all(DB, `SELECT * FROM deletions WHERE user_id IN (${marks})`, ...ids),
   ];
   return list.map((u) => {
     const mine = subs.filter((s) => s.user_id === u.id), { on, next } = currentOf(mine, now, settings.plans.grace_days), s = on || next || mine[0] || null;
@@ -182,7 +184,8 @@ async function describe(env, list) {
     // What a term's price is worth in a month, set against what the person costs in it.
     const monthly = on && on.provider === "cashfree" && on.status !== "trial" ? Math.round(on.amount_paise / on.months) : 0;
     return {
-      id: u.id, name: [u.first_name, u.surname].filter(Boolean).join(" ") || null, email: u.email, verified: u.email_proven === 1, google: !!u.google, joined_at: u.created_at, last_seen_day: u.last_seen_day, suspended_at: u.suspended_at, admin: admin?.user_id === u.id,
+      id: u.id, name: [u.first_name, u.surname].filter(Boolean).join(" ") || null, email: u.email, verified: u.email_proven === 1, google: !!u.google, joined_at: u.created_at, last_seen_day: u.last_seen_day, suspended_at: u.suspended_at, closed_at: u.closed_at, admin: admin?.user_id === u.id,
+      deleting: deleting.filter((x) => x.user_id === u.id).map((x) => ({ kind: x.kind, by: x.asked_by, erase_at: x.erase_at })), paying: isPaying(on),
       plan: s && { id: s.id, plan_id: s.plan_id, status: s.status, on: !!on && s.id === on.id, autopay: s.autopay, trial_ends_at: s.trial_ends_at, period_end: s.period_end, next_charge_at: s.next_charge_at, amount_paise: s.amount_paise, months: s.months, gift: s.provider === "manual", test: s.mode === "sandbox", note: s.note },
       trial_used_at: trial?.started_at ?? null, trial_allowed_again: !!trial?.allowed_again_at,
       paid_paise: Number(pay?.paid || 0), refunded_paise: Number(pay?.refunded || 0), last_payment: pay?.last ?? null,
@@ -191,6 +194,9 @@ async function describe(env, list) {
     };
   });
 }
+
+/** Signs [userId] out on every phone at once. */
+const askAll = (env, userId) => env.USERS.get(env.USERS.idFromName(userId)).fetch(new Request("https://bike-api/internal/sign-out-everywhere", { method: "POST", headers: { "X-Internal-User": userId } }));
 
 // ---------- Writing things down ----------
 const audit = (DB, admin, action, target, before, after, reason) =>
@@ -497,7 +503,7 @@ export async function handleAdmin(request, env, admin, path, method, proven) {
       return jsonRes(await money(env, from, to));
     }
     if (what === "users" && p[1]) {
-      const list = await all(DB, "SELECT id, email, first_name, surname, email_proven, google_sub IS NOT NULL AS google, created_at, last_seen_day, suspended_at FROM users WHERE id = ?", p[1]);
+      const list = await all(DB, "SELECT id, email, first_name, surname, email_proven, google_sub IS NOT NULL AS google, created_at, last_seen_day, suspended_at, closed_at FROM users WHERE id = ?", p[1]);
       if (!list.length) return errRes("Not found", 404);
       return jsonRes({ ok: true, user: (await describe(env, list))[0], payments: await all(DB, "SELECT * FROM payments WHERE user_id = ? ORDER BY created_at DESC LIMIT 40", p[1]), actions: await all(DB, "SELECT at, action, reason, after_json FROM admin_audit WHERE target = ? ORDER BY at DESC LIMIT 20", p[1]) });
     }
@@ -714,6 +720,34 @@ export async function handleAdmin(request, env, admin, path, method, proven) {
     if (p[2] === "suspend" || p[2] === "restore") {
       if (user.id === admin.id) return errRes("The Super Admin cannot be paused.", 409);
       await DB.batch([DB.prepare("UPDATE users SET suspended_at = ? WHERE id = ?").bind(p[2] === "suspend" ? ts : null, user.id), audit(DB, admin, p[2], user.id, { suspended_at: user.suspended_at }, undefined, reason)]);
+    } else if (p[2] === "delete") {
+      const no = need();
+      if (no) return no;
+      // Whoever pays for My Bike can count on their records.
+      const current = await currentPlan(DB, user.id), account = body.what === "account", days = daysFor(current);
+      if (isPaying(current)) return errRes("This person pays for a plan, so their data is kept safe. Only they can delete it.", 409);
+      if (user.closed_at && !(account && body.now === true)) return errRes("This account is already being deleted.", 409);
+      const refused = account && !user.closed_at ? await cannotClose(env, user) : null;
+      if (refused) return refused;
+      await audit(DB, admin, account ? "account_deleted" : "records_deleted", user.id, undefined, { now: body.now === true }, reason).run();
+      if (account) {
+        if (!user.closed_at) await close(env, user, "admin", days);
+        await askAll(env, user.id);
+        if (body.now === true) {
+          await eraseAccount(env, user.id);
+          return jsonRes({ ok: true, gone: true });
+        }
+      } else {
+        const res = await askKeeper(env, user.id, "records", { keep: body.keep_vehicles !== false, now: body.now === true, by: "admin", days });
+        if (!res.ok) return res;
+      }
+    } else if (p[2] === "bring-back") {
+      if (user.closed_at) await reopen(env, user.id);
+      else {
+        const res = await askKeeper(env, user.id, "undo");
+        if (!res.ok) return res;
+      }
+      await audit(DB, admin, "brought_back", user.id, undefined, undefined, reason).run();
     } else if (p[2] === "gift") {
       const days = int(body.days, 1, 3660);
       if (!PLAN_IDS.includes(body.plan_id) || days === null) return errRes("Choose the plan and the days.");
@@ -748,7 +782,7 @@ export async function handleAdmin(request, env, admin, path, method, proven) {
       await audit(DB, admin, ended ? "plan_stopped" : "plan_stop_asked", user.id, { status: sub.status }, { subscription: sub.id }, reason).run();
     } else return errRes("Not found", 404);
     await tellPerson(env, user.id);
-    return jsonRes({ ok: true, user: (await describe(env, await all(DB, "SELECT id, email, first_name, surname, email_proven, google_sub IS NOT NULL AS google, created_at, last_seen_day, suspended_at FROM users WHERE id = ?", user.id)))[0] });
+    return jsonRes({ ok: true, user: (await describe(env, await all(DB, "SELECT id, email, first_name, surname, email_proven, google_sub IS NOT NULL AS google, created_at, last_seen_day, suspended_at, closed_at FROM users WHERE id = ?", user.id)))[0] });
   }
   return errRes("Not found", 404);
 }

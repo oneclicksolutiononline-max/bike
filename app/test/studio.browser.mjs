@@ -87,6 +87,23 @@ const acts = async () => {
   await p.getByRole("dialog").getByRole("button", { name: "Pause the account" }).click();
   await button("Open the account").waitFor();
   assert.ok(one("SELECT suspended_at FROM users WHERE id = ?", made.people[3].id).suspended_at);
+  await button("Delete data").click();
+  await p.getByRole("dialog").locator("select").first().selectOption("account");
+  await p.getByLabel("Why").fill("Asked by letter");
+  const sheet = p.getByRole("dialog");
+  await sheet.getByRole("button", { name: "Delete", exact: true }).click();
+  await p.locator(".wrong", { hasText: "Write DELETE to confirm" }).waitFor();
+  await p.getByLabel("Write DELETE to confirm").fill("DELETE");
+  if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/delete.png` });
+  await sheet.getByRole("button", { name: "Delete", exact: true }).click();
+  await p.locator(".mark", { hasText: "Being deleted" }).waitFor();
+  assert.ok(one("SELECT closed_at FROM users WHERE id = ?", made.people[3].id).closed_at);
+  if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/deleting.png` });
+  await button("Bring it back").click();
+  await p.getByLabel("Why").fill("A mistake");
+  await sheet.getByRole("button", { name: "Bring it back" }).click();
+  await button("Delete data").waitFor();
+  assert.equal(one("SELECT closed_at FROM users WHERE id = ?", made.people[3].id).closed_at, null);
 
   await go("limits");
   await p.locator(".row", { hasText: "Each day" }).click();

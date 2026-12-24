@@ -57,6 +57,7 @@ class HomeShell extends StatefulWidget {
   final ThemeMode themeMode;
   final ValueChanged<ThemeMode> onThemeChanged;
   final VoidCallback onLogout;
+  final VoidCallback? onFresh;
   final VoidCallback onSessionExpired;
 
   const HomeShell({
@@ -69,6 +70,7 @@ class HomeShell extends StatefulWidget {
     required this.themeMode,
     required this.onThemeChanged,
     required this.onLogout,
+    this.onFresh,
     required this.onSessionExpired,
   });
 
@@ -483,6 +485,7 @@ class _HomeShellState extends State<HomeShell>
             themeMode: _theme,
             onThemeChanged: widget.onThemeChanged,
             onLogout: widget.onLogout,
+            onFresh: widget.onFresh,
             scroll: _scrolls[4]),
       };
 

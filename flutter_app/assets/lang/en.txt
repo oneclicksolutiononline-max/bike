@@ -1898,3 +1898,78 @@ The booklet could not be fetched. Check the internet and try again.
 A booklet about the whole app: every part step by step, with pictures, in English, Hindi and Marathi. Read it here or print it on A4
 Updates are small now: only what changed is downloaded
 How everything in the app works, step by step and with pictures. You can print it too.
+Delete my data
+Start afresh, or delete your account
+You need the internet to delete something.
+Delete my account
+Start afresh
+Your account is deleted
+Your account is closed
+You start afresh now
+Delete the old records for good?
+Nobody can bring them back then, My Bike neither.
+The old records are deleted
+Your old records wait until {}
+You can have them back until then. What you entered since stays as well.
+Your old records are back
+Bring them back
+Delete them for good now
+What is here
+No records yet
+Make a backup first
+One file with everything, only for you
+End the trip first.
+Because you pay for My Bike, your data is kept safe for {#} more days and you can take it back. If you want it gone at once, you can say so.
+You can take it back for {#} days. After that nobody can, My Bike neither.
+All records go, your account stays
+Everything goes, and every phone is signed out
+This account runs My Bike, so it cannot be deleted. Its records can.
+Everything goes: your profile, vehicles, trips, money, papers and photos.
+Every phone is signed out, and links you gave stop.
+What stays: payments you made, because the law asks for it, and that a free trial was used. They do not name you.
+Trips, petrol, bills, expenses, income, services, travel history and talks with Sufi go.
+Your account, name, language and settings stay.
+Changed your mind? Sign in again within {#} days and everything is back.
+Changed your mind? This page brings everything back for {#} days.
+{#} entries have not been sent from this phone yet. They cannot be brought back.
+Keep my vehicles
+With their papers, people and meter
+Delete for good at once
+Nobody can bring it back then
+Write DELETE to confirm
+Have your account back?
+You deleted it. Until {} everything can still come back.
+Bring everything back
+Begin with a new account
+This account was deleted by My Bike. Write to My Bike if that is wrong.
+AutoPay is still on. Stop the plan first, so that nothing more is charged.
+A trip is still open. End it first.
+There is nothing left to bring back.
+That took too long. Sign in again.
+Went one of your usual ways? Tap it.
+Or enter how far it was. The rest is worked out for you.
+Ridden {#} times
+Last trip
+Being deleted
+Records deleted
+Account deleted
+Brought back
+Bring it back
+Delete data
+Deleted
+The account is being deleted
+The records are deleted
+By you
+By the person
+For good on {}
+This person pays for a plan, so their data is kept safe. Only they can delete it.
+Everything is there again, as it was before.
+Only the records, the account stays
+The whole account with everything in it
+Keep the vehicles
+Gone after 7 days, until then it can come back
+For good at once
+This account is already being deleted.
+Your data is yours: start afresh or delete your account, and take it back within days
+Forgot to start a trip? Tap one of your usual ways, and the kilometres are filled in
+Start afresh with no records, or delete your account. Both can be taken back for some days.

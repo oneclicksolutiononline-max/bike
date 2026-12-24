@@ -91,6 +91,7 @@ The trip is saved with its route, time, speed and petrol. The tank on Home goes 
 # forgot Forgot to start?
 A trip you did not record is not lost. The distance is enough; petrol and cost are worked out.
 - On Home tap {Forgot to start?}.
+- Went one of your usual ways? Tap it: the kilometres and both places are filled in.
 - Enter the kilometres.
 - Look at the petrol, the cost and what is left after it.
 - Choose a remark or write your own, and the time if it was not just now.
@@ -320,6 +321,15 @@ Your records are kept on the server. A backup is an extra file that belongs to y
 - Keep the file somewhere else, for example in your Drive.
 - To bring it back, tap {Choose a backup file}. You first see what would be added.
 ! Nothing that is there already is changed or doubled when you restore.
+# delete Your data, your decision
+Whatever you wrote down is yours. You can begin again with an empty app, or delete your account with everything in it.
+- In your profile open {Delete my data}. You see how much is there.
+- {Make a backup first} if you may want it later.
+- {Start afresh}: all records go, your account stays. {Keep my vehicles} keeps their papers and meter too.
+- {Delete my account}: everything goes, and every phone is signed out.
+- Write DELETE and confirm with your fingerprint or PIN.
+- Changed your mind? {Bring them back} on the same page, or sign in again.
+! You can take it back for 7 days, and for 90 days if you pay for My Bike. With {Delete for good at once} nobody can bring it back.
 # offline Without internet
 The app works without internet. Trips and entries are kept on the phone and sent when it is back.
 - Ride and enter things as always.

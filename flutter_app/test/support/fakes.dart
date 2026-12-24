@@ -44,6 +44,12 @@ class FakeApi extends BikeApi {
   /// Phones that are signed in.
   final List<Map<String, dynamic>> devices = [];
 
+  /// The ways that are ridden again and again, once a test wants them.
+  bool usualWays = false;
+
+  /// What /api/erase says about old records that wait.
+  Map<String, dynamic>? eraseWaiting;
+
   /// Where the server says the bike stands.
   Map<String, dynamic>? parked;
   List<Map<String, dynamic>> signs = const [], ask = const [];
@@ -553,6 +559,84 @@ class FakeApi extends BikeApi {
       return {'ok': true, 'ride': lentDone};
     }
     if (path == '/api/help') return {'ok': true, ...help};
+    if (path.startsWith('/api/rides/usual')) {
+      return {
+        'ok': true,
+        'routes': [
+          if (usualWays) ...[
+            {
+              'ride_id': 'w1',
+              'from': 'Shivajinagar',
+              'from_kind': null,
+              'to': 'Baner',
+              'to_kind': 'home',
+              'distance_m': 9200,
+              'trips': 3,
+              'last': true,
+              'track_polyline': 'ocbpBo`vaMgE~{BwQfpA_Xn}@_q@~WwQfw@wj@~W_Xnd@'
+            },
+            {
+              'ride_id': 'w2',
+              'from': 'Baner',
+              'from_kind': 'home',
+              'to': 'Hinjawadi',
+              'to_kind': 'work',
+              'distance_m': 12400,
+              'trips': 24,
+              'last': false,
+              'track_polyline':
+                  '__hpB_diaMwQfEwQvj@cB~p@ka@~W_q@vQwQfw@wj@~WgE~p@'
+            },
+            {
+              'ride_id': 'w3',
+              'from': 'Hinjawadi',
+              'from_kind': 'work',
+              'to': 'Baner',
+              'to_kind': 'home',
+              'distance_m': 12700,
+              'trips': 22,
+              'last': false,
+              'track_polyline':
+                  'w`npB_q`aMfE_q@vj@_XvQgw@~p@wQja@_XbB_q@vQwj@vQgE'
+            },
+            {
+              'ride_id': 'w4',
+              'from': 'Baner',
+              'from_kind': 'home',
+              'to': 'Aundh',
+              'to_kind': null,
+              'distance_m': 4300,
+              'trips': 6,
+              'last': false,
+              'track_polyline': '__hpB_diaMnKwj@_X_q@fEwcA'
+            },
+          ]
+        ]
+      };
+    }
+    if (path == '/api/erase') {
+      return {
+        'ok': true,
+        'days': 7,
+        'paying': false,
+        'riding': false,
+        'can_close': true,
+        'waiting': eraseWaiting,
+        'counts': {
+          'trips': eraseWaiting == null ? 212 : 0,
+          'petrol': eraseWaiting == null ? 31 : 0,
+          'bills': eraseWaiting == null ? 9 : 0,
+          'expenses': eraseWaiting == null ? 24 : 0,
+          'income': eraseWaiting == null ? 48 : 0,
+          'services': eraseWaiting == null ? 4 : 0,
+          'journeys': eraseWaiting == null ? 17 : 0,
+          'documents': 3,
+          'photos': eraseWaiting == null ? 41 : 3,
+          'vehicles': 1,
+          'people': 2,
+        }
+      };
+    }
     if (path == '/api/auth/devices') return {'ok': true, 'devices': devices};
     if (path.startsWith('/api/people?')) {
       return {

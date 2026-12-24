@@ -7,6 +7,7 @@ import { Hub, isHub } from "./hub.js";
 import { wakeHub } from "./admin.js";
 import { DEFAULTS, FEATURES, columnOf, featureFor, gatewayOf, googleMetric, paidService, planPage, policyOf } from "./plans.js";
 import { Meter, USAGE_SCHEMA, roomOf } from "./usage.js";
+import { Erase } from "./erase.js";
 import { Help } from "./help.js";
 import { People } from "./people.js";
 import { SHARE_SCHEMA, Shares } from "./shares.js";
@@ -104,6 +105,7 @@ export class UserData {
     this.people = new People(state.storage, env.DB);
     this.shares = new Shares(state.storage, env.DB, this.people);
     this.help = new Help(state.storage, env.DB);
+    this.erase = new Erase(state.storage, env);
     this.sessions = new Sessions(state.storage.sql);
     this.minute = { at: 0, n: 0 };
     this.held = new Map();
@@ -367,6 +369,47 @@ export class UserData {
     return jsonRes({ ok: true });
   }
 
+  // ---------- Deleting, asked by worker.js, the admin or the night ----------
+  async eraseWork(what, request, userId) {
+    if (what === "everything") return this.eraseEverything(userId);
+    const legacy = (await this.account(userId))?.legacy === 1, q = await request.json();
+    await this.prepare(legacy);
+    if (what === "busy") return jsonRes({ ok: true, riding: this.erase.busy(), counts: this.erase.counts(), waiting: await this.erase.state(userId) });
+    this.writing++;
+    try {
+      if (what === "records") return await this.erase.records(userId, { ...q, legacy });
+      if (what === "undo") return await this.erase.undo(userId);
+      if (what === "forget") {
+        await this.erase.forget(userId, legacy);
+        return jsonRes({ ok: true });
+      }
+      return errRes("Not found", 404);
+    } finally {
+      this.writing--;
+      this.settle();
+    }
+  }
+
+  /** The files first: as long as one is left, this can be done again. */
+  async eraseEverything(userId) {
+    this.hangUp(() => true);
+    for (;;) {
+      const { objects } = await this.env.MEDIA.list({ prefix: `u/${userId}/`, limit: 500 });
+      if (!objects.length) break;
+      await this.env.MEDIA.delete(objects.map((o) => o.key));
+    }
+    await this.state.storage.deleteAlarm();
+    await this.state.storage.deleteAll();
+    this.meter.open.clear();
+    this.ready = this.remembered = false;
+    this.session = this.plan = null;
+    this.sessionChecks++;
+    this.sessions = new Sessions(this.state.storage.sql);
+    this.answers = new Lru(60, 6e6);
+    this.parts = new Lru(160, 6e6);
+    return jsonRes({ ok: true });
+  }
+
   /** Asked by worker.js only; no request from outside reaches these addresses. */
   async sessionWork(what, request) {
     await this.prepare(request.headers.get("X-Internal-Legacy") === "1");
@@ -551,6 +594,7 @@ export class UserData {
       return this.help.ask(q.key, q.kind);
     }
     if (path.startsWith("/internal/files/")) return this.files(path.split("/")[3], request, userId);
+    if (path.startsWith("/internal/erase/")) return this.eraseWork(path.split("/")[3], request, userId);
     if (path === "/internal/sign-out-everywhere") return this.signOutEverywhere();
     if (path === "/internal/keys") return this.handOutKeys();
     if (path.startsWith("/internal/session/")) return this.sessionWork(path.split("/")[3], request);
@@ -635,7 +679,7 @@ export class UserData {
 
   async run(request, url, { policy, admin, media, keys, feature, may }) {
     const who = request.headers.get("X-Internal-User");
-    const make = () => /^\/api\/shares(\/|$)/.test(url.pathname) ? this.shares.owner(request, url, who) : /^\/api\/people(\/|$)/.test(url.pathname) ? this.people.owner(request, url, who) : url.pathname === "/api/help" ? this.help.owner(request, who) : handleUserRequest(request, {
+    const make = () => /^\/api\/erase(\/|$)/.test(url.pathname) ? this.erase.owner(request, url, who, { current: policy.current, legacy: this.session?.legacy === true, admin }) : /^\/api\/shares(\/|$)/.test(url.pathname) ? this.shares.owner(request, url, who) : /^\/api\/people(\/|$)/.test(url.pathname) ? this.people.owner(request, url, who) : url.pathname === "/api/help" ? this.help.owner(request, who) : handleUserRequest(request, {
       DB: this.db,
       MEDIA: media,
       CREDENTIALS_MASTER_KEY: this.env.CREDENTIALS_MASTER_KEY,

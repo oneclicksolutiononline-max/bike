@@ -2092,3 +2092,4 @@ Open My Bike
 My Bike closes until you allow it again. Your records stay.
 Home, Trips, Transactions and Reports look calmer
 Personal {#} km
+Loading

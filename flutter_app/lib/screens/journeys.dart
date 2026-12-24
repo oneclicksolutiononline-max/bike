@@ -13,6 +13,7 @@ import '../state/bike_store.dart';
 import '../theme.dart';
 import '../utils.dart';
 import '../widgets/ios_ui.dart';
+import '../widgets/shell_actions.dart';
 import '../widgets/words.dart';
 import 'modals.dart';
 import 'profile_fields.dart' show PickField;
@@ -376,10 +377,11 @@ class _JourneysScreenState extends State<JourneysScreen> {
         return AppPage(
           title: 'Travel history',
           onRefresh: _load,
-          trailing: IconButton(
-              tooltip: tr('Add a journey'),
-              onPressed: () => _edit(),
-              icon: Icon(CupertinoIcons.add, size: 25, color: p.accent)),
+          trailing: HeadButton(
+              size: 34,
+              icon: CupertinoIcons.add,
+              label: 'Add a journey',
+              onTap: () => _edit()),
           children: [
             Section(
                 footer:

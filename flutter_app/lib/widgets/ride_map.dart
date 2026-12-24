@@ -187,8 +187,8 @@ class RouteCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    RideMap map({required bool still}) =>
-        RideMap(segments: segments, planned: planned, still: still);
+    RideMap map({required bool still}) => RideMap(
+        segments: segments, planned: planned, still: still, silver: still);
     return Pressable(
       label: 'Open the map',
       onTap: () => Navigator.of(context, rootNavigator: true)

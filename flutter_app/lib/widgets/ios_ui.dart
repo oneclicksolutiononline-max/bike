@@ -413,23 +413,6 @@ class _GroupedRows extends InheritedWidget {
   bool updateShouldNotify(_GroupedRows old) => false;
 }
 
-/// Glyph at the start of a list row. Only a warning gets a colour.
-class IconTile extends StatelessWidget {
-  final IconData icon;
-  final Color? color;
-  final double size;
-  const IconTile(this.icon, {super.key, this.color, this.size = 26});
-
-  @override
-  Widget build(BuildContext context) => SizedBox(
-        width: size,
-        height: size,
-        child: Icon(icon,
-            color: color ?? context.palette.text.withValues(alpha: .75),
-            size: size * 0.92),
-      );
-}
-
 /// One row in a [Section].
 class RowTile extends StatelessWidget {
   final IconData? icon;
@@ -505,8 +488,25 @@ class RowTile extends StatelessWidget {
                   child: Icon(icon, size: 18, color: Colors.white),
                 )
               else
-                IconTile(icon!, color: color),
-              SizedBox(width: tint == null ? 16 : 13),
+                // Every sign on the same quiet round ground.
+                Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                      color: color != null
+                          ? p.tint(color!)
+                          : p.isDark
+                              ? p.fill
+                              : const Color(0xFFF0F1F3),
+                      shape: BoxShape.circle),
+                  child: Icon(icon,
+                      size: 19,
+                      color: color ??
+                          (p.isDark
+                              ? const Color(0xFFD5D8DD)
+                              : const Color(0xFF3A3D43))),
+                ),
+              const SizedBox(width: 13),
             ],
             Expanded(
               child: Column(
@@ -869,8 +869,9 @@ class Callout extends StatelessWidget {
   Widget build(BuildContext context) => Container(
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
-            color: context.palette.tint(color),
-            borderRadius: BorderRadius.circular(14)),
+            color: Color.alphaBlend(
+                context.palette.tint(color), context.palette.surface),
+            borderRadius: BorderRadius.circular(16)),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -915,12 +916,104 @@ Future<bool> confirmDialog(
     ) ??
     false;
 
-class LoadingBlock extends StatelessWidget {
+/// While a page is on its way: the cards it will have, with light passing over
+/// them, so that nothing jumps when they come.
+class LoadingBlock extends StatefulWidget {
   const LoadingBlock({super.key});
+
   @override
-  Widget build(BuildContext context) => const Padding(
-      padding: EdgeInsets.symmetric(vertical: 72),
-      child: Center(child: CupertinoActivityIndicator(radius: 13)));
+  State<LoadingBlock> createState() => _LoadingBlockState();
+}
+
+class _LoadingBlockState extends State<LoadingBlock>
+    with SingleTickerProviderStateMixin {
+  late final _light = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: 1400));
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (stillness(context)) {
+      _light.stop();
+    } else if (!_light.isAnimating) {
+      _light.repeat();
+    }
+  }
+
+  @override
+  void dispose() {
+    _light.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final word = p.isDark ? const Color(0xFF26292E) : const Color(0xFFE9EBEE);
+    Widget bar(double part, double height) => Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: FractionallySizedBox(
+            widthFactor: part,
+            child: Container(
+                height: height,
+                decoration: BoxDecoration(
+                    color: word, borderRadius: BorderRadius.circular(99))),
+          ),
+        );
+    Widget row() => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 9),
+          child: Row(children: [
+            Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(color: word, shape: BoxShape.circle)),
+            const SizedBox(width: 13),
+            Expanded(
+              child: Column(children: [
+                bar(.62, 11),
+                const SizedBox(height: 8),
+                bar(.38, 9),
+              ]),
+            ),
+          ]),
+        );
+    return Semantics(
+      label: tr('Loading'),
+      child: ExcludeSemantics(
+        child: AnimatedBuilder(
+          animation: _light,
+          builder: (_, child) => ShaderMask(
+            blendMode: BlendMode.srcATop,
+            shaderCallback: (r) => LinearGradient(
+                begin: Alignment(-3 + 4 * _light.value, -.3),
+                end: Alignment(-1 + 4 * _light.value, .3),
+                colors: [
+                  Colors.white.withValues(alpha: 0),
+                  Colors.white.withValues(alpha: p.isDark ? .07 : .6),
+                  Colors.white.withValues(alpha: 0),
+                ]).createShader(r),
+            child: child,
+          ),
+          child: Column(children: [
+            Panel(
+              padding: const EdgeInsets.all(18),
+              child: Column(children: [
+                bar(.3, 10),
+                const SizedBox(height: 12),
+                bar(.52, 28),
+                const SizedBox(height: 22),
+                bar(1, 8),
+              ]),
+            ),
+            Panel(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
+                child: Column(children: [row(), row(), row()])),
+          ]),
+        ),
+      ),
+    );
+  }
 }
 
 /// Large figure with a small unit.

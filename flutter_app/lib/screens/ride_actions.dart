@@ -490,7 +490,7 @@ class _BigAdd extends StatelessWidget {
                 : const LinearGradient(
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
-                    colors: [Color(0xFF22394B), Color(0xFF0C141B)]),
+                    colors: [Color(0xFF34373D), Color(0xFF17191C)]),
           ),
           child:
               Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -511,7 +511,7 @@ class _BigAdd extends StatelessWidget {
                     fontWeight: FontWeight.w500,
                     color: bright
                         ? const Color(0xFF3A1002)
-                        : const Color(0xFFB9C6D0))),
+                        : const Color(0xFFC2C5CA))),
           ]),
         ),
       );

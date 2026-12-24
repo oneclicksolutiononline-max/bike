@@ -39,7 +39,7 @@ class Avatar extends StatelessWidget {
             gradient: LinearGradient(
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
-                colors: [Color(0xFF5B7488), Color(0xFF1A2732)])),
+                colors: [Color(0xFF6A6E76), Color(0xFF1E2024)])),
         child: key == null
             ? letters
             : Image(

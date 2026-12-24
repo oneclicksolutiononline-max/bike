@@ -89,7 +89,8 @@ class BikeTheme {
 
   static ThemeData _build(Brightness b) {
     final p = BikePalette(b == Brightness.dark);
-    final radius = BorderRadius.circular(12);
+    const primaryTint = BikeColors.primary;
+    final radius = BorderRadius.circular(16);
     const buttonText = TextStyle(
         fontFamily: fontFamily,
         fontFamilyFallback: fontFamilyFallback,
@@ -189,8 +190,10 @@ class BikeTheme {
         style: OutlinedButton.styleFrom(
           minimumSize: const Size(64, Touch.second),
           foregroundColor: p.text,
-          backgroundColor: p.fill,
-          side: BorderSide.none,
+          backgroundColor: p.surface,
+          side: BorderSide(
+              color:
+                  p.isDark ? const Color(0xFF34383E) : const Color(0xFFD9DCE0)),
           shape: const StadiumBorder(),
           textStyle: buttonText.copyWith(fontSize: Type.label),
         ),
@@ -209,8 +212,11 @@ class BikeTheme {
             s.contains(WidgetState.selected) ? BikeColors.activeGreen : p.fill),
       ),
       chipTheme: ChipThemeData(
-        backgroundColor: p.fill,
-        side: BorderSide.none,
+        backgroundColor: p.surface,
+        selectedColor: Color.alphaBlend(p.tint(primaryTint), p.surface),
+        side: BorderSide(
+            color:
+                p.isDark ? const Color(0xFF34383E) : const Color(0xFFD9DCE0)),
         labelStyle: TextStyle(
             fontFamily: fontFamily,
             fontFamilyFallback: fontFamilyFallback,

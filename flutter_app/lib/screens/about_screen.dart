@@ -63,7 +63,7 @@ class _AboutScreenState extends State<AboutScreen> {
       ClipRRect(
         borderRadius: BorderRadius.circular(24),
         child: ColoredBox(
-          color: const Color(0xFF15212B),
+          color: const Color(0xFF1B1D21),
           child: Padding(
             padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
             child:
@@ -275,7 +275,7 @@ class _BookPageState extends State<BookPage> {
       ),
       if (t.tip.isNotEmpty)
         Panel(
-          color: const Color(0xFF15212B),
+          color: const Color(0xFF1B1D21),
           padding: const EdgeInsets.all(18),
           child:
               Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [

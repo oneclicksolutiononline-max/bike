@@ -82,27 +82,31 @@ class HeadButton extends StatelessWidget {
   final IconData icon;
   final String label;
   final VoidCallback? onTap;
+
+  /// Of the circle; a finger always has 44.
+  final double size;
   const HeadButton(
-      {super.key, required this.icon, required this.label, this.onTap});
+      {super.key,
+      required this.icon,
+      required this.label,
+      this.size = 44,
+      this.onTap});
 
   @override
-  Widget build(BuildContext context) => Material(
-        color: Colors.transparent,
-        shape: const CircleBorder(),
-        clipBehavior: Clip.antiAlias,
-        child: HeadCircle(
-          child: IconButton(
-              tooltip: tr(label),
-              constraints: const BoxConstraints.tightFor(width: 44, height: 44),
-              padding: EdgeInsets.zero,
-              onPressed: onTap,
-              icon: Icon(icon,
-                  size: 21,
-                  color: onTap == null
-                      ? context.palette.muted
-                      : context.palette.text)),
-        ),
-      );
+  Widget build(BuildContext context) => IconButton(
+      tooltip: tr(label),
+      constraints: const BoxConstraints.tightFor(width: 44, height: 44),
+      padding: EdgeInsets.zero,
+      style:
+          IconButton.styleFrom(tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+      onPressed: onTap,
+      icon: HeadCircle(
+          size: size,
+          child: Icon(icon,
+              size: size < 40 ? 18 : 21,
+              color: onTap == null
+                  ? context.palette.muted
+                  : context.palette.text)));
 }
 
 /// The ground of a heading that stays: nothing while the page is at its top,

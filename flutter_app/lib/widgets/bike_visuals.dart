@@ -65,20 +65,23 @@ class DistanceChart extends StatelessWidget {
           child: CustomPaint(
               painter: _GridPainter(p, scale, Directionality.of(context))),
         ),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            for (int i = 0; i < values.length; i++)
-              Expanded(
-                child: Semantics(
-                  label: tr('${labels[i]}: ${values[i].round()} km'),
-                  excludeSemantics: true,
-                  child: _bar(
-                      p, i, i == peak && maxVal > 0, scale.top, tall, words),
-                ),
-              ),
-          ],
-        ),
+        Padding(
+            // The scale stands beside the bars.
+            padding: EdgeInsetsDirectional.only(start: maxVal > 0 ? 40 : 0),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                for (int i = 0; i < values.length; i++)
+                  Expanded(
+                    child: Semantics(
+                      label: tr('${labels[i]}: ${values[i].round()} km'),
+                      excludeSemantics: true,
+                      child: _bar(p, i, i == peak && maxVal > 0, scale.top,
+                          tall, words),
+                    ),
+                  ),
+              ],
+            )),
       ]),
     );
   }

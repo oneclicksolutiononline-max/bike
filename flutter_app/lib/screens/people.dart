@@ -9,6 +9,7 @@ import '../layout.dart';
 import '../state/bike_store.dart';
 import '../theme.dart';
 import '../utils.dart';
+import '../widgets/cockpit.dart';
 import '../widgets/ios_ui.dart';
 import '../widgets/words.dart';
 import 'modals.dart';
@@ -343,35 +344,25 @@ class PersonFigures extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final p = context.palette;
-    Widget one(String label, String value) => Expanded(
-            child:
-                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(label, style: TextStyle(fontSize: Type.caption, color: p.muted)),
-          const SizedBox(height: 2),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: AlignmentDirectional.centerStart,
-            child: Text(value,
-                style: const TextStyle(
-                    fontSize: Type.large,
-                    letterSpacing: -.5,
-                    fontWeight: FontWeight.w700,
-                    fontFeatures: [FontFeature.tabularFigures()])),
-          ),
-        ]));
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-          color: p.surface, borderRadius: BorderRadius.circular(22)),
-      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        one('This month', '${Fmt.km((account['month_m'] as num?) ?? 0)} km'),
-        const SizedBox(width: 12),
-        one('Petrol used',
-            Fmt.rsWhole((account['month_cost_paise'] as num?) ?? 0)),
-        const SizedBox(width: 12),
-        one('Petrol paid',
-            Fmt.rsWhole((account['month_petrol_paise'] as num?) ?? 0)),
+    return Panel(
+      margin: EdgeInsets.zero,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 17),
+      child: FigureRow([
+        (
+          value: '${Fmt.km((account['month_m'] as num?) ?? 0)} km',
+          label: 'This month',
+          color: null
+        ),
+        (
+          value: Fmt.rsWhole((account['month_cost_paise'] as num?) ?? 0),
+          label: 'Petrol used',
+          color: null
+        ),
+        (
+          value: Fmt.rsWhole((account['month_petrol_paise'] as num?) ?? 0),
+          label: 'Petrol paid',
+          color: null
+        ),
       ]),
     );
   }

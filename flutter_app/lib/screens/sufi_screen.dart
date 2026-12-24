@@ -514,7 +514,7 @@ class _SufiScreenState extends State<SufiScreen> {
                   size: 23,
                   color: _listening ? p.danger : p.muted)),
           Material(
-            color: p.text,
+            color: BikeColors.primary,
             shape: const CircleBorder(),
             clipBehavior: Clip.antiAlias,
             child: IconButton(
@@ -524,7 +524,7 @@ class _SufiScreenState extends State<SufiScreen> {
                 onPressed: chat.thinking ? null : () => _ask(_text.text),
                 icon: Icon(CupertinoIcons.arrow_up,
                     size: 21,
-                    color: chat.thinking ? p.bg.withValues(alpha: .4) : p.bg)),
+                    color: chat.thinking ? Colors.white54 : Colors.white)),
           ),
         ]),
       ),

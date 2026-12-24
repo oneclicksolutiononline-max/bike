@@ -226,43 +226,13 @@ class FigureRow extends StatelessWidget {
   const FigureRow(this.items, {super.key});
 
   @override
-  Widget build(BuildContext context) => Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          for (final f in items)
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsetsDirectional.only(end: 8),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: CountText(f.value,
-                          style: TextStyle(
-                              fontSize: Type.large,
-                              letterSpacing: -0.7,
-                              fontWeight: FontWeight.w700,
-                              color: f.color ?? context.palette.text,
-                              fontFeatures: _tabular)),
-                    ),
-                    const SizedBox(height: 2),
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(f.label,
-                          style: TextStyle(
-                              fontSize: Type.caption,
-                              color: context.palette.muted)),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-        ],
-      );
+  Widget build(BuildContext context) => FigureStrip([
+        for (final f in items)
+          (value: f.value, label: f.label, color: f.color, icon: null)
+      ]);
 }
 
-/// The same in the middle of equal parts with a thin line between them.
+/// In the middle of equal parts, with a thin line between them.
 class FigureStrip extends StatelessWidget {
   final List<({String value, String label, Color? color, IconData? icon})>
       items;
@@ -389,6 +359,8 @@ class DayStrip extends StatelessWidget {
     final peak = values.indexOf(most);
     final scale = chartScale(most);
     const height = 96.0, room = 30.0;
+    // The scale has a strip of its own, so that no bar covers it.
+    final side = most > 0 ? 40.0 : 0.0;
     return Semantics(
       label: tr(semanticLabel),
       child: Column(
@@ -407,8 +379,8 @@ class DayStrip extends StatelessWidget {
                     duration: const Duration(milliseconds: 900),
                     curve: Curves.easeOutCubic,
                     builder: (context, v, _) => CustomPaint(
-                        painter: _DayStripPainter(
-                            values, p, v, scale, Directionality.of(context))),
+                        painter: _DayStripPainter(values, p, v, scale,
+                            Directionality.of(context), side)),
                   ),
                 ),
                 if (most > 0 && peakLabel != null)
@@ -418,7 +390,8 @@ class DayStrip extends StatelessWidget {
                     bottom: height * most / scale.top + 6,
                     // Over its bar, and never past the edge of the card.
                     child: CustomSingleChildLayout(
-                      delegate: _OverBar((peak + .5) / values.length),
+                      delegate: _OverBar((peak + .5) / values.length, side,
+                          Directionality.of(context)),
                       child: _PeakTag(peakLabel!(peak)),
                     ),
                   ),
@@ -426,16 +399,19 @@ class DayStrip extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 6),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              for (final d in [1, 10, 20, values.length])
-                Text('$d',
-                    style: TextStyle(
-                        fontSize: Type.caption,
-                        color: p.muted,
-                        fontFeatures: _tabular)),
-            ],
+          Padding(
+            padding: EdgeInsetsDirectional.only(start: side),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                for (final d in [1, 10, 20, values.length])
+                  Text('$d',
+                      style: TextStyle(
+                          fontSize: Type.caption,
+                          color: p.muted,
+                          fontFeatures: _tabular)),
+              ],
+            ),
           ),
         ],
       ),
@@ -470,8 +446,9 @@ class _PeakTag extends StatelessWidget {
 
 /// Centres its child at a part of the width, inside of the edges.
 class _OverBar extends SingleChildLayoutDelegate {
-  final double at;
-  const _OverBar(this.at);
+  final double at, side;
+  final TextDirection way;
+  const _OverBar(this.at, this.side, this.way);
 
   @override
   BoxConstraints getConstraintsForChild(BoxConstraints c) => c.loosen();
@@ -479,11 +456,13 @@ class _OverBar extends SingleChildLayoutDelegate {
   Size getSize(BoxConstraints c) => Size(c.maxWidth, 24);
   @override
   Offset getPositionForChild(Size size, Size child) => Offset(
-      (size.width * at - child.width / 2)
+      ((way == TextDirection.rtl ? 0 : side) +
+              (size.width - side) * at -
+              child.width / 2)
           .clamp(0, math.max(0, size.width - child.width)),
       size.height - child.height);
   @override
-  bool shouldRelayout(_OverBar old) => old.at != at;
+  bool shouldRelayout(_OverBar old) => old.at != at || old.side != side;
 }
 
 class _DayStripPainter extends CustomPainter {
@@ -492,19 +471,22 @@ class _DayStripPainter extends CustomPainter {
   final double grown;
   final ({double step, double top}) scale;
   final TextDirection way;
-  _DayStripPainter(this.values, this.p, this.grown, this.scale, this.way);
+  final double side;
+  _DayStripPainter(
+      this.values, this.p, this.grown, this.scale, this.way, this.side);
 
   @override
   void paint(Canvas canvas, Size size) {
     if (values.isEmpty) return;
     paintGrid(canvas, size, p, scale.step, scale.top, way);
-    final slot = size.width / values.length;
+    final slot = (size.width - side) / values.length;
+    final from = way == TextDirection.rtl ? 0.0 : side;
     final peak = values.indexOf(values.reduce(math.max));
     for (int i = 0; i < values.length; i++) {
       final h =
           math.max(4.0, size.height * values[i] / scale.top * grown).toDouble();
-      final r =
-          Rect.fromLTWH(i * slot + slot * .18, size.height - h, slot * .64, h);
+      final r = Rect.fromLTWH(
+          from + i * slot + slot * .18, size.height - h, slot * .64, h);
       canvas.drawRRect(
         RRect.fromRectAndRadius(r, Radius.circular(slot * .32)),
         values[i] > 0 && i == peak

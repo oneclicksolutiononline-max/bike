@@ -8,6 +8,7 @@ import '../utils.dart';
 import '../widgets/bike_visuals.dart';
 import '../widgets/cockpit.dart';
 import '../widgets/ios_ui.dart';
+import '../widgets/shell_actions.dart';
 import 'garage_sheets.dart';
 import 'modals.dart';
 import 'signs.dart';
@@ -465,9 +466,10 @@ class _AddButton extends StatelessWidget {
   const _AddButton({required this.tooltip, required this.onPressed});
 
   @override
-  Widget build(BuildContext context) => IconButton(
-        tooltip: tr(tooltip),
-        onPressed: onPressed,
-        icon: Icon(CupertinoIcons.add, color: context.palette.accent, size: 25),
+  Widget build(BuildContext context) => HeadButton(
+        size: 34,
+        icon: CupertinoIcons.add,
+        label: tooltip,
+        onTap: onPressed,
       );
 }

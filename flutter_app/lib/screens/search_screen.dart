@@ -7,6 +7,8 @@ import '../state/bike_store.dart';
 import '../theme.dart';
 import '../utils.dart';
 import '../widgets/ios_ui.dart';
+import 'parked.dart';
+import 'signs.dart';
 import 'garage_screens.dart';
 import 'language_screen.dart';
 import 'profile_screen.dart';
@@ -107,6 +109,18 @@ class _SearchScreenState extends State<SearchScreen> {
       title: 'Add expense',
       words: 'parking toll washing cost spend',
       open: actions.addExpense
+    ),
+    (
+      icon: Icons.currency_rupee_rounded,
+      title: 'Petrol budget',
+      words: 'limit month spend kharcha',
+      open: (c) => openBudget(c, store)
+    ),
+    (
+      icon: Icons.local_parking_rounded,
+      title: 'Take me to my bike',
+      words: 'parked parking where find kuthe',
+      open: (c) => pushPage(c, 'Your bike', ParkedScreen(store: store))
     ),
     (
       icon: CupertinoIcons.map_fill,

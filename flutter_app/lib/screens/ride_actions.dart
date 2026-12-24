@@ -169,6 +169,11 @@ class RideActions {
           : GpsTracker.placeName(from.lat, from.lng),
       to == null ? Future.value(null) : GpsTracker.placeName(to.lat, to.lng),
     ]);
+    if (to != null) {
+      // Known here at once, also without internet.
+      await store.keepParked(Parked(
+          lat: to.lat, lng: to.lng, at: '${body['at']}', place: places[1]));
+    }
     await store.sync
         .amend(entry, {'start_place': places[0], 'place': places[1]});
     // The start goes first, when it is still waiting.

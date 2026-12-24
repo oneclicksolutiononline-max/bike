@@ -6,7 +6,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../api_client.dart';
 import '../data/answer_cache.dart';
 import '../services/notification_service.dart';
+import '../services/reminders.dart';
 import '../services/sync_engine.dart';
+import '../services/vault.dart';
 import '../utils.dart';
 import 'plans.dart';
 
@@ -27,6 +29,35 @@ enum Freshness {
 
 /// [at] is when the server last confirmed the page, to the minute.
 typedef LiveStatus = ({Freshness state, DateTime? at});
+
+/// Where the bike was left.
+class Parked {
+  final double lat, lng;
+
+  /// When, in UTC.
+  final String at;
+  final String? place, note;
+  const Parked(
+      {required this.lat,
+      required this.lng,
+      required this.at,
+      this.place,
+      this.note});
+
+  static Parked? of(Object? j) {
+    if (j is! Map || j['lat'] is! num || j['lng'] is! num) return null;
+    String? word(Object? v) => '${v ?? ''}'.trim().isEmpty ? null : '$v'.trim();
+    return Parked(
+        lat: (j['lat'] as num).toDouble(),
+        lng: (j['lng'] as num).toDouble(),
+        at: '${j['at'] ?? ''}',
+        place: word(j['place']),
+        note: word(j['note']));
+  }
+
+  Map<String, dynamic> toJson() =>
+      {'lat': lat, 'lng': lng, 'at': at, 'place': place, 'note': note};
+}
 
 /// Groups of server data. Each tab shows one of them.
 enum DataSection { home, trips, money, reports, garage }
@@ -123,8 +154,39 @@ class BikeStore extends ChangeNotifier {
   Map get lifetime => (dash?['lifetime'] as Map?) ?? const {};
   Map<String, dynamic>? get openRide =>
       dash?['open_ride'] as Map<String, dynamic>?;
-  List get alerts => (dash?['alerts'] as List?) ?? [];
-  List get bikeAlerts => (dash?['bike_alerts'] as List?) ?? [];
+  List get alerts => [...?dash?['alerts'] as List?, ...signs];
+  List get bikeAlerts => [...?dash?['bike_alerts'] as List?, ...signs];
+
+  /// The petrol budget and the mileage of this bike, when they say something.
+  List<Map<String, dynamic>> get signs => [
+        for (final j in (dash?['signs'] as List?) ?? const [])
+          if (j is Map)
+            if (_signText(j) case (final title, final text)?)
+              {...j, 'title': title, 'subtitle': text}
+      ];
+
+  /// Null for a kind this version does not know.
+  static (String, String)? _signText(Map j) {
+    num n(String k) => (j[k] as num?) ?? 0;
+    final used = n('used_paise'), budget = n('budget_paise');
+    return switch (j['kind']) {
+      'budget' => (
+          'Petrol budget',
+          used > budget
+              ? '${Fmt.rsWhole(used - budget)} over ${Fmt.rsWhole(budget)}'
+              : '${Fmt.rsWhole(used)} of ${Fmt.rsWhole(budget)} used'
+        ),
+      'mileage' => (
+          'Mileage is down',
+          '${n('now_kmpl')} km/L instead of ${n('usual_kmpl')}'
+        ),
+      _ => null
+    };
+  }
+
+  int? get fuelBudgetPaise => (bike?['fuel_budget_paise'] as num?)?.toInt();
+  num get monthFuelPaise =>
+      ((dash?['month_summary'] as Map?)?['fuel_paise'] as num?) ?? 0;
 
   // ---------- Which alerts were read ----------
   /// The same alert counts as new again only when it gets more serious.
@@ -190,6 +252,47 @@ class BikeStore extends ChangeNotifier {
   Map<String, dynamic>? get lastTrip =>
       todaysTrips.firstOrNull ?? dash?['last_trip'] as Map<String, dynamic>?;
 
+  // ---------- Where the bike stands ----------
+  static const _kParked = 'mb_parked';
+
+  /// What this phone knows itself, which also works without internet.
+  Map<String, Parked> _parkedHere = {};
+
+  Future<void> _loadParked() async {
+    try {
+      final kept = (await SharedPreferences.getInstance()).getString(_kParked);
+      final text = kept == null ? null : await Vault.open(kept);
+      if (text == null) return;
+      _parkedHere = {
+        for (final e in (jsonDecode(text) as Map).entries)
+          if (Parked.of(e.value) case final spot?) '${e.key}': spot
+      };
+      _notify();
+    } catch (_) {}
+  }
+
+  Future<void> keepParked(Parked spot, {String? of}) async {
+    final id = of ?? bikeId;
+    if (id == null) return;
+    _parkedHere = {..._parkedHere, id: spot};
+    _notify();
+    await (await SharedPreferences.getInstance()).setString(
+        _kParked,
+        await Vault.seal(jsonEncode(
+            {for (final e in _parkedHere.entries) e.key: e.value.toJson()})));
+  }
+
+  /// Null during a trip, and when it has moved without anyone saying where to.
+  Parked? get parked {
+    if (openRide != null) return null;
+    final sent = Parked.of(dash?['parked']), mine = _parkedHere[bikeId];
+    if (mine == null) return sent;
+    if (sent != null) return sent.at.compareTo(mine.at) >= 0 ? sent : mine;
+    final last = lastTrip;
+    final moved = '${last?['end_at'] ?? last?['start_at'] ?? ''}';
+    return mine.at.compareTo(moved) >= 0 ? mine : null;
+  }
+
   /// How far the petrol left in the tank should last.
   double? get rangeKm {
     final ml = fuelAnalytics['estimated_fuel_ml'] as num?;
@@ -229,6 +332,7 @@ class BikeStore extends ChangeNotifier {
     bikeId = prefs.getString('mb_selected_bike');
     lastPurpose = prefs.getString('mb_last_purpose') ?? 'personal';
     await sync.refreshCounts();
+    unawaited(_loadParked());
     await refresh();
     startLive();
     unawaited(plans.load());
@@ -609,6 +713,9 @@ class BikeStore extends ChangeNotifier {
     if (dash != null && sig != _alertSignature) {
       _alertSignature = sig;
       await _tellAlerts();
+    }
+    if (dash?['upcoming'] case final List all) {
+      unawaited(NotificationService.remind(remindersFrom(all, DateTime.now())));
     }
   }
 

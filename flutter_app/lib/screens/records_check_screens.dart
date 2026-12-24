@@ -23,6 +23,8 @@ const _names = {
   'stop': 'Stop',
   'ride_start': 'Start trip',
   'trip_add': 'Trip',
+  'parked': 'Where the bike stands',
+  'budget': 'Petrol budget',
   'ride_close': 'End trip',
   'trip_end': 'End trip',
   'money': 'Expense',

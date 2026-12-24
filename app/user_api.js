@@ -185,6 +185,17 @@ const BACKUP_TABLES = ["bikes", "readings", "rides", "ride_jobs", "ride_expenses
 // ---------- One entry is saved once ----------
 // Requests that only change this person's records. They run as one transaction together with
 // the note that they were done, so a phone that lost the answer can safely ask again.
+/**
+ * Where the bike stands: the end of its last trip, or what was said by hand after that.
+ * Null when it has moved since without anyone knowing where to, such as by a trip added later.
+ */
+export function parkedAt(bike, last) {
+  const said = safeJsonParse(bike?.parked_json, null), ended = last?.id ? last.end_at || last.start_at : "";
+  if (said && said.at >= ended) return { ...said, by: "hand" };
+  if (!last?.id || last.end_lat === null || last.end_lat === undefined || last.end_lng === null) return null;
+  return { lat: last.end_lat, lng: last.end_lng, at: ended, place: last.end_place || null, note: null, by: "trip" };
+}
+
 const LEDGER = /^\/api\/(bikes|fuel|income|expenses|maintenance|documents|services|vendors|items|places|backup\/restore|rides\/(start|add)|rides\/[^/]+\/(close|stop|jobs|expenses|correct|sync-summary))(\/|$)/;
 
 class Refused extends Error {
@@ -955,6 +966,62 @@ function evaluateServiceStatus(svc, currentOdoM, today) {
 function shareLeft(pairs) {
   const known = pairs.filter(([left, every]) => left != null && every > 0).map(([left, every]) => Math.min(1, Math.max(0, left / every)));
   return known.length ? Math.min(...known) : null;
+}
+
+/**
+ * What comes due in the next thirteen months, so that the phone can remind of it by itself
+ * while My Bike is closed. A service counted in kilometres gets the day it is likely reached.
+ */
+async function buildUpcoming(env) {
+  const today = todayIst(), day = (n) => new Date(Date.parse(`${today}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10), last = day(395), out = [];
+  const { results: bikes } = await env.DB.prepare("SELECT * FROM bikes WHERE is_active = 1 ORDER BY created_at ASC").all();
+  for (const bike of bikes || []) {
+    const { results: papers } = await env.DB.prepare("SELECT id, title, expiry_date FROM documents WHERE bike_id = ? AND is_current = 1 AND expiry_status = 'known' AND expiry_date BETWEEN ? AND ?").bind(bike.id, today, last).all();
+    for (const d of papers || []) out.push({ id: d.id, kind: "document", title: d.title, bike_name: bike.name, date: d.expiry_date, about: false });
+    const { results: services } = await env.DB.prepare("SELECT * FROM service_schedules WHERE bike_id = ? AND status != 'completed'").bind(bike.id).all();
+    if (!services?.length) continue;
+    const odoM = await getCurrentOdoM(env, bike, await getLatestReading(env, bike.id));
+    const ridden = await env.DB.prepare("SELECT COALESCE(SUM(distance_m), 0) AS m, MIN(business_date) AS since FROM rides WHERE bike_id = ? AND status != 'open' AND business_date >= ?").bind(bike.id, day(-60)).first();
+    const perDay = ridden.since ? ridden.m / 1000 / Math.max(7, diffDays(ridden.since, today) + 1) : 0;
+    for (const s of services) {
+      const ev = evaluateServiceStatus(s, odoM, today);
+      const byKm = ev.km_left !== null && ev.km_left >= 0 && perDay >= 1 ? day(Math.min(9999, Math.ceil(ev.km_left / perDay))) : null;
+      const date = [s.due_date, byKm].filter(Boolean).sort()[0];
+      if (!date || date < today || date > last || (s.status === "snoozed" && s.snoozed_until > date)) continue;
+      out.push({ id: s.id, kind: "service", title: s.title, bike_name: bike.name, date, about: date === byKm && date !== s.due_date });
+    }
+  }
+  return out.sort((a, b) => a.date.localeCompare(b.date)).slice(0, 40);
+}
+
+/** Shorter than this a tank says little about the bike. */
+const TANK_SAYS_M = 80000;
+
+/**
+ * The newest full tank against the ones before it: { now, usual } when it took clearly more
+ * petrol than usual. Two of those before are needed, and it has to be a recent one.
+ */
+export function mileageDrop(cycles, today) {
+  const good = (cycles || []).filter((c) => c.distance_m >= TANK_SAYS_M && c.mileage_kmpl > 5 && c.mileage_kmpl < 150), last = good.at(-1);
+  if (good.length < 3 || last !== cycles.at(-1) || diffDays(last.end_date, today) > 45) return null;
+  const before = good.slice(0, -1).slice(-6).map((c) => c.mileage_kmpl).sort((a, b) => a - b), mid = before.length >> 1;
+  const usual = before.length % 2 ? before[mid] : (before[mid - 1] + before[mid]) / 2;
+  return last.mileage_kmpl <= usual * 0.85 ? { now: Math.round(last.mileage_kmpl), usual: Math.round(usual), since: last.end_date } : null;
+}
+
+/**
+ * Things worth a word that are nobody's appointment. Versions of the app before 3.13 do not know
+ * them, so they are not among the alerts.
+ */
+function signsOf(bike, fuelPaise, month, cycles, today) {
+  const out = [], budget = bike.fuel_budget_paise, base = { bike_id: bike.id, bike_name: bike.name };
+  if (budget > 0 && fuelPaise >= budget * 0.8) {
+    const over = fuelPaise > budget;
+    out.push({ ...base, id: `budget_${bike.id}_${month}`, kind: "budget", severity: over ? "error" : "warning", used_paise: fuelPaise, budget_paise: budget });
+  }
+  const drop = mileageDrop(cycles, today);
+  if (drop) out.push({ ...base, id: `mileage_${bike.id}_${drop.since}`, kind: "mileage", severity: "warning", now_kmpl: drop.now, usual_kmpl: drop.usual, since: drop.since });
+  return out;
 }
 
 async function buildAlerts(env, filterBikeId = null) {
@@ -2080,6 +2147,34 @@ async function respond(request, env, strict = false) {
         return jsonRes(resp, 201);
       }
 
+      // Where the bike was left, said by hand: the place itself, or only a word about it.
+      if (/^\/api\/bikes\/[^/]+\/parked$/.test(path) && method === "PUT") {
+        const id = path.split("/")[3], body = await request.json();
+        const bike = await env.DB.prepare("SELECT id, parked_json FROM bikes WHERE id = ?").bind(id).first();
+        if (!bike) return errRes("This bike is not in your account.", 404);
+        const lat = parseNum(body.lat), lng = parseNum(body.lng), at = new Date(body.at || Date.now());
+        if (lat === null || lng === null || Math.abs(lat) > 90 || Math.abs(lng) > 180) return errRes("Say where the bike is.");
+        if (Number.isNaN(at.getTime()) || at.getTime() > Date.now() + 6e5) return errRes("Check the time.");
+        const word = (v, n) => (typeof v === "string" && v.trim() ? v.trim().slice(0, n) : null);
+        const parked = { lat, lng, at: at.toISOString(), place: word(body.place, 160), note: word(body.note, 120) };
+        // What a phone without internet said late does not replace what is newer.
+        const was = safeJsonParse(bike.parked_json, null);
+        if (!was || was.at <= parked.at) {
+          await env.DB.prepare("UPDATE bikes SET parked_json = ?, updated_at = ? WHERE id = ?").bind(JSON.stringify(parked), nowIso(), id).run();
+        }
+        return jsonRes({ ok: true, parked: !was || was.at <= parked.at ? parked : was });
+      }
+
+      // What petrol may cost in a month; nothing takes the limit away.
+      if (/^\/api\/bikes\/[^/]+\/budget$/.test(path) && method === "PUT") {
+        const id = path.split("/")[3], { rs } = await request.json(), none = rs === null || rs === undefined || rs === "";
+        const paise = none ? null : rsToPaise(rs);
+        if (!none && !(paise >= 100 && paise <= 1e8)) return errRes("Enter an amount for a month.");
+        const r = await env.DB.prepare("UPDATE bikes SET fuel_budget_paise = ?, updated_at = ? WHERE id = ?").bind(paise, nowIso(), id).run();
+        if (!r.meta?.changes) return errRes("This bike is not in your account.", 404);
+        return jsonRes({ ok: true, fuel_budget_paise: paise });
+      }
+
       if (path.startsWith("/api/bikes/") && method === "PUT") {
         const id = path.split("/")[3];
         const existing = await env.DB.prepare("SELECT * FROM bikes WHERE id = ?").bind(id).first();
@@ -2133,11 +2228,12 @@ async function respond(request, env, strict = false) {
       // ---------- Dashboard (Home / आज tab) ----------
       if (path === "/api/dashboard" && method === "GET") {
         const today = todayIst();
-        const [bikes, alerts, ai, conflicts] = await Promise.all([
+        const [bikes, alerts, ai, conflicts, upcoming] = await Promise.all([
           env.part("bikes", ["*|bikes|*"], async () => (await env.DB.prepare("SELECT * FROM bikes WHERE is_active = 1 ORDER BY created_at ASC").all()).results || []),
           env.part("alerts", ALERT_DEPS, () => buildAlerts(env)),
           env.part("ai", ["-|config|*", "-|integrations|*", DAY], () => getAiQuota(env)),
           env.part("conflicts", ["-|conflicts|*"], async () => (await env.DB.prepare("SELECT COUNT(*) AS cnt FROM sync_conflicts WHERE resolved = 0").first())?.cnt || 0),
+          env.part("upcoming", ALERT_DEPS, () => buildUpcoming(env)),
         ]);
         if (bikes.length === 0) {
           return jsonRes({ ok: true, bikes: [], selected_bike: null, alerts, alert_count: alerts.length, open_conflicts_count: conflicts, ai, today });
@@ -2168,7 +2264,7 @@ async function respond(request, env, strict = false) {
           }),
           of("today", "rides", monthPrefix, "SELECT * FROM rides WHERE bike_id = ? AND business_date = ? ORDER BY start_at DESC, id DESC", { all: true, args: [today], day: true })
             .then(tripRows),
-          of("last", "rides", "*", "SELECT id, business_date, end_place FROM rides WHERE bike_id = ? AND status != 'open' ORDER BY start_at DESC LIMIT 1"),
+          of("last", "rides", "*", "SELECT id, business_date, end_place, start_at, end_at, end_lat, end_lng FROM rides WHERE bike_id = ? AND status != 'open' ORDER BY start_at DESC LIMIT 1"),
           inMonth("m-rides", "rides", "SELECT COALESCE(SUM(CASE WHEN status != 'open' THEN distance_m END), 0) AS total_m, COUNT(CASE WHEN status != 'open' THEN 1 END) AS cnt FROM rides"),
           inMonth("m-fuel", "fuel", "SELECT COALESCE(SUM(amount_paise), 0) AS amt, COALESCE(SUM(qty_ml), 0) AS qty FROM fuel_logs"),
           inMonth("m-maint", "bills", "SELECT COALESCE(SUM(total_paise), 0) AS amt FROM maintenance_bills"),
@@ -2214,6 +2310,7 @@ async function respond(request, env, strict = false) {
           // Whatever month is open in Trips.
           today_trips: todayRides,
           last_trip: lastTrip.id ? lastTrip : null,
+          parked: place.open ? null : parkedAt(bike, lastTrip),
           total_gps_m: totalGpsM,
           virtual_odo_m: virtualOdoM,
           open_ride: place.open,
@@ -2238,6 +2335,8 @@ async function respond(request, env, strict = false) {
           fuel_analytics: fuelAnalytics,
           bike_alerts: bikeAlerts,
           alerts,
+          upcoming,
+          signs: signsOf(bike, monthFuel.amt, monthPrefix, fuelAnalytics.cycles, today),
           alert_count: alerts.length,
           open_conflicts_count: conflicts,
           recent_activity: activity,

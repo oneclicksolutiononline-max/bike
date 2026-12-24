@@ -203,6 +203,7 @@ class _MyBikeNativeAppState extends State<MyBikeNativeApp> {
     await _api.send('POST', '/api/auth/logout');
     await _api.clearSession();
     await _account.clear();
+    await NotificationService.forgetReminders();
     await AppLock.reset();
     if (mounted) _to(_Stage.signedOut);
   }

@@ -5,7 +5,7 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
 import worker, { UserData } from "../worker.js";
-import { handleUserRequest, hashPin } from "../user_api.js";
+import { handleUserRequest, hashPin, mileageDrop } from "../user_api.js";
 import { USER_SCHEMA } from "../user_schema.js";
 import { Lru, SYNC_SCHEMA } from "../sync.js";
 import { SHARE_SCHEMA } from "../shares.js";
@@ -1485,4 +1485,91 @@ test("the update popup says what is new in this very version, in every language"
   assert.deepEqual(Object.keys(notes), ["en", "hi", "mr", "ur"]);
   assert.ok(lines[0].length >= 1 && lines.every((l) => l.length === lines[0].length && l.every(Boolean)));
   assert.equal(new Set(lines.map((l) => l[0])).size, 4);
+});
+
+test("the bike stands where its trip ended, or where it was said to stand after that", async () => {
+  const made = await setupEnv(), { env } = made;
+  const cookie = await authCookie(env), bikeId = await bikeWith(env, cookie), other = (await newPerson(made, "someone@example.com")).cookie;
+  const parked = async () => (await callApi(env, "GET", `/api/dashboard?bike_id=${bikeId}`, { cookie })).json.parked;
+  const say = (body, by = cookie) => callApi(env, "PUT", `/api/bikes/${bikeId}/parked`, { cookie: by, body });
+  const ago = (min) => new Date(Date.now() - min * 6e4).toISOString();
+  assert.equal(await parked(), null);
+  for (const wrong of [{}, { lat: 18.5 }, { lat: 118, lng: 73 }, { lat: 18.5, lng: 73.8, at: "x" }, { lat: 18.5, lng: 73.8, at: ago(-60) }]) assert.equal((await say(wrong)).status, 400);
+  assert.equal((await say({ lat: 18.5, lng: 73.8 }, other)).status, 404, "nobody else's bike");
+
+  const start = await callApi(env, "POST", "/api/rides/start", { cookie, body: { bike_id: bikeId, client_ride_id: "park-1", at: ago(40) } });
+  assert.equal(start.status, 201, start.text);
+  assert.equal(await parked(), null, "nowhere during a trip");
+  const end = await callApi(env, "POST", `/api/rides/${start.json.ride.id}/close`, { cookie, body: { gps_distance_m: 5200, end_lat: 18.59, end_lng: 73.74, place: "Hinjawadi", at: ago(20) } });
+  assert.equal(end.status, 200, end.text);
+  const p = await parked();
+  assert.deepEqual([p.lat, p.lng, p.place, p.by, p.note], [18.59, 73.74, "Hinjawadi", "trip", null]);
+
+  // Said by hand: the floor, on the same place.
+  assert.equal((await say({ lat: 18.59, lng: 73.74, place: "Hinjawadi", note: "  Basement 2, pillar 14 ", at: ago(15) })).json.parked.note, "Basement 2, pillar 14");
+  assert.equal((await parked()).note, "Basement 2, pillar 14");
+  // Older news that arrives late changes nothing.
+  assert.equal((await say({ lat: 1, lng: 1, at: ago(30) })).json.parked.lat, 18.59);
+  assert.equal((await parked()).lat, 18.59);
+  // It moved, and nobody knows where to.
+  assert.equal((await callApi(env, "POST", "/api/rides/add", { cookie, body: { bike_id: bikeId, distance_km: 3, at: ago(1) } })).status, 201);
+  assert.equal(await parked(), null);
+});
+
+test("what comes due is told ahead, also a service counted in kilometres", async () => {
+  const { env, db } = await setupEnv();
+  const cookie = await authCookie(env), bikeId = await bikeWith(env, cookie);
+  const day = (n) => new Date(Date.now() + 5.5 * 3600e3 + n * 864e5).toISOString().slice(0, 10);
+  const doc = (title, expiry_date) => callApi(env, "POST", "/api/documents", { cookie, body: { bike_id: bikeId, doc_type: "PUC", title, expiry_date } });
+  assert.ok((await doc("PUC certificate", day(40))).json.ok);
+  assert.ok((await doc("Old paper", day(-3))).json.ok);
+  assert.ok((await doc("Far away", day(900))).json.ok);
+  const upcoming = async () => (await callApi(env, "GET", `/api/dashboard?bike_id=${bikeId}`, { cookie })).json.upcoming;
+  const own = (await upcoming()).filter((x) => x.kind === "document");
+  assert.deepEqual(own.map((x) => [x.title, x.date, x.about]), [["PUC certificate", day(40), false]]);
+
+  // 100 km left at about 10 km a day.
+  db.prepare("DELETE FROM service_schedules").run();
+  const odo = (await callApi(env, "GET", `/api/dashboard?bike_id=${bikeId}`, { cookie })).json.current_odo_m;
+  assert.ok((await callApi(env, "POST", "/api/services", { cookie, body: { bike_id: bikeId, title: "Engine oil", due_odo_km: odo / 1000 + 170 } })).json.ok);
+  assert.equal((await upcoming()).filter((x) => x.kind === "service").length, 0, "without trips no day is made up");
+  assert.equal((await callApi(env, "POST", "/api/rides/add", { cookie, body: { bike_id: bikeId, distance_km: 70, at: new Date().toISOString() } })).status, 201);
+  const oil = (await upcoming()).find((x) => x.kind === "service");
+  assert.equal(oil.about, true);
+  assert.equal(oil.date, day(10));
+  // Done or taken away, it is not told any more.
+  await callApi(env, "DELETE", `/api/services/${oil.id}`, { cookie });
+  assert.equal((await upcoming()).some((x) => x.id === oil.id), false);
+});
+
+test("the petrol budget of a month says when it is nearly used and when it is over", async () => {
+  const made = await setupEnv(), { env } = made, cookie = await authCookie(env), bikeId = await bikeWith(env, cookie);
+  const signs = async () => (await callApi(env, "GET", `/api/dashboard?bike_id=${bikeId}`, { cookie })).json.signs.filter((x) => x.kind === "budget");
+  const limit = (rs, by = cookie) => callApi(env, "PUT", `/api/bikes/${bikeId}/budget`, { cookie: by, body: { rs } });
+  const fill = (rs) => callApi(env, "POST", "/api/fuel", { cookie, body: { bike_id: bikeId, qty_l: rs / 100, rate: 100 } });
+  assert.equal((await fill(700)).status, 201);
+  assert.deepEqual(await signs(), [], "no budget, no word");
+  for (const wrong of ["x", 0, -5, 1e9]) assert.equal((await limit(wrong)).status, 400, String(wrong));
+  assert.equal((await limit(1000, (await newPerson(made, "b@example.com")).cookie)).status, 404);
+  assert.equal((await limit(1000)).json.fuel_budget_paise, 100000);
+  assert.deepEqual(await signs(), []);
+  await fill(100);
+  assert.deepEqual((await signs()).map((x) => [x.severity, x.used_paise, x.budget_paise]), [["warning", 80000, 100000]]);
+  await fill(200);
+  assert.equal((await signs())[0].severity, "warning", "exactly used up is not over it");
+  await fill(10);
+  assert.equal((await signs())[0].severity, "error");
+  assert.equal((await limit(null)).json.fuel_budget_paise, null);
+  assert.deepEqual(await signs(), []);
+});
+
+test("a drop in mileage is only said when it is one", () => {
+  const tank = (kmpl, end_date, km = 300) => ({ mileage_kmpl: kmpl, end_date, distance_m: km * 1000 }), today = "2026-12-24";
+  const usual = [tank(55, "2026-09-01"), tank(57, "2026-10-01"), tank(54, "2026-11-01")];
+  assert.deepEqual(mileageDrop([...usual, tank(45, "2026-12-20")], today), { now: 45, usual: 55, since: "2026-12-20" });
+  assert.equal(mileageDrop([...usual, tank(50, "2026-12-20")], today), null, "a little less is nothing");
+  assert.equal(mileageDrop([tank(55, "2026-11-01"), tank(40, "2026-12-20")], today), null, "too little to compare with");
+  assert.equal(mileageDrop([...usual, tank(30, "2026-12-20", 40)], today), null, "a short tank says little");
+  assert.equal(mileageDrop([...usual, tank(45, "2026-10-20")], today), null, "long ago");
+  assert.equal(mileageDrop([], today), null);
 });

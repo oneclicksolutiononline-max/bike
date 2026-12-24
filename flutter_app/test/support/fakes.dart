@@ -21,6 +21,10 @@ class FakeApi extends BikeApi {
   final List<String> requests = [];
   final List<String> writes = [];
   num latestOdoM = 24863400;
+
+  /// Where the server says the bike stands.
+  Map<String, dynamic>? parked;
+  List<Map<String, dynamic>> signs = const [];
   Map<String, dynamic>? openRide;
 
   /// A lent vehicle, as Home and as the live page of it get it.
@@ -457,6 +461,8 @@ class FakeApi extends BikeApi {
         'today': indiaToday(),
         'today_trips': todayTrips,
         'last_trip': todayTrips.first,
+        'parked': parked,
+        'signs': signs,
         'today_income_paise': 61400,
         'lifetime': {
           'since': ymd(-90),

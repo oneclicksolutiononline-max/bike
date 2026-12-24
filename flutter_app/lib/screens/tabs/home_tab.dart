@@ -23,10 +23,12 @@ import '../garage_screens.dart';
 import '../garage_sheets.dart';
 import '../lend.dart';
 import '../modals.dart';
+import '../parked.dart';
 import '../ride_actions.dart';
 import '../riding_view.dart';
 import '../route_screen.dart';
 import '../search_screen.dart';
+import '../signs.dart';
 import '../where_to_screen.dart';
 import '../../widgets/words.dart';
 import '../../l10n/tongue.dart';
@@ -363,6 +365,7 @@ class _HomeTabState extends State<HomeTab> {
     final pct = (fa['estimated_fuel_percent'] as num?)?.toDouble();
     final cards = [
       _whereTo(context),
+      ParkedCard(store: store, at: _at),
       _map(context),
       _next(context, l),
       _money(context),
@@ -754,18 +757,27 @@ class _HomeTabState extends State<HomeTab> {
   Widget _dueCard(BuildContext context, Map a) {
     final p = context.palette;
     final doc = a['kind'] == 'document';
+    final sign = a['kind'] == 'budget' || a['kind'] == 'mileage';
     final late = a['severity'] == 'error';
     final color = late
         ? BikeColors.danger
         : doc
             ? const Color(0xFF2F6F8F)
             : const Color(0xFFE04710);
-    final life = (a['life'] as num?)?.toDouble();
+    final budget = (a['budget_paise'] as num?) ?? 0;
+    final life = budget > 0
+        ? 1 - ((a['used_paise'] as num?) ?? 0) / budget
+        : (a['life'] as num?)?.toDouble();
     return Panel(
       padding: const EdgeInsets.all(14),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
-          _tile(doc ? CupertinoIcons.doc_fill : CupertinoIcons.wrench_fill,
+          _tile(
+              sign
+                  ? signIcon(a['kind'])
+                  : doc
+                      ? CupertinoIcons.doc_fill
+                      : CupertinoIcons.wrench_fill,
               color),
           const SizedBox(width: 12),
           Expanded(
@@ -801,11 +813,17 @@ class _HomeTabState extends State<HomeTab> {
         const Spacer(),
         OutlinedButton(
           style: OutlinedButton.styleFrom(minimumSize: const Size(64, 44)),
-          onPressed: () => doc
-              ? openDocumentSheet(context, store)
-              : completeService(
-                  context, store, '${a['ref_id']}', '${a['title']}'),
-          child: Text(doc ? 'Add new one' : 'Mark as done'),
+          onPressed: () => sign
+              ? openSign(context, store, a)
+              : doc
+                  ? openDocumentSheet(context, store)
+                  : completeService(
+                      context, store, '${a['ref_id']}', '${a['title']}'),
+          child: Text(sign
+              ? (budget > 0 ? 'Change the budget' : 'What to look at')
+              : doc
+                  ? 'Add new one'
+                  : 'Mark as done'),
         ),
       ]),
     );
@@ -892,6 +910,22 @@ class _HomeTabState extends State<HomeTab> {
               ),
           ]),
         ),
+        if (!_soFar)
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton(
+                style: TextButton.styleFrom(
+                    minimumSize: const Size(0, 44),
+                    padding: EdgeInsets.zero,
+                    textStyle: const TextStyle(
+                        fontFamily: BikeTheme.fontFamily,
+                        fontSize: Type.small,
+                        fontWeight: FontWeight.w600)),
+                onPressed: () => openBudget(context, store),
+                child: Text(store.fuelBudgetPaise == null
+                    ? 'Set a petrol budget'
+                    : 'Petrol: ${Fmt.rsWhole(store.monthFuelPaise)} of ${Fmt.rsWhole(store.fuelBudgetPaise)} used')),
+          ),
         if (_soFar && all['since'] != null) ...[
           const SizedBox(height: 12),
           Text(

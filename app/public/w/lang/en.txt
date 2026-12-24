@@ -1654,3 +1654,52 @@ The heading stays in its place while you scroll
 Rode without starting the trip? Tap here and enter the km. Petrol and cost are worked out, and you can add a remark.
 Type two letters or say the place, and it is found. Home, Work and the nearest petrol are one tap away.
 It is up here now. Your details, your bike and all settings are in it, as before. Tap it.
+Take me to my bike
+Your bike is {} away
+Saved: it is here
+Remark saved
+Finding GPS. Try again in a moment.
+Floor, pillar or gate
+Not known where your bike is
+After a trip its place is kept here by itself. You can also say it now.
+The bike stands here now
+You are beside it
+in a straight line
+Walk there with Google Maps
+Where the bike stands
+{} is probably due soon
+{} ends today
+{} ends tomorrow
+{} ends in {#} days
+{} is due today
+{} is due in {#} days
+Open My Bike to see it.
+Petrol budget
+My Bike tells you when four fifths of it are used, and when it is over.
+Petrol for a month
+{} used this month
+Enter an amount for a month.
+Budget saved
+Budget removed
+Remove the budget
+Change the budget
+Set a petrol budget
+Petrol: {} of {} used
+{} of {} used
+{} over {}
+Mileage is down
+{} km/L instead of {}
+What to look at
+The last full tank gave {} km a litre. Usually it is {}. Look at these, the easiest first:
+Air in the tyres
+Soft tyres take the most petrol
+Air filter
+Clean it, or change it when it is dark
+Chain
+Clean, oiled, neither tight nor loose
+Brakes
+The wheel should turn freely by hand
+Spark plug and engine oil
+At the garage, with the next service
+Much city traffic, a passenger or a different pump can also be the reason. If the next tank is as low, go to the garage.
+Say where the bike is.

@@ -10,6 +10,7 @@ import '../widgets/cockpit.dart';
 import '../widgets/ios_ui.dart';
 import 'garage_sheets.dart';
 import 'modals.dart';
+import 'signs.dart';
 import '../widgets/words.dart';
 import '../l10n/tongue.dart';
 import 'plan_screens.dart' show allow;
@@ -17,9 +18,14 @@ import 'plan_screens.dart' show allow;
 /// List row for one alert; opens the page where it can be dealt with.
 Widget alertTile(BuildContext context, BikeStore store, Map a) {
   final isDoc = a['kind'] == 'document';
+  final sign = a['kind'] == 'budget' || a['kind'] == 'mileage';
   final sev = '${a['severity']}';
   return RowTile(
-    icon: isDoc ? CupertinoIcons.doc_fill : CupertinoIcons.wrench_fill,
+    icon: sign
+        ? signIcon(a['kind'])
+        : isDoc
+            ? CupertinoIcons.doc_fill
+            : CupertinoIcons.wrench_fill,
     color: switch (sev) {
       'error' => BikeColors.red,
       'warning' => BikeColors.orange,
@@ -29,9 +35,11 @@ Widget alertTile(BuildContext context, BikeStore store, Map a) {
     subtitle: '${a['subtitle']}',
     subtitleColor: sev == 'info' ? null : severityColor(context, sev),
     chevron: true,
-    onTap: () => isDoc
-        ? pushPage(context, 'Documents', DocumentsScreen(store: store))
-        : pushPage(context, 'Service', ServicesScreen(store: store)),
+    onTap: () => sign
+        ? openSign(context, store, a)
+        : isDoc
+            ? pushPage(context, 'Documents', DocumentsScreen(store: store))
+            : pushPage(context, 'Service', ServicesScreen(store: store)),
   );
 }
 

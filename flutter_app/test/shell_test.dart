@@ -409,6 +409,110 @@ void main() {
     app.gps.dispose();
   });
 
+  testWidgets('away from the bike, Home knows where it stands and leads there',
+      (t) async {
+    final opened = <String>[];
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        const MethodChannel('com.mybike.my_bike/updater'), (c) async {
+      opened.add('${c.arguments}');
+      return true;
+    });
+    // The phone is at 18.5, 73.8 (see mockPlugins).
+    final app = await _open(
+        t,
+        FakeApi()
+          ..parked = {
+            'lat': 18.51,
+            'lng': 73.8,
+            'at': '2026-12-23T09:00:00.000Z',
+            'place': 'Hinjawadi',
+            'note': 'Pillar 14',
+          });
+    final card = find.text('Your bike is 1.1 km away');
+    await Scrollable.ensureVisible(t.element(card), alignment: .5);
+    await t.pumpAndSettle();
+    await t.tap(card);
+    await t.pumpAndSettle();
+    expect(find.textContaining('Pillar 14').hitTestable(), findsWidgets);
+    expect(find.text('1.1 km'), findsOneWidget);
+    await t.ensureVisible(find.text('Walk there with Google Maps'));
+    await t.tap(find.text('Walk there with Google Maps'));
+    await t.pumpAndSettle();
+    expect(Uri.decodeFull(opened.single), contains('destination=18.51,73.8'));
+    expect(opened.single, contains('travelmode=walking'));
+
+    // Another floor: kept with the place, on the server too.
+    await t.ensureVisible(find.text('Remark'));
+    await t.tap(find.text('Remark'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField).last, 'Basement 2');
+    await t.tap(find.text('Save'));
+    await t.pumpAndSettle();
+    final sent = app.api.bodies['/api/bikes/bike_1/parked']!;
+    expect([sent['lat'], sent['note']], [18.51, 'Basement 2']);
+    expect(find.textContaining('Basement 2').hitTestable(), findsWidgets);
+    await t.pump(const Duration(seconds: 3));
+    await t.pumpWidget(const SizedBox());
+    app.gps.dispose();
+  });
+
+  testWidgets('a petrol budget and a drop in mileage are said on Home',
+      (t) async {
+    final app = await _open(
+        t,
+        FakeApi()
+          ..signs = [
+            {
+              'id': 'mileage_1',
+              'kind': 'mileage',
+              'severity': 'warning',
+              'bike_name': 'Shine 125',
+              'now_kmpl': 45,
+              'usual_kmpl': 55
+            },
+            {
+              'id': 'budget_1',
+              'kind': 'budget',
+              'severity': 'error',
+              'bike_name': 'Shine 125',
+              'used_paise': 210000,
+              'budget_paise': 200000
+            },
+            {'id': 'new_1', 'kind': 'something_later', 'severity': 'error'},
+          ]);
+    Future<void> tap(String text) async {
+      await t.scrollUntilVisible(find.text(text), 200,
+          scrollable: find.byType(Scrollable).hitTestable().first);
+      await Scrollable.ensureVisible(t.element(find.text(text)), alignment: .5);
+      await t.pumpAndSettle();
+      await t.tap(find.text(text).hitTestable());
+      await t.pumpAndSettle();
+    }
+
+    await t.tap(find.byTooltip('Alerts'));
+    await t.pumpAndSettle();
+    expect(find.text('45 km/L instead of 55'), findsOneWidget);
+    expect(find.text('₹100 over ₹2,000'), findsOneWidget);
+    await t.tap(find.text('Mileage is down'));
+    await t.pumpAndSettle();
+    expect(find.text('Air in the tyres'), findsOneWidget);
+    Navigator.of(t.element(find.text('Air in the tyres'))).pop();
+    await t.pumpAndSettle();
+    await _back(t);
+
+    await tap('Set a petrol budget');
+    await t.tap(find.text('Save'));
+    await t.pump();
+    expect(app.api.bodies, isNot(contains('/api/bikes/bike_1/budget')));
+    await t.enterText(find.byKey(const ValueKey('budget_rs')), '2500');
+    await t.tap(find.text('Save'));
+    await t.pumpAndSettle();
+    expect(app.api.bodies['/api/bikes/bike_1/budget'], {'rs': 2500});
+    await t.pump(const Duration(seconds: 3));
+    await t.pumpWidget(const SizedBox());
+    app.gps.dispose();
+  });
+
   testWidgets('a forgotten trip needs only its kilometres', (t) async {
     final app = await _open(t);
     await t.tap(find.text('Forgot to start?'));

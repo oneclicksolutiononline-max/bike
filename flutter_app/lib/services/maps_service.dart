@@ -263,6 +263,14 @@ class MapsService {
               {'api': '1', 'query': what}).toString()
           : 'https://www.google.com/maps/search/${Uri.encodeComponent(what)}/@$lat,$lng,14z');
 
+  /// The way on foot, in the Google Maps app.
+  static Future<void> walkTo(double lat, double lng) =>
+      UpdaterService.openExternalUrl(Uri.https('www.google.com', '/maps/dir/', {
+        'api': '1',
+        'destination': '$lat,$lng',
+        'travelmode': 'walking',
+      }).toString());
+
   /// Turn-by-turn directions in the Google Maps app.
   static Future<void> openGoogleMaps(Place to) =>
       UpdaterService.openExternalUrl(Uri.https('www.google.com', '/maps/dir/', {

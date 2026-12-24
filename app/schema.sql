@@ -29,6 +29,8 @@ CREATE TABLE IF NOT EXISTS bikes (
   default_fuel_price_paise INTEGER,
   virtual_odo_base_m INTEGER,
   owner_id TEXT NOT NULL DEFAULT 'owner',
+  parked_json TEXT,
+  fuel_budget_paise INTEGER,
   is_active INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL

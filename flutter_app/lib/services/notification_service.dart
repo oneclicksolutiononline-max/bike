@@ -1,6 +1,11 @@
+import 'dart:convert';
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:timezone/timezone.dart' as tz;
 import '../l10n/tongue.dart';
+import 'reminders.dart';
 
 /// Native Android notifications for due/overdue service & expiring RC/PUC/Insurance.
 class NotificationService {
@@ -15,18 +20,73 @@ class NotificationService {
     const android = AndroidInitializationSettings('@drawable/ic_stat_bike');
     await _plugin.initialize(const InitializationSettings(android: android),
         onDidReceiveNotificationResponse: (r) {
-      if (r.id == _alerts) tapped.value++;
+      if (_ours(r.id)) tapped.value++;
     });
     _ready = true;
     // My Bike was opened by that tap.
     final by = await _plugin.getNotificationAppLaunchDetails();
     if (by?.didNotificationLaunchApp == true &&
-        by?.notificationResponse?.id == _alerts) {
+        _ours(by?.notificationResponse?.id)) {
       tapped.value++;
     }
   }
 
   static const _alerts = 1001;
+
+  /// Reminders set for later have the numbers from here on.
+  static const _later = 3000;
+  static bool _ours(int? id) => id == _alerts || (id ?? 0) >= _later;
+
+  static NotificationDetails get _look => NotificationDetails(
+        android: AndroidNotificationDetails(
+          'bike_alerts',
+          tr('Bike Alerts'),
+          channelDescription: tr('Service due and document expiry reminders'),
+          importance: Importance.high,
+          priority: Priority.high,
+        ),
+      );
+
+  static const _kSet = 'mb_reminders';
+
+  /// Hands the phone what to remind of while My Bike is closed. The phone keeps
+  /// it over a restart. Nothing is done when nothing has changed.
+  static Future<void> remind(List<Reminder> all) async {
+    if (!_ready) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final mark = sha256
+          .convert(utf8.encode([
+            for (final r in all)
+              '${r.at.millisecondsSinceEpoch} ${r.title} ${r.body}'
+          ].join('\n')))
+          .toString();
+      if (prefs.getString(_kSet) == mark) return;
+      await forgetReminders();
+      for (final (i, r) in all.indexed) {
+        await _plugin.zonedSchedule(_later + i, r.title, r.body,
+            tz.TZDateTime.from(r.at, tz.UTC), _look,
+            // To the minute does not matter, and needs no permission.
+            androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+            uiLocalNotificationDateInterpretation:
+                UILocalNotificationDateInterpretation.absoluteTime);
+      }
+      await prefs.setString(_kSet, mark);
+    } catch (_) {
+      // Tried again with the next answer from the server.
+    }
+  }
+
+  /// For signing out: nothing about this person's vehicle appears any more.
+  static Future<void> forgetReminders() async {
+    if (!_ready) return;
+    try {
+      for (final p in await _plugin.pendingNotificationRequests()) {
+        if (p.id >= _later) await _plugin.cancel(p.id);
+      }
+      await (await SharedPreferences.getInstance()).remove(_kSet);
+    } catch (_) {}
+  }
 
   /// Takes the notification away, and with it the dot on the app's icon.
   static Future<void> clearAlerts() async {
@@ -47,15 +107,7 @@ class NotificationService {
           ? '1 bike alert needs attention'
           : '${urgent.length} bike alerts need attention'),
       '${tr('${top['title']}')} — ${tr('${top['subtitle']}')}',
-      NotificationDetails(
-        android: AndroidNotificationDetails(
-          'bike_alerts',
-          tr('Bike Alerts'),
-          channelDescription: tr('Service due and document expiry reminders'),
-          importance: Importance.high,
-          priority: Priority.high,
-        ),
-      ),
+      _look,
     );
   }
 }

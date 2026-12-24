@@ -109,6 +109,7 @@ class Account extends ChangeNotifier {
       'mb_last_purpose',
       'mb_last_mode',
       'mb_recent_searches',
+      'mb_parked',
     ]) {
       await prefs.remove(k);
     }

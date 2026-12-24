@@ -31,6 +31,8 @@ import '../../services/home_widget.dart';
 import '../about_screen.dart';
 import '../crash_help.dart';
 import '../delete_screen.dart';
+import '../legal_screen.dart';
+import '../report_screen.dart';
 import '../people.dart';
 
 /// The person first, then their bike and papers, then the app's settings.
@@ -430,6 +432,15 @@ class _ProfileTabState extends State<ProfileTab> {
                 onTap: () =>
                     pushPage(context, 'About My Bike', const AboutScreen()))),
         GuideTarget(
+            id: 'row_report',
+            child: RowTile(
+                icon: CupertinoIcons.chat_bubble_text,
+                title: 'Report a problem',
+                subtitle: 'Or say what you would like',
+                chevron: true,
+                onTap: () => pushPage(
+                    context, 'Report a problem', ReportScreen(store: store)))),
+        GuideTarget(
             id: 'row_guide',
             child: RowTile(
                 icon: CupertinoIcons.sparkles,
@@ -485,6 +496,14 @@ class _ProfileTabState extends State<ProfileTab> {
                         account: account,
                         onFresh: widget.onFresh ?? store.refresh,
                         onGone: widget.onLogout)))),
+        GuideTarget(
+            id: 'row_legal',
+            child: RowTile(
+                icon: CupertinoIcons.shield,
+                title: 'Privacy and terms',
+                chevron: true,
+                onTap: () => pushPage(
+                    context, 'Privacy and terms', const LegalScreen()))),
       ]),
       if (account.isAdmin)
         Section(

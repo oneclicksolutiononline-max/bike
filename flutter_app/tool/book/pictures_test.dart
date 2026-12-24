@@ -18,6 +18,7 @@ import 'package:my_bike/services/lent_link.dart';
 import 'package:my_bike/services/share_app.dart';
 import 'package:my_bike/theme.dart';
 import 'package:my_bike/widgets/ride_map.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import '../../test/support/app.dart';
 import '../../test/support/fakes.dart';
 import 'map.dart';
@@ -296,6 +297,11 @@ final Map<String, Future<void> Function(_Tour)> _pictures = {
   'phones': (u) => u.row('Signed-in phones'),
   'backup': (u) => u.row('Backup and restore'),
   'delete': (u) => u.row('Delete my data'),
+  'legal': (u) => u.row('Privacy and terms'),
+  'report': (u) async {
+    u.app.api.feedback = true;
+    await u.row('Report a problem');
+  },
   'delete_sure': (u) async {
     await u.row('Delete my data');
     await u.show('Start afresh', at: .6);
@@ -434,7 +440,20 @@ void main() {
     await _font('packages/cupertino_icons/CupertinoIcons',
         ['${icons.path}/assets/CupertinoIcons.ttf']);
   });
-  setUp(mockPlugins);
+  setUp(() {
+    mockPlugins();
+    // ignore: invalid_use_of_visible_for_testing_member
+    PackageInfo.setMockInitialValues(
+        appName: 'My Bike',
+        packageName: 'x',
+        version: const String.fromEnvironment('APP'),
+        buildNumber: '1',
+        buildSignature: '');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+            const MethodChannel('com.mybike.my_bike/updater'),
+            (c) async => c.method == 'canShelve' ? true : null);
+  });
 
   for (final MapEntry(key: id, value: go) in _pictures.entries) {
     if (_only.isNotEmpty && !_only.split(',').contains(id)) continue;

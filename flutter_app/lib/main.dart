@@ -11,6 +11,8 @@ import 'screens/login_screen.dart';
 import 'screens/setup_guide.dart';
 import 'services/app_lock.dart';
 import 'services/backup_service.dart';
+import 'services/auto_backup.dart';
+import 'services/faults.dart';
 import 'services/gps_tracker.dart';
 import 'services/lent_link.dart';
 import 'services/notification_service.dart';
@@ -29,6 +31,7 @@ import 'services/journeys.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  Faults.listen();
   await NotificationService.init();
   runApp(const MyBikeNativeApp());
 }
@@ -129,6 +132,7 @@ class _MyBikeNativeAppState extends State<MyBikeNativeApp> {
       MapLooks.load(),
       _updater.init()
     ]);
+    unawaited(Faults.start(_api.baseUrl));
     final known = _api.hasSession && await _account.restore();
     if (known) {
       // Open at once with what is on the phone; the server is asked meanwhile.
@@ -186,6 +190,14 @@ class _MyBikeNativeAppState extends State<MyBikeNativeApp> {
         : _Stage.setup);
     unawaited(_sync.flush());
     unawaited(_updater.checkForUpdate(opening: true));
+    unawaited(_backUp(_account.id));
+  }
+
+  /// Once the app has come to rest, and never beside a trip.
+  Future<void> _backUp(String person) async {
+    await Future<void>.delayed(const Duration(seconds: 25));
+    if (!mounted || _account.id != person || _gps.localRideId != null) return;
+    await AutoBackup.ifDue(_api, person);
   }
 
   Future<void> _setupDone() async {

@@ -102,8 +102,8 @@ function html(b, way) {
   .cover h1 { font-size: ${way === "portrait" ? 40 : 34}pt; } .cover .floor p { font-size: 13.5pt; color: #333a41; margin-top: 3mm; max-width: 150mm; } .cover small { display: flex; justify-content: space-between; margin-top: 8mm; font-size: 10.5pt; color: var(--soft); } .cover small b { color: var(--ink); }
   ${way === "portrait" ? ".cover .word { top: 62mm; font-size: 168pt; } .cover .bike { top: 74mm; width: 190mm; }" : ".cover .word { top: 33mm; font-size: 172pt; } .cover .bike { top: 32mm; width: 160mm; }"}
   .contents h1 { margin-bottom: 6mm; } .contents .cols { columns: ${way === "portrait" ? 2 : 3}; column-gap: 11mm; }
-  .contents .ch { break-inside: avoid; margin-bottom: ${way === "portrait" ? 4.8 : 4}mm; } .contents h2 { color: var(--deep); font-size: 12pt; margin-bottom: 1mm; }
-  .contents a { display: flex; justify-content: space-between; gap: 4mm; color: inherit; text-decoration: none; font-size: 10.3pt; line-height: 1.35; padding: ${way === "portrait" ? 1.15 : .75}mm 0; border-bottom: .2mm solid var(--line); } .contents a span:last-child { font-variant-numeric: tabular-nums; color: var(--soft); }
+  .contents .ch { break-inside: avoid; margin-bottom: ${way === "portrait" ? 4 : 3.6}mm; } .contents h2 { color: var(--deep); font-size: 12pt; margin-bottom: 1mm; }
+  .contents a { display: flex; justify-content: space-between; gap: 4mm; color: inherit; text-decoration: none; font-size: 10.3pt; line-height: 1.35; padding: ${way === "portrait" ? .92 : .7}mm 0; border-bottom: .2mm solid var(--line); } .contents a span:last-child { font-variant-numeric: tabular-nums; color: var(--soft); }
   .news { background: var(--cool); } .news ol { margin-top: 8mm; } .news li { font-size: 13.5pt; padding: 4.4mm 0; border-color: #cfd5da; } .news p.end { margin-top: 9mm; color: var(--soft); }
   </style></head><body>
   <section class="page cover"><div class="top"><span class="logo"><img src="${file("assets/bike/icon.webp")}">My Bike</span><span>${n.by}</span></div>

@@ -47,6 +47,9 @@ class FakeApi extends BikeApi {
   /// The ways that are ridden again and again, once a test wants them.
   bool usualWays = false;
 
+  /// An answered report, once a test wants it.
+  bool feedback = false;
+
   /// What /api/erase says about old records that wait.
   Map<String, dynamic>? eraseWaiting;
 
@@ -611,6 +614,31 @@ class FakeApi extends BikeApi {
               'track_polyline': '__hpB_diaMnKwj@_X_q@fEwcA'
             },
           ]
+        ]
+      };
+    }
+    if (path == '/api/backup/export') {
+      return {
+        'ok': true,
+        'version': 2,
+        'data': {'bikes': const [], 'media_files': const []}
+      };
+    }
+    if (path == '/api/feedback') {
+      return {
+        'ok': true,
+        'reports': [
+          if (feedback)
+            {
+              'id': 'rep_1',
+              'kind': 'idea',
+              'text': 'A darker map for the night would be nice.',
+              'photos': const [],
+              'created_at': '2026-12-20T09:00:00.000Z',
+              'answer': 'Good idea. It comes with one of the next versions.',
+              'answered_at': '2026-12-21T09:00:00.000Z',
+              'read_at': null,
+            }
         ]
       };
     }

@@ -1,7 +1,7 @@
 name: my_bike
 description: "My Bike — GPS tracking, two-wheeler route comparison, paid ride profit, offline SQLite sync, and verified in-app updates."
 publish_to: "none"
-version: 3.16.0+31600
+version: 3.17.0+31700
 
 environment:
   sdk: ">=3.4.0 <4.0.0"
@@ -58,6 +58,7 @@ flutter:
     - assets/fonts/Inter-OFL.txt
     - assets/bike/
     - assets/lang/
+    - assets/legal/
     - assets/book/
     - assets/book/en/
     - assets/book/hi/

@@ -429,6 +429,13 @@ class MainActivity : FlutterFragmentActivity() {
                     apart(result) { mapOf("sha256" to PatchFile.apply(File(applicationInfo.sourceDir), patch, out)) }
                 }
                 "ownFile" -> apart(result) { AppUpdaterBridge.ownFile(this) }
+                "faults" -> apart(result) { mapOf("faults" to Faults.take(this), "android" to Build.VERSION.RELEASE) }
+                "canShelve" -> result.success(BackupShelf.possible)
+                "shelveBackup" -> {
+                    val from = File(call.argument<String>("path") ?: "")
+                    val name = call.argument<String>("name") ?: ""
+                    apart(result) { mapOf("saved" to BackupShelf.put(this, from, name)) }
+                }
                 "freeBytes" -> result.success(AppUpdaterBridge.freeBytes(this))
                 "openExternalUrl" -> {
                     val url = call.argument<String>("url") ?: ""

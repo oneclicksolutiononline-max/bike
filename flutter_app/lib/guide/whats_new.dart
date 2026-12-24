@@ -9,15 +9,16 @@ import 'guide.dart';
 /// What the guide after an update shows. With a new version that brings
 /// something to show: raise [version] and replace the steps.
 class WhatsNew {
-  static const version = 31600;
+  static const version = 31700;
   static const seenKey = 'mb_guide_seen';
 
   static const lines = [
+    'Something wrong or missing? Write to My Bike and get the answer in the app',
+    'A backup every week by itself, kept on your phone',
+    'What is kept, who gets it and how you delete it: read it under Privacy and terms',
     'Forgot to start a trip? Tap one of your usual ways, and the kilometres are filled in',
     'Your data is yours: start afresh or delete your account, and take it back within days',
     'A booklet about the whole app: every part step by step, with pictures, in English, Hindi and Marathi. Read it here or print it on A4',
-    'Everything that is due for your bike is in sight on Home, without sliding',
-    'The map on Home is clear: its look is in a small list, and the kilometres of today stand below it',
   ];
   static const adminLines = <String>[];
 
@@ -25,10 +26,10 @@ class WhatsNew {
         const GuideStep(
             'tab_profile', 'Your page', 'What is new is on your page. Tap it.',
             tab: 0, tap: true),
-        const GuideStep('row_about', 'About My Bike',
-            'How everything in the app works, step by step and with pictures. You can print it too.'),
-        const GuideStep('row_delete', 'Delete my data',
-            'Start afresh with no records, or delete your account. Both can be taken back for some days.'),
+        const GuideStep('row_report', 'Report a problem',
+            'Write what is wrong or what you wish for. Photos help. The answer comes back here.'),
+        const GuideStep('row_backup', 'Backup and restore',
+            'Switch on the weekly backup, and it is made by itself.'),
         const GuideStep('row_guide', 'What is new',
             'You can open this guide again here whenever you like.'),
       ];

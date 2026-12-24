@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/cupertino.dart' hide Text;
@@ -6,6 +7,8 @@ import 'package:share_plus/share_plus.dart';
 import '../api_client.dart';
 import '../l10n/tongue.dart';
 import '../services/app_lock.dart';
+import '../data/local_db.dart';
+import '../services/auto_backup.dart';
 import '../services/backup_service.dart';
 import '../state/bike_store.dart';
 import '../theme.dart';
@@ -138,6 +141,58 @@ class _BackupScreenState extends State<BackupScreen> {
   bool _photos = true;
   String? _busy;
 
+  /// The one that is made by itself: whether this phone can, is told to, and
+  /// when it last did.
+  bool _can = false, _weekly = false;
+  DateTime? _last;
+
+  @override
+  void initState() {
+    super.initState();
+    AutoBackup.changed.addListener(_look);
+    unawaited(_look());
+  }
+
+  @override
+  void dispose() {
+    AutoBackup.changed.removeListener(_look);
+    super.dispose();
+  }
+
+  Future<void> _look() async {
+    final me = LocalDb.owner;
+    final can = await AutoBackup.possible();
+    final on = can && await AutoBackup.isOn(me);
+    final last = await AutoBackup.last(me);
+    if (mounted) {
+      setState(() {
+        _can = can;
+        _weekly = on;
+        _last = last;
+      });
+    }
+  }
+
+  Future<void> _setWeekly(bool on) async {
+    if (!on) return AutoBackup.turnOff(LocalDb.owner);
+    if (!await allow(context, widget.store.plans, 'backup')) return;
+    if (!await _sure() || !mounted) return;
+    final password = await _askPassword(context, twice: true);
+    if (password == null || !mounted) return;
+    await AutoBackup.turnOn(LocalDb.owner, password: password, photos: _photos);
+    await _run('Making the backup', () async {
+      final made = await AutoBackup.make(api, LocalDb.owner);
+      if (!mounted) return;
+      showSnack(
+          context,
+          made
+              ? 'The first one is in Download, My Bike'
+              : _photos
+                  ? 'Switched on. The first one is made on Wi-Fi.'
+                  : 'Switched on. The first one is made when you are online.');
+    });
+  }
+
   BikeApi get api => widget.store.api;
 
   /// The phone's own lock first, where it has one.
@@ -233,6 +288,23 @@ class _BackupScreenState extends State<BackupScreen> {
                   onTap: _busy == null ? _make : null),
             ],
           ),
+          if (_can)
+            Section(
+              header: 'Every week by itself',
+              footer: _weekly
+                  ? '${_last == null ? 'Not made yet.' : 'Last made on ${Fmt.date(Fmt.ymd(_last!))}.'} It is made when you open My Bike. The three newest are kept in Download, My Bike, also when the app is removed. Remember the password.'
+                  : 'You choose a password once. The files are kept in Download, My Bike, on this phone.',
+              children: [
+                RowTile(
+                    title: 'Weekly backup',
+                    trailing: CupertinoSwitch(
+                        value: _weekly,
+                        activeTrackColor: BikeColors.activeGreen,
+                        onChanged: _busy == null
+                            ? (v) => unawaited(_setWeekly(v))
+                            : null)),
+              ],
+            ),
           Section(
             header: 'Restore',
             footer:

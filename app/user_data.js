@@ -10,6 +10,7 @@ import { Meter, USAGE_SCHEMA, roomOf } from "./usage.js";
 import { Erase } from "./erase.js";
 import { Help } from "./help.js";
 import { People } from "./people.js";
+import { REPORT_SCHEMA, Reports } from "./reports.js";
 import { SHARE_SCHEMA, Shares } from "./shares.js";
 import { DAY, Lru, Revisions, SYNC_SCHEMA, depsOf, difference } from "./sync.js";
 
@@ -63,7 +64,7 @@ function mediaOf(bucket, userId, meter) {
 // Columns added after the first accounts were made.
 const ADDED_COLUMNS = [["rides", "stats_json", "TEXT"], ["rides", "rider_name", "TEXT"], ["rides", "gap_m", "INTEGER"], ["rides", "person_id", "TEXT"], ["fuel_logs", "paid_by", "TEXT"], ["shares", "person_id", "TEXT"], ["bikes", "parked_json", "TEXT"], ["bikes", "fuel_budget_paise", "INTEGER"], ["maintenance_bills", "client_id", "TEXT"], ["idempotency_keys", "path", "TEXT"]];
 
-const SCHEMA_MARK = String([...JSON.stringify([USER_SCHEMA, ADDED_COLUMNS, SHARE_SCHEMA, SYNC_SCHEMA, SUFI_SCHEMA, SESSION_SCHEMA, USAGE_SCHEMA])].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) | 0, 7));
+const SCHEMA_MARK = String([...JSON.stringify([USER_SCHEMA, ADDED_COLUMNS, SHARE_SCHEMA, SYNC_SCHEMA, SUFI_SCHEMA, SESSION_SCHEMA, USAGE_SCHEMA, REPORT_SCHEMA])].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) | 0, 7));
 
 // Copied once for the account that owns the data from before accounts existed.
 const LEGACY_TABLES = [
@@ -106,6 +107,7 @@ export class UserData {
     this.shares = new Shares(state.storage, env.DB, this.people);
     this.help = new Help(state.storage, env.DB);
     this.erase = new Erase(state.storage, env);
+    this.reports = new Reports(state.storage, env);
     this.sessions = new Sessions(state.storage.sql);
     this.minute = { at: 0, n: 0 };
     this.held = new Map();
@@ -136,7 +138,7 @@ export class UserData {
         // An index can be on a column that has only just been added.
         for (const s of USER_SCHEMA.filter((x) => !isTable(x))) sql.exec(s);
         for (const t of sql.exec("SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'sync_%'").toArray()) sql.exec(`DROP TRIGGER ${t.name}`);
-        for (const s of [...SHARE_SCHEMA, ...SYNC_SCHEMA, ...SUFI_SCHEMA, ...SESSION_SCHEMA, ...USAGE_SCHEMA]) sql.exec(s);
+        for (const s of [...SHARE_SCHEMA, ...SYNC_SCHEMA, ...SUFI_SCHEMA, ...SESSION_SCHEMA, ...USAGE_SCHEMA, ...REPORT_SCHEMA]) sql.exec(s);
         sql.exec("INSERT OR REPLACE INTO app_config (key, value, updated_at) VALUES ('schema', ?, ?)", SCHEMA_MARK, new Date().toISOString()).toArray();
       });
       const done = sql.exec("SELECT value FROM app_config WHERE key = 'legacy_import'").toArray()[0];
@@ -595,6 +597,13 @@ export class UserData {
     }
     if (path.startsWith("/internal/files/")) return this.files(path.split("/")[3], request, userId);
     if (path.startsWith("/internal/erase/")) return this.eraseWork(path.split("/")[3], request, userId);
+    if (path === "/internal/report-answer") {
+      await this.prepare(false);
+      const q = await request.json();
+      this.reports.answered(q.id, q.answer);
+      this.announce("reports");
+      return jsonRes({ ok: true });
+    }
     if (path === "/internal/sign-out-everywhere") return this.signOutEverywhere();
     if (path === "/internal/keys") return this.handOutKeys();
     if (path.startsWith("/internal/session/")) return this.sessionWork(path.split("/")[3], request);
@@ -679,7 +688,7 @@ export class UserData {
 
   async run(request, url, { policy, admin, media, keys, feature, may }) {
     const who = request.headers.get("X-Internal-User");
-    const make = () => /^\/api\/erase(\/|$)/.test(url.pathname) ? this.erase.owner(request, url, who, { current: policy.current, legacy: this.session?.legacy === true, admin }) : /^\/api\/shares(\/|$)/.test(url.pathname) ? this.shares.owner(request, url, who) : /^\/api\/people(\/|$)/.test(url.pathname) ? this.people.owner(request, url, who) : url.pathname === "/api/help" ? this.help.owner(request, who) : handleUserRequest(request, {
+    const make = () => /^\/api\/feedback(\/|$)/.test(url.pathname) ? this.writeTo(request, url, who) : /^\/api\/erase(\/|$)/.test(url.pathname) ? this.erase.owner(request, url, who, { current: policy.current, legacy: this.session?.legacy === true, admin }) : /^\/api\/shares(\/|$)/.test(url.pathname) ? this.shares.owner(request, url, who) : /^\/api\/people(\/|$)/.test(url.pathname) ? this.people.owner(request, url, who) : url.pathname === "/api/help" ? this.help.owner(request, who) : handleUserRequest(request, {
       DB: this.db,
       MEDIA: media,
       CREDENTIALS_MASTER_KEY: this.env.CREDENTIALS_MASTER_KEY,
@@ -692,6 +701,7 @@ export class UserData {
       stopped: policy.stopped,
       // Known only once the request has been read.
       may,
+      answers: () => this.reports.unread(),
       ...keys,
     });
     if (request.method === "GET") {
@@ -719,6 +729,12 @@ export class UserData {
       out.headers.set("X-News", text.length > HEADER_MAX ? JSON.stringify({ ...news, changed: null }) : text);
     }
     return out;
+  }
+
+  async writeTo(request, url, who) {
+    const res = await this.reports.owner(request, url, who);
+    if (request.method !== "GET" && res.ok) this.announce("reports");
+    return res;
   }
 
   wasUsed(feature) {

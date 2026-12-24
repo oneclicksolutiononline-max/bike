@@ -9,7 +9,7 @@ import { serve } from "./studio-server.mjs";
 import { made } from "./make-app-samples.mjs";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
-const PAGES = ["", "people", "PERSON", "plans", "opens", "payments", "money", "bills", "limits", "storage", "keys", "app", "health", "record", "you"];
+const PAGES = ["", "people", "PERSON", "reports", "plans", "opens", "payments", "money", "bills", "limits", "storage", "keys", "app", "health", "record", "you"];
 const { url, env, close } = await serve(), person = made.people[0], db = made.accounts;
 env.GOOGLE_CLIENT_ID = "test.apps.googleusercontent.com";
 console.log = () => {};
@@ -104,6 +104,21 @@ const acts = async () => {
   await sheet.getByRole("button", { name: "Bring it back" }).click();
   await button("Delete data").waitFor();
   assert.equal(one("SELECT closed_at FROM users WHERE id = ?", made.people[3].id).closed_at, null);
+
+  await go("reports");
+  await p.locator(".wrote", { hasText: "map stays white" }).getByRole("button", { name: "Answer" }).click();
+  await p.getByLabel("Your answer").fill("Fixed in the next version.");
+  await button("Send").click();
+  await p.locator(".answer", { hasText: "Fixed in the next version." }).waitFor();
+  if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/reports.png` });
+  assert.equal(one("SELECT answer FROM reports WHERE id = 'rep_1'").answer, "Fixed in the next version.");
+  await p.locator(".wrote", { hasText: "map stays white" }).getByRole("button", { name: "This is done" }).click();
+  await p.locator(".wrote", { hasText: "map stays white" }).waitFor({ state: "detached" });
+  await p.getByRole("button", { name: /^Faults/ }).click();
+  await p.locator(".wrote", { hasText: "Null check" }).waitFor();
+  if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/faults.png` });
+  await button("This is done").click();
+  await p.getByText("No faults").waitFor();
 
   await go("limits");
   await p.locator(".row", { hasText: "Each day" }).click();

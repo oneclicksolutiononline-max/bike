@@ -31,6 +31,8 @@ const DROPS = ["share_points", "shares", "sync_conflicts", "audit_logs", "idempo
 const WITH_BIKE = ["bikes", "documents", "people"];
 /** Files that a kept record still shows. */
 const SHOWN = ["SELECT photo_key FROM bikes WHERE photo_key IS NOT NULL", "SELECT file_key FROM documents WHERE file_key IS NOT NULL", "SELECT back_file_key FROM documents WHERE back_file_key IS NOT NULL"].join(" UNION ");
+/** Files in what someone wrote to My Bike: that is about the app, not one of their records. */
+const WRITTEN = "SELECT j.value FROM reports r, json_each(r.photos_json) j";
 const COUNTS = {
   trips: "SELECT COUNT(*) AS n FROM rides", petrol: "SELECT COUNT(*) AS n FROM fuel_logs", bills: "SELECT COUNT(*) AS n FROM maintenance_bills",
   expenses: "SELECT COUNT(*) AS n FROM ride_expenses", income: "SELECT (SELECT COUNT(*) FROM income_entries) + (SELECT COUNT(*) FROM ride_jobs) AS n", services: "SELECT COUNT(*) AS n FROM service_schedules",
@@ -62,14 +64,14 @@ export class Erase {
       const now = nowIso(), bikes = keep ? this.asTheyAre() : [];
       for (const t of WAITS) {
         const id = ID[t] || "id", gone = `gone_${t}`;
-        const of = t === "media_files" ? ` WHERE key <> ?${keep ? ` AND key NOT IN (${SHOWN})` : ""}` : "", args = t === "media_files" ? [photo || ""] : [];
+        const of = t === "media_files" ? ` WHERE key <> ? AND key NOT IN (${WRITTEN})${keep ? ` AND key NOT IN (${SHOWN})` : ""}` : "", args = t === "media_files" ? [photo || ""] : [];
         // Whatever waits from an earlier time waits on together with this.
         if (!this.has(gone)) this.rows(`CREATE TABLE ${gone} AS SELECT * FROM ${t}${of ? " WHERE 0" : ""}`);
         const theirs = this.columns(gone), mine = this.columns(t);
         for (const c of mine) if (!theirs.includes(c)) this.rows(`ALTER TABLE ${gone} ADD COLUMN ${c}`);
         this.rows(`INSERT INTO ${gone} (${mine.join(", ")}) SELECT ${mine.join(", ")} FROM ${t}${of || " WHERE 1"} AND ${id} NOT IN (SELECT ${id} FROM ${gone})`, ...args);
       }
-      this.rows(`DELETE FROM media_files WHERE key <> ?${keep ? ` AND key NOT IN (${SHOWN})` : ""}`, photo || "");
+      this.rows(`DELETE FROM media_files WHERE key <> ? AND key NOT IN (${WRITTEN})${keep ? ` AND key NOT IN (${SHOWN})` : ""}`, photo || "");
       for (const t of DROPS) this.rows(`DELETE FROM ${t}`);
       for (const t of [...WAITS].reverse()) if (t !== "media_files" && !(keep && WITH_BIKE.includes(t))) this.rows(`DELETE FROM ${t}`);
       // The meter goes on from where it stands.
@@ -225,7 +227,7 @@ export async function eraseAccount(env, userId) {
   if (user && !user.closed_at) throw new Error("That account is open.");
   const res = await askKeeper(env, userId, "everything");
   if (!res.ok) throw new Error(`Records not deleted: ${res.status}`);
-  const gone = ["vehicle_links", "user_storage", "usage_user", "usage_seq", "stray_files"].map((t) => DB.prepare(`DELETE FROM ${t} WHERE user_id = ?`).bind(userId));
+  const gone = ["vehicle_links", "user_storage", "usage_user", "usage_seq", "stray_files", "reports"].map((t) => DB.prepare(`DELETE FROM ${t} WHERE user_id = ?`).bind(userId));
   if (user) {
     const trial = await DB.prepare("SELECT started_at, allowed_again_at FROM trials WHERE user_id = ?").bind(userId).first();
     if (trial && !trial.allowed_again_at) gone.push(DB.prepare("INSERT OR REPLACE INTO trial_marks (mark, started_at) VALUES (?, ?)").bind(await markOf(env, user), trial.started_at));

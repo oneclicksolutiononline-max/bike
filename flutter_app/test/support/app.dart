@@ -42,6 +42,7 @@ void mockPlugins() {
       'placeName' => (call.arguments as Map)['lat'] < 18.51 ? 'Baner' : 'Wakad',
       'batteryUnrestricted' => true,
       'takeEndRequest' => false,
+      'deviceName' => 'Pixel 7',
       _ => true,
     };
   });

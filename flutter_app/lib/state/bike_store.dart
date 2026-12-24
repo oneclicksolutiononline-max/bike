@@ -155,7 +155,18 @@ class BikeStore extends ChangeNotifier {
   Map get lifetime => (dash?['lifetime'] as Map?) ?? const {};
   Map<String, dynamic>? get openRide =>
       dash?['open_ride'] as Map<String, dynamic>?;
-  List get alerts => [...?dash?['alerts'] as List?, ...signs];
+  List get alerts => [
+        if (dash?['answers'] case {'id': final id, 'n': final n})
+          {
+            'id': id,
+            'kind': 'answer',
+            'severity': 'info',
+            'title': 'My Bike has answered you',
+            'subtitle': n == 1 ? '1 answer' : '$n answers',
+          },
+        ...?dash?['alerts'] as List?,
+        ...signs
+      ];
   List get bikeAlerts => [...?dash?['bike_alerts'] as List?, ...signs];
 
   /// The petrol budget and the mileage of this bike, when they say something.

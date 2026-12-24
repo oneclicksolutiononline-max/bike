@@ -4,6 +4,7 @@
 // down in admin_audit, and what is delicate needs a fresh proof of who is asking.
 import { askKeeper, cannotClose, close, currentPlan, daysFor, eraseAccount, isPaying, reopen } from "./erase.js";
 import { releases } from "./get.js";
+import { adminReports, waitingReports } from "./reports.js";
 import { ACTIVITY, FREE_PART, METRICS, SERVICES, addDays, baseOf, daysOf, freeOf, ledger, marksPassed, partOf, priceOn, projection, rateOn, serviceOf, shareOut, storageUsage, sums, unusual } from "./costs.js";
 import {
   COLUMNS, DEFAULTS, FEATURES, PLAN_IDS, TERMS, catalogOf, checkRefunds, columnOf, currentOf, gatewayOf, hasAccess, reconcile, refund, saveSetting, settingsOf, stopAutoPay, tellPerson,
@@ -497,6 +498,8 @@ export async function handleAdmin(request, env, admin, path, method, proven) {
   const need = () => (proven ? null : errRes("Confirm that it is you first.", 403, { needs_step_up: true }));
 
   if (method === "GET") {
+    const answer = await adminReports(env, method, p, url);
+    if (answer) return answer;
     if (what === "money") {
       const from = url.searchParams.get("from"), to = url.searchParams.get("to");
       if (!isDay(from) || !isDay(to) || from > to || Date.parse(to) - Date.parse(from) > 740 * 864e5) return errRes("Choose the days.");
@@ -554,7 +557,7 @@ export async function handleAdmin(request, env, admin, path, method, proven) {
       const keys = await Promise.all(["anthropic", "google_routes", "google_places", "google_geocoding", "cashfree", "cashfree_test", "cloudflare_analytics", "anthropic_admin"].map(async (id) => { const k = await getIntegrationSecret(env, id); return { id, set: !!k.key, enabled: k.enabled, status: k.row?.status ?? null, error: k.row?.last_error ?? null, tested_at: k.row?.last_tested_at ?? null }; }));
       const [bound] = await all(DB, "SELECT bound_at FROM super_admin");
       return jsonRes({ ok: true, version: String(env.VERSION?.id || "dev").slice(0, 8), schema: (await DB.prepare("SELECT value FROM app_config WHERE key = 'schema_version'").first())?.value ?? null, d1_ms: d1, r2_ms: r2, email: !!env.EMAIL, keys, sync: await all(DB, "SELECT * FROM provider_sync"), hub: run, admin_since: bound?.bound_at ?? null,
-        waiting: { payments: (await all(DB, "SELECT COUNT(*) AS n FROM subscriptions WHERE status = 'pending'"))[0].n, refunds: (await all(DB, "SELECT COUNT(*) AS n FROM refunds WHERE status = 'waiting'"))[0].n } });
+        waiting: { ...(await waitingReports(DB)), payments: (await all(DB, "SELECT COUNT(*) AS n FROM subscriptions WHERE status = 'pending'"))[0].n, refunds: (await all(DB, "SELECT COUNT(*) AS n FROM refunds WHERE status = 'waiting'"))[0].n } });
     }
     if (what === "app") {
       const phones = await all(DB, "SELECT last_seen_day AS day, COUNT(*) AS n FROM users WHERE last_seen_day >= ? GROUP BY last_seen_day", addDays(todayIst(), -29));
@@ -565,6 +568,8 @@ export async function handleAdmin(request, env, admin, path, method, proven) {
   }
 
   const body = ["POST", "PUT", "DELETE"].includes(method) ? await request.json().catch(() => ({})) : {};
+  const answer = await adminReports(env, method, p, url, body);
+  if (answer) return answer;
   if (what === "alerts" && p[1] === "seen") {
     await DB.prepare("UPDATE admin_alerts SET seen_at = ? WHERE seen_at IS NULL").bind(nowIso()).run();
     return jsonRes({ ok: true });

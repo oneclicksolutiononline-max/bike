@@ -195,8 +195,8 @@ class BackupService {
   }
 
   // ---------- With the server ----------
-  static Future<Directory> _folder() async =>
-      Directory('${(await getTemporaryDirectory()).path}/backups')
+  static Future<Directory> _folder([String name = 'backups']) async =>
+      Directory('${(await getTemporaryDirectory()).path}/$name')
           .create(recursive: true);
 
   /// Backups are only on this phone while they are being shared.
@@ -210,6 +210,7 @@ class BackupService {
   static Future<File> make(BikeApi api,
       {required String password,
       required bool withPhotos,
+      String folder = 'backups',
       void Function(int done, int all)? onProgress}) async {
     final r = await api.get('/api/backup/export');
     if (!r.ok) throw BackupProblem(r.error);
@@ -218,9 +219,10 @@ class BackupService {
         for (final m in ((r.data['data'] as Map)['media_files'] as List?) ?? [])
           '${(m as Map)['key']}'
     ];
-    await tidy();
+    if (folder == 'backups') await tidy();
     return write(
-        File('${(await _folder()).path}/my-bike-${Fmt.todayYmd()}.mybike'),
+        File(
+            '${(await _folder(folder)).path}/my-bike-${Fmt.todayYmd()}.mybike'),
         r.data,
         password: password,
         photos: photos,

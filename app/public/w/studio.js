@@ -6,11 +6,11 @@ import { close, enter, known, opening } from "./film.js";
 import Login from "./p-login.js";
 
 const PAGES = [
-  [/^\/studio\/?$/, "home"], [/^\/studio\/people$/, "people"], [/^\/studio\/people\/([^/]+)$/, "people", "Person"], [/^\/studio\/plans$/, "plans"], [/^\/studio\/opens$/, "plans", "Opens"], [/^\/studio\/payments$/, "payments"],
+  [/^\/studio\/?$/, "home"], [/^\/studio\/people$/, "people"], [/^\/studio\/people\/([^/]+)$/, "people", "Person"], [/^\/studio\/reports$/, "reports"], [/^\/studio\/plans$/, "plans"], [/^\/studio\/opens$/, "plans", "Opens"], [/^\/studio\/payments$/, "payments"],
   [/^\/studio\/money$/, "money"], [/^\/studio\/bills$/, "bills"], [/^\/studio\/limits$/, "limits"], [/^\/studio\/storage$/, "storage"], [/^\/studio\/keys$/, "keys"], [/^\/studio\/app$/, "system"], [/^\/studio\/health$/, "system", "Health"], [/^\/studio\/record$/, "system", "Record"], [/^\/studio\/you$/, "system", "You"],
 ];
 const WAYS = [
-  ["", [["/studio", "home", "Dashboard"], ["/studio/people", "users", "People"]]],
+  ["", [["/studio", "home", "Dashboard"], ["/studio/people", "users", "People"], ["/studio/reports", "mail", "What people write"]]],
   ["Sale", [["/studio/plans", "crown", "Plans and prices"], ["/studio/opens", "flag", "What each plan opens"], ["/studio/payments", "card", "Payments"]]],
   ["Money", [["/studio/money", "reports", "Income and costs"], ["/studio/bills", "receipt", "Costs and bills"], ["/studio/limits", "shield", "Limits and warnings"]]],
   ["Behind the scenes", [["/studio/keys", "key", "API keys"], ["/studio/storage", "database", "Storage"], ["/studio/app", "phone", "App and downloads"], ["/studio/health", "heart", "Health"], ["/studio/record", "history", "What was done here"]]],
@@ -38,7 +38,7 @@ function Frame() {
     addEventListener("keydown", key);
     return () => removeEventListener("keydown", key);
   }, []);
-  const badge = { "/studio/payments": (waiting?.payments || 0) + (waiting?.refunds || 0) };
+  const badge = { "/studio/reports": (waiting?.reports || 0) + (waiting?.faults || 0), "/studio/payments": (waiting?.payments || 0) + (waiting?.refunds || 0) };
   const link = ([to, icon, text]) => html`<a key=${to} href=${to} class=${isAt(to) ? "on" : ""} aria-current=${isAt(to) ? "page" : undefined}><${Icon} n=${icon} /><span>${text}</span>${badge[to] > 0 && html`<em>${badge[to]}</em>`}</a>`;
   return html`<div class="frame"><a class="skip" href="#page">Go to the page</a>
     <nav class=${`side ${open ? "open" : ""}`} aria-label="Pages"><a class="brand" href="/studio"><img src="/w/icon.webp" alt="" width="38" height="38" /><b>${own("My Bike")}<i>Studio</i></b></a>

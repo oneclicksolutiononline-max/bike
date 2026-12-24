@@ -14,12 +14,22 @@ import 'signs.dart';
 import '../widgets/words.dart';
 import '../l10n/tongue.dart';
 import 'plan_screens.dart' show allow;
+import 'report_screen.dart';
 
 /// List row for one alert; opens the page where it can be dealt with.
 Widget alertTile(BuildContext context, BikeStore store, Map a) {
   final isDoc = a['kind'] == 'document';
   final sign = a['kind'] == 'budget' || a['kind'] == 'mileage';
   final sev = '${a['severity']}';
+  if (a['kind'] == 'answer') {
+    return RowTile(
+        icon: CupertinoIcons.chat_bubble_text,
+        title: '${a['title']}',
+        subtitle: '${a['subtitle']}',
+        chevron: true,
+        onTap: () =>
+            pushPage(context, 'Report a problem', ReportScreen(store: store)));
+  }
   return RowTile(
     icon: sign
         ? signIcon(a['kind'])

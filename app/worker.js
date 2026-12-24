@@ -9,6 +9,7 @@ import { handleAdmin } from "./admin.js";
 import { cannotClose, close, closing, currentPlan, daysFor, eraseAccount, reopen, trialOf } from "./erase.js";
 import { handleGet } from "./get.js";
 import { handleHelp } from "./help.js";
+import { handleContact, handleErrors } from "./reports.js";
 import { hashOf, isToken } from "./shares.js";
 import { PAID_PAGE, PAY_PAGE, PAY_SCRIPT, handlePlan, handleWebhook } from "./plans.js";
 export { UserData } from "./user_data.js";
@@ -559,6 +560,7 @@ export default {
       if (path === APP_LINK_PATH) {
         return new Response(OPEN_PAGE, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" } });
       }
+      if (path === "/terms") return Response.redirect(new URL(`/privacy${url.search}#terms`, url.origin).href, 302);
       if (path === "/get/apk" || path === "/get/info") return await handleGet(request, path);
       if (path === "/pay") return page(PAY_PAGE, "default-src 'none'; script-src 'self' https://sdk.cashfree.com; style-src 'unsafe-inline'; connect-src https://*.cashfree.com; frame-src https://*.cashfree.com; form-action https://*.cashfree.com; img-src https://*.cashfree.com data:; base-uri 'none'");
       if (path === "/pay.js") return new Response(PAY_SCRIPT, { headers: { "Content-Type": "text/javascript; charset=utf-8", "Cache-Control": "no-store" } });
@@ -579,6 +581,8 @@ export default {
         if (!(await checkRateLimit(env, `help:${clientIp(request)}`, 30, WINDOW_SEC)).allowed) return errRes(TOO_MANY, 429);
         return await handleHelp(request, env, lenderOf, MAIL_FROM);
       }
+      if (path === "/api/contact" && method === "POST") return await handleContact(request, env, clientIp(request));
+      if (path === "/api/faults" && method === "POST") return await handleErrors(request, env, clientIp(request));
       if (path === "/api/pay/cashfree" && method === "POST") return await handleWebhook(request, withKeys(env));
 
       const session = await sessionOf(request, env);

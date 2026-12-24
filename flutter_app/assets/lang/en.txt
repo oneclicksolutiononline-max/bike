@@ -1973,3 +1973,67 @@ This account is already being deleted.
 Your data is yours: start afresh or delete your account, and take it back within days
 Forgot to start a trip? Tap one of your usual ways, and the kilometres are filled in
 Start afresh with no records, or delete your account. Both can be taken back for some days.
+Report a problem
+Or say what you would like
+Privacy and terms
+By going on you agree to privacy and terms
+Something is wrong
+I have an idea
+Something else
+What happened, and what did you do before?
+Write what is wrong or what you would like.
+Remove the photo
+Sending
+Saved on this phone. It is sent once you are online.
+Thank you. The answer comes here.
+Sent with it: version {} of My Bike and the kind of your phone, {}. Nothing else of yours.
+What you sent
+Answer of My Bike
+My Bike has answered you
+1 answer
+{#} answers
+Tell My Bike when the app has a fault
+It says what broke, in which version and on which kind of phone. Names, places and numbers are taken out first.
+Every week by itself
+Weekly backup
+You choose a password once. The files are kept in Download, My Bike, on this phone.
+Not made yet. It is made when you open My Bike. The three newest are kept in Download, My Bike, also when the app is removed. Remember the password.
+Last made on {}. It is made when you open My Bike. The three newest are kept in Download, My Bike, also when the app is removed. Remember the password.
+The first one is in Download, My Bike
+Switched on. The first one is made on Wi-Fi.
+Switched on. The first one is made when you are online.
+That is enough for today. Write again tomorrow.
+What people write
+Problems, wishes and faults of the app.
+Open
+Faults
+Nobody has written
+What people write in the app or on the website shows up here.
+No faults
+When the app breaks on someone's phone, it says here what broke.
+Answer
+Change the answer
+Your answer
+They see it in the app, with a message on their phone.
+Write an answer.
+Answer by email
+This is done
+Open it again
+From the website
+Problem
+Idea
+{#} times
+The app hung
+The app closed
+Something did not work
+First on {}, last on {}
+For whoever repairs it
+Someone wrote to My Bike.
+The app had a fault in version {}.
+Something wrong or missing? Write to My Bike and get the answer in the app
+A backup every week by itself, kept on your phone
+What is kept, who gets it and how you delete it: read it under Privacy and terms
+Write what is wrong or what you wish for. Photos help. The answer comes back here.
+Switch on the weekly backup, and it is made by itself.
+Add a photo
+Sent

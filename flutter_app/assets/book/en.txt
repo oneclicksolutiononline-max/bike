@@ -320,6 +320,7 @@ Your records are kept on the server. A backup is an extra file that belongs to y
 - Choose a password and write it down. Without it nobody can open the file.
 - Keep the file somewhere else, for example in your Drive.
 - To bring it back, tap {Choose a backup file}. You first see what would be added.
+- Switch on {Weekly backup}, and one is made every week by itself, in Download on your phone.
 ! Nothing that is there already is changed or doubled when you restore.
 # delete Your data, your decision
 Whatever you wrote down is yours. You can begin again with an empty app, or delete your account with everything in it.
@@ -330,6 +331,12 @@ Whatever you wrote down is yours. You can begin again with an empty app, or dele
 - Write DELETE and confirm with your fingerprint or PIN.
 - Changed your mind? {Bring them back} on the same page, or sign in again.
 ! You can take it back for 7 days, and for 90 days if you pay for My Bike. With {Delete for good at once} nobody can bring it back.
+# legal Privacy and terms
+In plain words: what is kept, who gets something, how long, and what applies when you use My Bike.
+- In your profile open {Privacy and terms}.
+- Read it in the language of the app. The same text is on the website.
+- You can take back a permission at any time, for example {Use Claude AI} in your profile.
+! My Bike shows no advertisements and does not sell your records.
 # offline Without internet
 The app works without internet. Trips and entries are kept on the phone and sent when it is back.
 - Ride and enter things as always.
@@ -345,6 +352,15 @@ New versions come inside the app. After the first one, only what changed is down
 - {Share My Bike} sends the app to somebody: as a link, or the app itself to a phone near you.
 ! Your records stay as they are with every update.
 = trouble When something does not work
+# report Write to My Bike
+Something does not work, or something is missing? Write it in your own words and get the answer in the app.
+- In your profile open {Report a problem}.
+- Choose {Something is wrong}, {I have an idea} or {Something else}.
+- Write what happened and what you did before.
+- {Add a photo} of the page if you can.
+- Tap {Send}. Without internet it waits and goes by itself.
+- The bell tells you when an answer is there. It stands on the same page.
+! Only the version and the kind of your phone go along. Your trips and money are not sent.
 # fix_trips Trips and GPS
 Most problems with trips come from the settings of the phone. Go through these, the easiest first.
 - The trip does not start: turn on location, and allow it for My Bike.

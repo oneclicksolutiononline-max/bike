@@ -13,6 +13,8 @@ import 'parked.dart';
 import 'signs.dart';
 import 'garage_screens.dart';
 import 'language_screen.dart';
+import 'legal_screen.dart';
+import 'report_screen.dart';
 import 'profile_screen.dart';
 import 'ride_actions.dart';
 import 'transaction_screen.dart';
@@ -172,6 +174,18 @@ class _SearchScreenState extends State<SearchScreen> {
       title: 'Saved parts and garages',
       words: 'items vendors shops list',
       open: (c) => pushPage(c, 'Saved', SavedListsScreen(store: store))
+    ),
+    (
+      icon: CupertinoIcons.chat_bubble_text_fill,
+      title: 'Report a problem',
+      words: 'help complaint feedback contact support bug idea wrong',
+      open: (c) => pushPage(c, 'Report a problem', ReportScreen(store: store))
+    ),
+    (
+      icon: CupertinoIcons.shield_fill,
+      title: 'Privacy and terms',
+      words: 'policy law data conditions rules',
+      open: (c) => pushPage(c, 'Privacy and terms', const LegalScreen())
     ),
     (
       icon: CupertinoIcons.book_fill,

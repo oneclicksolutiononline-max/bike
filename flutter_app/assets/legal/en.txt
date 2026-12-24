@@ -1,0 +1,55 @@
+@ title Privacy and terms
+@ since Valid from 24 December 2026
+@ write Write to us
+@ email Your email, for the answer
+@ text What is it about?
+@ send Send
+@ sent Thank you. We answer by email.
+@ failed That did not work. Try again in a minute.
+# Privacy
+My Bike keeps the records of your vehicle. It belongs to One Click Solution. Your records are yours: we do not sell them, and we show no advertisements.
+= What is kept
+- Your account: name, email from Google, and what you enter about yourself, such as phone, blood group or an emergency contact.
+- Your vehicles, trips, petrol, bills, expenses, income, service, papers and photos, as you enter them.
+- The route of a trip while it is recorded, also with the phone locked. A message on your phone shows that it is running.
+- Your travel history, only if you switch it on. The full route is kept for 60 days, then one line for each journey.
+- The names of the phones you are signed in on, and how often paid services such as map search are used.
+= What it is used for
+Only for what you see in the app: distances, petrol, costs, reminders, reports and help on the way.
+= Who else gets something
+- Cloudflare keeps the records and photos and sends our emails. Its servers can be outside India.
+- Google signs you in. Google Maps shows the map and gets the places you search for, where you are when you ask for places nearby or a route, and both ends of a trip, to name them.
+- Claude AI by Anthropic gets a question to Sufi with the records needed for it, or a photo to be read. Only if you allowed it in your profile.
+- Cashfree handles payments. We never see your bank details.
+- Whoever has a link you gave sees what the link is for, for example where the lent vehicle is, until you end it.
+- Your family contacts are told where you are after a crash, if you set that up.
+= What we can see
+Whoever runs My Bike sees your name, email, plan and how much you use, but has no page to read your trips, money or papers. What you write to us, with its photos, we read.
+= When the app has a fault
+The app tells us what broke, in which version and on which kind of phone. Names, places, addresses and long numbers are taken out first. You can switch this off under Report a problem.
+= How long, and how to delete
+Your records stay as long as you have your account. Under Delete my data you can start afresh or delete the account. You can take that back for 7 days, or for 90 days if you pay, unless you want it gone at once. Then everything is deleted; the last safety copies at Cloudflare disappear within 30 days after that. Only payments stay, because the law asks for it, and a mark that a free trial was used.
+= Your rights
+You can see, correct, take along and delete your data yourself in the app. You can take back every permission. For anything else, write to us below or in the app under Report a problem.
+= Safety
+Everything travels encrypted. Entries that wait on your phone and your backup files are encrypted too. No system is perfectly safe; if something happens that concerns you, we tell you.
+= Age
+My Bike is for people of 18 or older. Anyone younger needs the permission of a parent.
+# Terms
+By using My Bike you agree to these terms.
+= Ride safely
+Look at the phone only when the vehicle stands. Traffic rules come before anything the app shows.
+= What the app works out
+Petrol left, mileage, costs, routes and times are estimates. Do not rely on the last kilometres. Reminders help, but the dates of service, insurance and PUC remain your responsibility.
+= Help after a crash
+It can miss a crash or ask without one, and it needs a working phone and network. It does not call an ambulance. In danger, call 112.
+= Papers
+The papers in the app are copies for you. Whether the police accept them is not up to us.
+= Your account
+Keep your phone and your links safe. Enter only what you may enter, and do not use My Bike against the law or to follow someone without their knowledge.
+= Paid plans
+Price and length are shown before you pay. AutoPay can be stopped in the app at any time; what is paid for can be used to its end. Write to us about a wrong payment.
+= What we promise and what not
+We work carefully, but the app can have faults or be unreachable at times. Make a backup now and then. As far as the law allows, we are not liable for loss that comes from estimates, outages or wrong entries.
+= Changes and law
+If something important changes, the app tells you before it applies. The law of India applies.

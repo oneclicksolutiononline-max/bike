@@ -2436,6 +2436,8 @@ async function respond(request, env, strict = false) {
           upcoming,
           ask,
           signs: signsOf(bike, monthFuel.amt, monthPrefix, fuelAnalytics.cycles, today),
+          // How many answers of My Bike have not been read.
+          answers: env.answers?.() ?? null,
           alert_count: alerts.length,
           open_conflicts_count: conflicts,
           recent_activity: activity,

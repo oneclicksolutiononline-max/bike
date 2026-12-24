@@ -14,6 +14,7 @@ import '../widgets/words.dart';
 import '../l10n/tongue.dart';
 import '../widgets/ios_ui.dart';
 import 'language_screen.dart';
+import 'legal_screen.dart';
 import '../layout.dart';
 
 /// Sign in with Google, on a sheet below the town the app opens with. A new
@@ -352,6 +353,17 @@ class _LoginScreenState extends State<LoginScreen> {
             textAlign: TextAlign.center,
             style:
                 TextStyle(fontSize: Type.small, height: 1.4, color: p.muted)),
+        TextButton(
+            onPressed: () =>
+                pushPage(context, 'Privacy and terms', const LegalScreen()),
+            child: Text('By going on you agree to privacy and terms',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                    fontSize: Type.small,
+                    fontWeight: FontWeight.w500,
+                    decoration: TextDecoration.underline,
+                    decorationColor: p.muted,
+                    color: p.muted))),
       ];
 
   List<Widget> _detailsForm(BikePalette p) => [

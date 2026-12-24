@@ -17,6 +17,7 @@ import 'package:local_auth/local_auth.dart';
 import 'package:my_bike/data/local_db.dart';
 import 'package:my_bike/services/crash_help.dart';
 import 'package:my_bike/services/lent_link.dart';
+import 'package:my_bike/services/studio.dart';
 import 'package:my_bike/services/sync_engine.dart';
 import 'package:my_bike/services/vault.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -81,6 +82,53 @@ void main() {
       await n.cancelAll();
     });
   });
+
+  testWidgets('takes the background off a photo of a bike, or says why not',
+      (t) async {
+    await t.runAsync(() async {
+      // The bike in front of a wall and on a road.
+      final bytes = await rootBundle.load('assets/bike/bike.webp');
+      final bike =
+          (await (await ui.instantiateImageCodec(bytes.buffer.asUint8List()))
+                  .getNextFrame())
+              .image;
+      final rec = ui.PictureRecorder();
+      ui.Canvas(rec)
+        ..drawColor(const ui.Color(0xFF9DB7C9), ui.BlendMode.src)
+        ..drawRect(const ui.Rect.fromLTWH(0, 780, 1200, 420),
+            ui.Paint()..color = const ui.Color(0xFF8B8378))
+        ..drawImageRect(
+            bike,
+            ui.Rect.fromLTWH(
+                0, 0, bike.width.toDouble(), bike.height.toDouble()),
+            const ui.Rect.fromLTWH(150, 380, 900, 552),
+            ui.Paint()..filterQuality = ui.FilterQuality.high);
+      final photo = await rec.endRecording().toImage(1200, 1200);
+      final dir = await getTemporaryDirectory();
+      final from = File('${dir.path}/street.png'),
+          to = File('${dir.path}/cut.webp');
+      await from.writeAsBytes(
+          (await photo.toByteData(format: ui.ImageByteFormat.png))!
+              .buffer
+              .asUint8List());
+      final r = (await Studio.phone.invokeMapMethod<String, dynamic>(
+          'cut', {'from': from.path, 'to': to.path}))!;
+      debugPrint('CUT $r');
+      if (r['ok'] == true) {
+        final cut =
+            (await (await ui.instantiateImageCodec(await to.readAsBytes()))
+                    .getNextFrame())
+                .image;
+        expect([cut.width, cut.height], [r['width'], r['height']]);
+        expect(cut.width / cut.height, closeTo(900 / 552, .25));
+        final seen = (await cut.toByteData())!;
+        expect(seen.getUint8(3), 0, reason: 'nothing is left in the corner');
+      } else {
+        // An emulator without the internet or without Google Play services.
+        expect(r['why'], isIn(['module', 'none', 'error']));
+      }
+    });
+  }, timeout: const Timeout(Duration(minutes: 4)));
 
   testWidgets('the other plugins answer', (t) async {
     await t.runAsync(() async {

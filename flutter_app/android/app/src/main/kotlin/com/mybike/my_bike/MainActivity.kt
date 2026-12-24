@@ -267,6 +267,14 @@ class MainActivity : FlutterFragmentActivity() {
             }
         }
 
+        // The vehicle without what stands behind it.
+        MethodChannel(messenger, "com.mybike.my_bike/studio").setMethodCallHandler { call, result ->
+            val from = call.argument<String>("from")
+            val to = call.argument<String>("to")
+            if (call.method == "cut" && from != null && to != null) CutOut.make(this, from, to) { result.success(it) }
+            else result.notImplemented()
+        }
+
         // Help after a crash.
         MethodChannel(messenger, "com.mybike.my_bike/help").setMethodCallHandler { call, result ->
             when (call.method) {

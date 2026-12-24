@@ -163,12 +163,12 @@ void main() {
     await _tapTab(t, 'Trips');
     await t.tap(_trip2.hitTestable());
     await t.pumpAndSettle();
-    expect(find.text('Purpose').hitTestable(), findsOneWidget);
+    expect(find.text('Total time').hitTestable(), findsOneWidget);
     await _tapTab(t, 'Home');
     await _tapTab(t, 'Trips');
-    expect(find.text('Purpose').hitTestable(), findsOneWidget);
+    expect(find.text('Total time').hitTestable(), findsOneWidget);
     await _tapTab(t, 'Trips');
-    expect(find.text('Purpose').hitTestable(), findsNothing);
+    expect(find.text('Total time').hitTestable(), findsNothing);
     await t.pumpWidget(const SizedBox());
   });
 

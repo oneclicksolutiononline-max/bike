@@ -3,6 +3,7 @@
 about | - | About My Bike; Print or save the booklet
 start | start |
 bike | bike, vehicles | Your bike; Vehicles
+studio | studio | Your bike in the studio
 home | home |
 widget | widget |
 = trips
@@ -13,6 +14,7 @@ trip_help | trip_help | Help
 trip_end | trip_end | End trip
 forgot | forgot | Forgot to start the trip?; Remark
 trips | trips, trip_detail | Edit trip; Months
+share_trip | share_trip | Share this trip
 history | history, journey_ask | Travel history; Add a journey; Edit the journey; How much did you pay?
 parked | parked |
 = way
@@ -34,6 +36,7 @@ expense | expense, income | Add expense; Add income
 job | job, offer |
 transactions | transactions | Transaction
 reports | reports |
+story | story |
 = care
 service | service, service_add | Service; Add service
 documents | documents, document_add | Documents; Add document

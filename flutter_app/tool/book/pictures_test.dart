@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' show cos, sin;
 // Draws the pictures of the booklet from the real app, with sample records:
 //   scripts/make_book_pictures.sh      (needs the Noto fonts for Hindi and Marathi)
 import 'dart:convert';
@@ -19,7 +20,12 @@ import 'package:my_bike/services/lent_link.dart';
 import 'package:my_bike/services/share_app.dart';
 import 'package:my_bike/theme.dart';
 import 'package:my_bike/screens/approvals_screen.dart';
+import 'package:my_bike/core/calc.dart';
+import 'package:my_bike/data/local_db.dart';
+import 'package:my_bike/data/photo_store.dart';
+import 'package:my_bike/screens/studio_screen.dart';
 import 'package:my_bike/services/consents.dart';
+import 'package:my_bike/services/studio.dart';
 import 'package:my_bike/widgets/ride_map.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import '../../test/support/app.dart';
@@ -134,6 +140,26 @@ class _Tour {
   }
 }
 
+/// A way through a town, for the picture of a trip.
+String _way() {
+  var lat = 18.55, lng = 73.79;
+  return BikeCalc.encodePolyline([
+    for (var i = 0; i < 90; i++)
+      () {
+        final turn = i < 26
+            ? -.4
+            : i < 40
+                ? .9
+                : i < 66
+                    ? -.2 - i / 90
+                    : .7;
+        lat -= .0011 * cos(turn);
+        lng += .0012 * sin(turn) + .00035;
+        return (lat: lat, lng: lng);
+      }()
+  ]);
+}
+
 /// Every picture, by the id of its topic, and the way there.
 final Map<String, Future<void> Function(_Tour)> _pictures = {
   'home': (u) async {},
@@ -208,6 +234,42 @@ final Map<String, Future<void> Function(_Tour)> _pictures = {
   'trip_detail': (u) async {
     await u.tab('Trips');
     await u.t.tap(find.textContaining('Hinjawadi').hitTestable().first);
+    await u.settle();
+  },
+  'share_trip': (u) async {
+    u.api.tripPolyline = _way();
+    await u.tab('Trips');
+    await u.t.tap(find.textContaining('Hinjawadi').hitTestable().first);
+    await u.settle();
+    await u.t.tap(find.byTooltip(tr('Share this trip')));
+    await u.settle();
+  },
+  'story': (u) async {
+    await u.tab('Reports');
+    await u.show('Story of the month');
+    await u.tap('Story of the month');
+    await u.tap('Next');
+  },
+  'studio': (u) async {
+    // The standard bike stands for the person's own.
+    final own = File('assets/bike/bike.webp');
+    await u.t.runAsync(
+        () => PhotoStore.keep(LocalDb.owner, 'a', own.readAsBytesSync()));
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(Studio.phone, (c) async {
+      own.copySync(c.arguments['to'] as String);
+      return {'ok': true, 'width': 1105, 'height': 678};
+    });
+    unawaited(Navigator.of(u.t.element(find.byType(Scaffold).first),
+            rootNavigator: true)
+        .push(CupertinoPageRoute<void>(
+            fullscreenDialog: true,
+            builder: (_) => StudioScreen(api: u.api, photo: 'a'))));
+    for (var i = 0; i < 12; i++) {
+      await u.t.pump(const Duration(milliseconds: 120));
+      await u.t.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 60)));
+    }
     await u.settle();
   },
   'history': (u) async {

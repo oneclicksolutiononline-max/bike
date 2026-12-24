@@ -7,6 +7,8 @@
 -keep class * implements com.google.firebase.components.ComponentRegistrar { *; }
 -keep class com.google.mlkit.** { *; }
 -keep class com.google.android.gms.internal.mlkit_vision_text** { *; }
+# The same for taking the background off a photo.
+-keep class com.google.android.gms.internal.mlkit_vision_subject_segmentation** { *; }
 -dontwarn com.google.mlkit.vision.text.chinese.**
 -dontwarn com.google.mlkit.vision.text.devanagari.**
 -dontwarn com.google.mlkit.vision.text.japanese.**

@@ -198,6 +198,8 @@ void main() {
     await t.tap(find.text('End trip').last);
     await _settle(t);
     expect(w.asked.last.url.path, '/api/ride/end');
+    // The figures count up.
+    await t.pump(const Duration(seconds: 1));
     expect(find.text('12.3 km'), findsOneWidget);
     expect(find.text('Start the trip'), findsOneWidget);
     // The owner was quicker this time.

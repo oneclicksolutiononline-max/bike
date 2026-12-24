@@ -2090,6 +2090,44 @@ Your choice
 Without one of these only that thing does not work. My Bike asks again when you use it.
 Open My Bike
 My Bike closes until you allow it again. Your records stay.
-Home, Trips, Transactions and Reports look calmer
+The whole app looks calmer and finer
 Personal {#} km
 Loading
+Your bike in the studio
+Taking the background away. This happens on your phone; the photo is sent nowhere.
+This is how it stands on Home. The number shows your kilometres there. Your photo stays as it is.
+The bike could not be told from what is behind it. Take the photo from the side, in good light, with the whole bike in view.
+Google Play services have to bring what is needed for this first. Check the internet and try again.
+There is no room left on this phone.
+Show it on Home
+Keep the photo as it is
+Put it in the studio
+Show the photo as it is
+Share this trip
+Show from where to where
+Leave it off when the picture goes to many people.
+Share the picture
+Share the route as a GPX file
+The picture could not be made.
+on the way
+km/h average
+Story of the month
+Page by page, and as a picture to share
+Your {}
+{#} km. See how the month was.
+In {} you rode
+About as far as from Mumbai to Delhi
+About as far as from Mumbai to Goa
+About as far as from Mumbai to Pune
+Your biggest day
+Petrol for your trips
+{} for each km
+{} less than in {}
+{} more than in {}
+Your work left you
+After petrol and wear of the bike
+km in {}
+Biggest day
+Your own bike stands in the studio on Home, without what was behind it
+Share a trip as a picture, with your line and the kilometres
+The story of your month, page by page

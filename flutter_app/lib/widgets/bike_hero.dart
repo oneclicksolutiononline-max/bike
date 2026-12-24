@@ -4,6 +4,7 @@ import '../api_client.dart';
 import '../guide/guide.dart';
 import '../theme.dart';
 import '../utils.dart';
+import '../services/studio.dart';
 import 'motion.dart';
 import 'media_image.dart';
 import 'words.dart';
@@ -53,8 +54,20 @@ class BikeHero extends StatelessWidget {
       rangeKm != null ? '${rangeKm!.round()}' : Fmt.km(todayM ?? 0);
   String get _caption => rangeKm != null ? 'km left in the tank' : 'km today';
 
+  /// The ground of the studio.
+  static LinearGradient floor(BikePalette p) => LinearGradient(
+      begin: Alignment.topCenter,
+      end: Alignment.bottomCenter,
+      colors: p.isDark
+          ? const [Color(0xFF1A1C20), Color(0xFF0C0E10)]
+          : const [Colors.white, Color(0xFFF1F2F4)]);
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ValueListenableBuilder(
+      valueListenable: Studio.changed,
+      builder: (context, _, __) => _hero(context, Studio.of(photoKey)));
+
+  Widget _hero(BuildContext context, Cut? cut) {
     final dark = context.palette.isDark;
     return LayoutBuilder(builder: (context, box) {
       // Drawn for a 390 point wide phone. The picture takes about a third of
@@ -65,12 +78,14 @@ class BikeHero extends StatelessWidget {
       return AnimatedSwitcher(
         duration: const Duration(milliseconds: 450),
         child: KeyedSubtree(
-          key: ValueKey('$photoKey $dark'),
-          child: photoKey != null
-              ? _own(context, k)
-              : dark
-                  ? _night(context, k)
-                  : _showroom(context, k),
+          key: ValueKey('$photoKey $dark ${cut?.file.path}'),
+          child: cut != null
+              ? _showroom(context, k, cut)
+              : photoKey != null
+                  ? _own(context, k)
+                  : dark
+                      ? _night(context, k)
+                      : _showroom(context, k),
         ),
       );
     });
@@ -168,68 +183,57 @@ class BikeHero extends StatelessWidget {
   }
 
   // ---------- Light ----------
-  Widget _showroom(BuildContext context, double k) {
+  Widget _showroom(BuildContext context, double k, [Cut? cut]) {
     final top = MediaQuery.paddingOf(context).top;
     return Container(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [Colors.white, Color(0xFFF1F2F4)]),
-        borderRadius: BorderRadius.vertical(bottom: Radius.circular(30)),
+      decoration: BoxDecoration(
+        gradient: floor(context.palette),
+        borderRadius: const BorderRadius.vertical(bottom: Radius.circular(30)),
       ),
       padding: EdgeInsets.fromLTRB(12, top, 12, 12),
       child: Column(children: [
         const SizedBox(height: heading),
-        SizedBox(
-          width: 372 * k,
-          height: 300 * k,
-          child: Stack(clipBehavior: Clip.none, children: [
-            Positioned(
-              top: 0,
-              left: 4 * k,
-              right: 4 * k,
-              height: 178 * k,
-              child: MediaQuery.withNoTextScaling(
-                  child: FittedBox(
-                      child: ShaderMask(
-                          blendMode: BlendMode.srcIn,
-                          shaderCallback: (r) => const LinearGradient(
-                                  begin: Alignment.topCenter,
-                                  end: Alignment.bottomCenter,
-                                  colors: [
-                                    Color(0xFFF23C00),
-                                    BikeColors.primary,
-                                    Color(0xFFFFC7AB)
-                                  ],
-                                  stops: [
-                                    .08,
-                                    .42,
-                                    .95
-                                  ]).createShader(r),
-                          child: _number(200, Colors.white)))),
-            ),
-            Positioned(
-              left: 2 * k,
-              right: 2 * k,
-              bottom: 9 * k,
-              child: RollIn(
-                child: _tap(Stack(clipBehavior: Clip.none, children: [
-                  Positioned(
-                      left: 0,
-                      right: 0,
-                      bottom: -13 * k,
-                      height: 34 * k,
-                      child: const CustomPaint(painter: _GroundShadow())),
-                  Image.asset('assets/bike/bike.webp',
-                      width: double.infinity,
-                      fit: BoxFit.fitWidth,
-                      filterQuality: FilterQuality.medium),
-                ])),
+        if (cut != null)
+          StudioStage(
+              cut: cut,
+              figure: _figure,
+              size: Size(372 * k, 300 * k),
+              onTap: onTapBike)
+        else
+          SizedBox(
+            width: 372 * k,
+            height: 300 * k,
+            child: Stack(clipBehavior: Clip.none, children: [
+              Positioned(
+                top: 0,
+                left: 4 * k,
+                right: 4 * k,
+                height: 178 * k,
+                child: MediaQuery.withNoTextScaling(
+                    child: FittedBox(
+                        child: _Glowing(child: _number(200, Colors.white)))),
               ),
-            ),
-          ]),
-        ),
+              Positioned(
+                left: 2 * k,
+                right: 2 * k,
+                bottom: 9 * k,
+                child: RollIn(
+                  child: _tap(Stack(clipBehavior: Clip.none, children: [
+                    Positioned(
+                        left: 0,
+                        right: 0,
+                        bottom: -13 * k,
+                        height: 34 * k,
+                        child: const CustomPaint(painter: _GroundShadow())),
+                    Image.asset('assets/bike/bike.webp',
+                        width: double.infinity,
+                        fit: BoxFit.fitWidth,
+                        filterQuality: FilterQuality.medium),
+                  ])),
+                ),
+              ),
+            ]),
+          ),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 4),
           child: _road(context, withRange: true),
@@ -392,14 +396,116 @@ class BikeHero extends StatelessWidget {
   }
 }
 
+/// A figure deep orange above and soft below.
+class _Glowing extends StatelessWidget {
+  final Widget child;
+  const _Glowing({required this.child});
+
+  @override
+  Widget build(BuildContext context) => ShaderMask(
+      blendMode: BlendMode.srcIn,
+      shaderCallback: (r) => LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                const Color(0xFFF23C00),
+                BikeColors.primary,
+                context.palette.isDark
+                    ? const Color(0xFF7A2C10)
+                    : const Color(0xFFFFC7AB)
+              ],
+              stops: const [
+                .08,
+                .42,
+                .95
+              ]).createShader(r),
+      child: child);
+}
+
+/// The person's own vehicle in front of the figure, on the studio's floor.
+class StudioStage extends StatelessWidget {
+  final Cut cut;
+  final String figure;
+  final Size size;
+  final VoidCallback? onTap;
+  const StudioStage(
+      {super.key,
+      required this.cut,
+      required this.figure,
+      required this.size,
+      this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    // As wide as the floor, or as high as leaves the figure to be read.
+    final high = size.height * .76, wide = size.width * .95;
+    final w = wide / cut.ratio <= high ? wide : high * cut.ratio;
+    final h = w / cut.ratio, k = size.width / 372;
+    return SizedBox.fromSize(
+      size: size,
+      child: Stack(clipBehavior: Clip.none, children: [
+        Positioned(
+          top: 0,
+          left: 4 * k,
+          right: 4 * k,
+          height: size.height * .6,
+          child: MediaQuery.withNoTextScaling(
+            child: FittedBox(
+              child: _Glowing(
+                child: CountText(figure,
+                    style: const TextStyle(
+                        fontSize: 200,
+                        height: .95,
+                        letterSpacing: -11,
+                        fontWeight: FontWeight.w800,
+                        color: Colors.white,
+                        fontFeatures: [FontFeature.tabularFigures()])),
+              ),
+            ),
+          ),
+        ),
+        Positioned(
+          left: (size.width - w * 1.12) / 2,
+          width: w * 1.12,
+          bottom: -5 * k,
+          height: 34 * k,
+          child: CustomPaint(
+              painter: _GroundShadow(own: true, dark: context.palette.isDark)),
+        ),
+        Positioned(
+          left: (size.width - w) / 2,
+          width: w,
+          height: h,
+          bottom: 9 * k,
+          child: RollIn(
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: onTap,
+              child: Image.file(cut.file,
+                  semanticLabel: tr('Your bike'),
+                  fit: BoxFit.fill,
+                  filterQuality: FilterQuality.medium,
+                  errorBuilder: (_, __, ___) => const SizedBox()),
+            ),
+          ),
+        ),
+      ]),
+    );
+  }
+}
+
 /// What the bike throws on the studio's floor: one wide soft ellipse, and a
 /// darker one right under each tyre.
 class _GroundShadow extends CustomPainter {
-  const _GroundShadow();
+  /// A vehicle whose wheels are not known: nothing darker under them.
+  final bool own;
+  final bool dark;
+  const _GroundShadow({this.own = false, this.dark = false});
 
   @override
   void paint(Canvas canvas, Size size) {
-    void ellipse(double x, double y, double rx, double ry, double dark) {
+    void ellipse(double x, double y, double rx, double ry, double dark,
+        [int r0 = 20, int g0 = 22, int b0 = 26]) {
       final r = Rect.fromCircle(center: Offset.zero, radius: 1);
       canvas
         ..save()
@@ -409,9 +515,9 @@ class _GroundShadow extends CustomPainter {
             r,
             Paint()
               ..shader = RadialGradient(colors: [
-                Color.fromRGBO(20, 22, 26, dark),
-                Color.fromRGBO(20, 22, 26, dark * .55),
-                const Color.fromRGBO(20, 22, 26, 0)
+                Color.fromRGBO(r0, g0, b0, dark),
+                Color.fromRGBO(r0, g0, b0, dark * .55),
+                Color.fromRGBO(r0, g0, b0, 0)
               ], stops: const [
                 0,
                 .45,
@@ -420,6 +526,12 @@ class _GroundShadow extends CustomPainter {
         ..restore();
     }
 
+    // A dark floor shows a shadow only where light falls on it.
+    if (dark) ellipse(.5, .62, .56, .55, .16, 255, 214, 190);
+    if (own) {
+      ellipse(.5, .6, .48, .38, dark ? .8 : .36);
+      return ellipse(.5, .56, .36, .2, dark ? .7 : .4);
+    }
     ellipse(.515, .62, .5, .4, .34);
     // Where the wheels of the picture stand.
     for (final x in const [.186, .842]) {
@@ -428,7 +540,7 @@ class _GroundShadow extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_GroundShadow old) => false;
+  bool shouldRepaint(_GroundShadow old) => old.own != own || old.dark != dark;
 }
 
 /// The petrol as a thin line with a light at its end.

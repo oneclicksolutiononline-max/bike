@@ -9,6 +9,7 @@ import '../../l10n/app_localizations.dart';
 import '../../services/gps_tracker.dart';
 import '../../services/gps_warmup.dart';
 import '../../services/maps_service.dart';
+import '../../services/studio.dart';
 import '../../state/account.dart';
 import '../../state/bike_store.dart';
 import '../../theme.dart';
@@ -30,6 +31,7 @@ import '../riding_view.dart';
 import '../route_screen.dart';
 import '../search_screen.dart';
 import '../../services/consents.dart';
+import '../month_story.dart';
 import '../signs.dart';
 import '../where_to_screen.dart';
 import '../../widgets/words.dart';
@@ -85,6 +87,12 @@ class _HomeTabState extends State<HomeTab> {
     store.removeListener(_loadRoute);
     GpsWarmup.position.removeListener(_placed);
     super.dispose();
+  }
+
+  /// The person's own photo fills the top, and is not in the studio.
+  bool get _onPhoto {
+    final key = store.bike?['photo_key']?.toString();
+    return key != null && Studio.of(key) == null;
   }
 
   void _loadRoute() {
@@ -147,13 +155,13 @@ class _HomeTabState extends State<HomeTab> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-        listenable: Listenable.merge([store, widget.gps]),
+        listenable: Listenable.merge([store, widget.gps, Studio.changed]),
         builder: (context, _) {
           final riding = store.dash != null &&
               store.bike != null &&
               widget.actions.rideInProgress;
           return AnnotatedRegion<SystemUiOverlayStyle>(
-            value: context.palette.isDark || store.bike?['photo_key'] != null
+            value: context.palette.isDark || _onPhoto
                 ? SystemUiOverlayStyle.light
                 : SystemUiOverlayStyle.dark,
             child: Scaffold(
@@ -214,9 +222,7 @@ class _HomeTabState extends State<HomeTab> {
         child: _Heading(
             scroll: widget.scroll,
             // The person's own picture goes up to the top of the screen.
-            onPhoto: store.dash != null &&
-                store.bike?['photo_key'] != null &&
-                !Room.of(context).two,
+            onPhoto: store.dash != null && _onPhoto && !Room.of(context).two,
             child: _header(context)),
       ),
     ]);
@@ -352,6 +358,7 @@ class _HomeTabState extends State<HomeTab> {
     final pct = (fa['estimated_fuel_percent'] as num?)?.toDouble();
     final cards = [
       AskCard(store: store, journeys: store.journeys),
+      StoryCard(key: ValueKey('story ${store.bikeId}'), store: store),
       _whereTo(context),
       ParkedCard(store: store, at: _at),
       _map(context),

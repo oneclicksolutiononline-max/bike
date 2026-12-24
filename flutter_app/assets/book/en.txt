@@ -37,6 +37,13 @@ The better the app knows your vehicle, the more exactly it works out petrol and 
 - Choose how distance is counted: {GPS only}, {Meter} or {Both}.
 - Tap {Save changes}. The ticked vehicle is used on every page.
 ! Meter broken? Choose {GPS only}. Everything then works without a single meter reading.
+# studio Your own bike on Home
+Home shows a standard bike until you give it yours. The app takes the background off your photo, so that your bike stands in the studio.
+- Open {Vehicles}, tap {Edit}, then {Use my own bike photo}.
+- Take the photo from the side, in good light, with the whole bike in view.
+- Look at the result. {Show it on Home} uses it, {Keep the photo as it is} shows the photo itself.
+- {Show the photo as it is} goes back at any time.
+! This happens on your phone. The first time it needs the internet, to bring what Google Play services lack.
 # home The Home page
 Home answers the questions of the day at one glance. The large number is how far the petrol will take you.
 - The bar under the bike shows the tank, beside it the litres and the total kilometres.
@@ -104,6 +111,13 @@ Every trip is kept by day and month, with totals. Open one to see its whole stor
 - Tap the map to see it on the whole screen.
 - {Edit} corrects it, {Delete trip} removes it. Its petrol entries and expenses stay.
 ! The curve shows your speed along the way, so you can see where the traffic was.
+# share_trip A trip as a picture
+Show others where you rode, on WhatsApp or anywhere else. The picture has your line, the kilometres and the time.
+- Open a trip and tap the share sign at the top.
+- Choose {Light} or {Dark}.
+- {Show from where to where} adds the places. It is off at first.
+- Tap {Share the picture} and choose the app.
+! No money and no street is on the picture.
 # history Travel history
 Bike, auto, bus or train: your whole day in one list, with what it cost. The phone notices a journey by itself and asks how you went. It is off until you switch it on.
 - Open {Trips}, then {Travel history}.
@@ -231,6 +245,12 @@ See kilometres, income, expenses and what is left, for a day, a week, a month, a
 - Scroll down for income, expenses, petrol and what your work really earned an hour and a kilometre.
 - Tap the share sign at the top to export it as PDF or Excel.
 ! The best hours show when your work pays most.
+# story Story of the month
+What the month came to, page by page: kilometres, the biggest day, petrol compared with the month before, and what your work left.
+- In the first week of a month a card on Home opens it.
+- Any other month: open {Reports}, choose the month and tap {Story of the month}.
+- Tap on the right to go on, on the left to go back.
+- The last page is a picture for others, without any money on it.
 = care Care of the vehicle
 # service Service reminders
 Engine oil, chain, brakes: the app reminds you by date or by kilometres, whichever comes first, also while it is closed.

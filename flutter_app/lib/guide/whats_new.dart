@@ -14,13 +14,13 @@ class WhatsNew {
 
   static const lines = [
     'You decide: every permission in plain words, and taken back with one tap',
-    'Home, Trips, Transactions and Reports look calmer',
+    'The whole app looks calmer and finer',
+    'Your own bike stands in the studio on Home, without what was behind it',
+    'Share a trip as a picture, with your line and the kilometres',
+    'The story of your month, page by page',
     'Something wrong or missing? Write to My Bike and get the answer in the app',
     'A backup every week by itself, kept on your phone',
     'What is kept, who gets it and how you delete it: read it under Privacy and terms',
-    'Forgot to start a trip? Tap one of your usual ways, and the kilometres are filled in',
-    'Your data is yours: start afresh or delete your account, and take it back within days',
-    'A booklet about the whole app: every part step by step, with pictures, in English, Hindi and Marathi. Read it here or print it on A4',
   ];
   static const adminLines = <String>[];
 

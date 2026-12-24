@@ -1,6 +1,7 @@
 import 'package:flutter/cupertino.dart' hide Text;
 import 'package:flutter/material.dart' hide Text;
 import 'package:intl/intl.dart' show DateFormat;
+import '../../guide/guide.dart';
 import '../../l10n/app_localizations.dart';
 import '../../services/export_service.dart';
 import '../../state/bike_store.dart';
@@ -11,6 +12,7 @@ import '../../widgets/ios_ui.dart';
 import '../../widgets/shell_actions.dart';
 import '../../theme.dart';
 import '../modals.dart';
+import '../month_story.dart';
 import '../../widgets/words.dart';
 import '../../widgets/freshness.dart';
 import '../../layout.dart';
@@ -220,6 +222,19 @@ class ReportsTab extends StatelessWidget {
           icon: null
         ),
       ])),
+      if (store.reportPeriod == 'monthly' && (n('total_distance_m') ?? 0) > 0)
+        GuideTarget(
+          id: 'reports_story',
+          child: Section(children: [
+            RowTile(
+                icon: CupertinoIcons.play_fill,
+                tint: BikeColors.primary,
+                title: 'Story of the month',
+                subtitle: 'Page by page, and as a picture to share',
+                chevron: true,
+                onTap: () => _story(context)),
+          ]),
+        ),
       const SizedBox(height: 4),
       Section(header: 'Income', children: [
         if (jobs) ...[
@@ -265,6 +280,17 @@ class ReportsTab extends StatelessWidget {
             Fmt.rs(n('total_spend_paise'))),
       ]),
     ];
+  }
+
+  Future<void> _story(BuildContext context) async {
+    final s = await MonthStory.load(
+        store, Fmt.ymd(store.reportAnchor).substring(0, 7));
+    if (!context.mounted) return;
+    s == null
+        ? showSnack(
+            context, 'That did not work. Check the internet and try again.',
+            error: true)
+        : await openStory(context, s);
   }
 
   /// What paid work left, and when it pays best.

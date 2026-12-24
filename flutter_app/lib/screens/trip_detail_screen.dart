@@ -9,10 +9,12 @@ import '../utils.dart';
 import '../widgets/cockpit.dart';
 import '../widgets/ios_ui.dart';
 import '../widgets/ride_map.dart';
+import '../widgets/shell_actions.dart';
 import '../widgets/trip_speed.dart';
 import 'where_to_screen.dart' show minutesText;
 import 'modals.dart' show showBikeSheet;
 import 'money_forms.dart';
+import 'trip_picture.dart';
 import '../widgets/words.dart';
 import '../l10n/tongue.dart';
 import 'package:uuid/uuid.dart';
@@ -249,14 +251,24 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
       trailing: _waiting
           ? null
           : Row(mainAxisSize: MainAxisSize.min, children: [
-              if (_points.isNotEmpty)
-                IconButton(
-                    tooltip: tr('Share route as GPX'),
-                    onPressed: () => GpxService.shareRideGpx(_id,
-                        Fmt.date(ride['business_date']?.toString()), _points),
-                    icon:
-                        Icon(CupertinoIcons.share, size: 22, color: p.accent)),
               TextButton(onPressed: _edit, child: const Text('Edit')),
+              HeadButton(
+                  size: 34,
+                  icon: CupertinoIcons.share,
+                  label: 'Share this trip',
+                  onTap: () => pushPage(
+                      context,
+                      'Share this trip',
+                      TripPictureScreen(
+                          ride: ride,
+                          route: route,
+                          bike: widget.store.bike?['name']?.toString(),
+                          onGpx: _points.isEmpty
+                              ? null
+                              : () => GpxService.shareRideGpx(
+                                  _id,
+                                  Fmt.date(ride['business_date']?.toString()),
+                                  _points)))),
             ]),
       lead: (_error != null || _waiting ? 2 : 0) + (route.isEmpty ? 3 : 4),
       children: [

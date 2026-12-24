@@ -7,6 +7,8 @@ import { Hub, isHub } from "./hub.js";
 import { wakeHub } from "./admin.js";
 import { DEFAULTS, FEATURES, columnOf, featureFor, gatewayOf, paidService, planPage, policyOf } from "./plans.js";
 import { Meter, USAGE_SCHEMA, roomOf } from "./usage.js";
+import { Help } from "./help.js";
+import { People } from "./people.js";
 import { SHARE_SCHEMA, Shares } from "./shares.js";
 import { DAY, Lru, Revisions, SYNC_SCHEMA, depsOf, difference } from "./sync.js";
 
@@ -58,7 +60,7 @@ function mediaOf(bucket, userId, meter) {
 }
 
 // Columns added after the first accounts were made.
-const ADDED_COLUMNS = [["rides", "stats_json", "TEXT"], ["rides", "rider_name", "TEXT"], ["rides", "gap_m", "INTEGER"], ["bikes", "parked_json", "TEXT"], ["bikes", "fuel_budget_paise", "INTEGER"], ["maintenance_bills", "client_id", "TEXT"], ["idempotency_keys", "path", "TEXT"]];
+const ADDED_COLUMNS = [["rides", "stats_json", "TEXT"], ["rides", "rider_name", "TEXT"], ["rides", "gap_m", "INTEGER"], ["rides", "person_id", "TEXT"], ["fuel_logs", "paid_by", "TEXT"], ["shares", "person_id", "TEXT"], ["bikes", "parked_json", "TEXT"], ["bikes", "fuel_budget_paise", "INTEGER"], ["maintenance_bills", "client_id", "TEXT"], ["idempotency_keys", "path", "TEXT"]];
 
 const SCHEMA_MARK = String([...JSON.stringify([USER_SCHEMA, ADDED_COLUMNS, SHARE_SCHEMA, SYNC_SCHEMA, SUFI_SCHEMA, SESSION_SCHEMA, USAGE_SCHEMA])].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) | 0, 7));
 
@@ -99,7 +101,9 @@ export class UserData {
     this.writing = 0;
     this.session = null;
     this.sessionChecks = 0;
-    this.shares = new Shares(state.storage, env.DB);
+    this.people = new People(state.storage, env.DB);
+    this.shares = new Shares(state.storage, env.DB, this.people);
+    this.help = new Help(state.storage, env.DB);
     this.sessions = new Sessions(state.storage.sql);
     this.minute = { at: 0, n: 0 };
     this.held = new Map();
@@ -122,7 +126,7 @@ export class UserData {
       const sql = this.state.storage.sql;
       if (!this.upToDate()) this.state.storage.transactionSync(() => {
         const isTable = (s) => s.startsWith("CREATE TABLE");
-        for (const s of USER_SCHEMA.filter(isTable)) sql.exec(s);
+        for (const s of [...USER_SCHEMA, ...SHARE_SCHEMA].filter(isTable)) sql.exec(s);
         for (const [table, column, type] of ADDED_COLUMNS) {
           const has = sql.exec(`PRAGMA table_info(${table})`).toArray().some((c) => c.name === column);
           if (!has) sql.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`).toArray();
@@ -387,6 +391,13 @@ export class UserData {
     this.meter.add("cf.worker.requests");
     this.meter.add("cf.do.requests");
     if ((await this.policy(userId)).suspended) return errRes("This link is over.", 410, { gone: true });
+    if (what === "end" || what === "fuel") {
+      try {
+        return await this.personWork(what, q, userId);
+      } finally {
+        await this.meter.keep();
+      }
+    }
     this.writing++;
     try {
       return await this.shares.rider(what, q);
@@ -396,6 +407,34 @@ export class UserData {
       this.remember(userId);
       await this.meter.keep();
     }
+  }
+
+  /** Someone with a link of their own ends their trip, or enters petrol they paid for. */
+  async personWork(what, q, userId) {
+    const p = this.people.byToken(String(q.token || "")), key = this.shares.keyOf(q);
+    // Whoever was lent a vehicle for one trip cannot do either.
+    if (!p || !key) return errRes("Not found", 404);
+    if (this.tooBusy()) return errRes("Too many requests. Please wait a minute.", 429);
+    const place = (v) => (typeof v === "string" ? v.trim().slice(0, 120) : undefined) || undefined;
+    let path, body;
+    if (what === "end") {
+      const trip = this.shares.tripOf(p);
+      // Tapped twice, or the owner was quicker.
+      if (!trip) return this.shares.person(p, "state", q, key);
+      if (trip.phone_key !== key) return errRes("This trip goes on with another phone.", 409, { other: true });
+      [path, body] = [`/api/rides/${trip.ride_id}/close`, { start_place: place(q.start_place), place: place(q.place) }];
+    } else {
+      const last = this.state.storage.sql.exec("SELECT rate_paise FROM fuel_logs WHERE bike_id = ? ORDER BY filled_at DESC LIMIT 1", p.bike_id).toArray()[0];
+      const bike = this.state.storage.sql.exec("SELECT default_fuel_price_paise AS rate FROM bikes WHERE id = ?", p.bike_id).toArray()[0], rate = last?.rate_paise || bike?.rate;
+      if (!q.litres && !rate) return errRes("Enter the litres too.", 422, { litres: true });
+      [path, body] = ["/api/fuel", { bike_id: p.bike_id, amount: q.amount, ...(q.litres ? { qty_l: q.litres } : { rate: rate / 100 }), client_id: `person:${String(q.id || crypto.randomUUID()).slice(0, 60)}`, paid_by: p.id }];
+    }
+    const url = new URL(path, "https://bike-api");
+    const res = await this.run(new Request(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }), url,
+      { policy: await this.policy(userId), admin: false, media: mediaOf(this.env.MEDIA, userId, this.meter), keys: {}, feature: () => null, may: () => null });
+    if (!res.ok) return res;
+    const { ride } = await res.json(), now = await (await this.shares.person(p, "state", q, key)).json();
+    return jsonRes({ ...now, ...(ride ? { ride: { distance_m: ride.distance_m, elapsed_sec: ride.elapsed_sec, est_fuel_cost_paise: ride.est_fuel_cost_paise } } : {}) });
   }
 
   tooBusy() {
@@ -506,6 +545,11 @@ export class UserData {
       return jsonRes({ ok: true });
     }
     if (path.startsWith("/internal/rider/")) return this.riderWork(path.split("/")[3], request, userId);
+    if (path === "/internal/help") {
+      await this.prepare(false);
+      const q = await request.json();
+      return this.help.ask(q.key, q.kind);
+    }
     if (path.startsWith("/internal/files/")) return this.files(path.split("/")[3], request, userId);
     if (path === "/internal/sign-out-everywhere") return this.signOutEverywhere();
     if (path === "/internal/keys") return this.handOutKeys();
@@ -586,7 +630,8 @@ export class UserData {
   }
 
   async run(request, url, { policy, admin, media, keys, feature, may }) {
-    const make = () => url.pathname.startsWith("/api/shares") ? this.shares.owner(request, url, request.headers.get("X-Internal-User")) : handleUserRequest(request, {
+    const who = request.headers.get("X-Internal-User");
+    const make = () => /^\/api\/shares(\/|$)/.test(url.pathname) ? this.shares.owner(request, url, who) : /^\/api\/people(\/|$)/.test(url.pathname) ? this.people.owner(request, url, who) : url.pathname === "/api/help" ? this.help.owner(request, who) : handleUserRequest(request, {
       DB: this.db,
       MEDIA: media,
       CREDENTIALS_MASTER_KEY: this.env.CREDENTIALS_MASTER_KEY,

@@ -1,12 +1,13 @@
 // My Bike backend entry: accounts and sign-in. Everything else is passed to the
 // signed-in person's own database (user_data.js).
-import {
+import { isEmail,
   nowIso, toAsciiDigits, safeJsonParse, jsonRes, errRes, uid, logEvent, toHex, timingSafeEq, hashPin,
   signToken, verifyToken, getCookie, checkRateLimit, getConfig, setConfig, todayIst, withKeys,
 } from "./user_api.js";
 import { OLD_TOKENS_UNTIL, SESSION_DAYS } from "./sessions.js";
 import { handleAdmin } from "./admin.js";
 import { handleGet } from "./get.js";
+import { handleHelp } from "./help.js";
 import { hashOf, isToken } from "./shares.js";
 import { PAID_PAGE, PAY_PAGE, PAY_SCRIPT, handlePlan, handleWebhook } from "./plans.js";
 export { UserData } from "./user_data.js";
@@ -23,7 +24,6 @@ const MAIL_FROM = { email: "login@mail.oneclicksolution.online", name: "My Bike"
 const seconds = () => Math.floor(Date.now() / 1000);
 const clientIp = (request) => request.headers.get("CF-Connecting-IP") || "unknown";
 const cleanEmail = (v) => String(v || "").trim().toLowerCase();
-const isEmail = (v) => v.length <= 120 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
 
 // Made once and never changed, so each running copy of this worker reads it a single time.
 let knownSecret = null;
@@ -446,7 +446,7 @@ async function lenderOf(env, token) {
 }
 
 async function handleRider(request, env, path, method) {
-  const what = { "GET /api/ride": "state", "POST /api/ride/start": "start", "POST /api/ride/fixes": "fixes" }[`${method} ${path}`];
+  const what = { "GET /api/ride": "state", "POST /api/ride/start": "start", "POST /api/ride/fixes": "fixes", "POST /api/ride/end": "end", "POST /api/ride/fuel": "fuel" }[`${method} ${path}`];
   if (!what) return errRes("Not found", 404);
   const token = request.headers.get("X-Ride") || "", lender = isToken(token) ? await lenderOf(env, token) : null;
   if (!lender) {
@@ -454,7 +454,7 @@ async function handleRider(request, env, path, method) {
     return errRes("This link is over.", 410, { gone: true });
   }
   const said = method === "POST" ? await request.json().catch(() => ({})) : { key: request.headers.get("X-Ride-Phone") };
-  const body = JSON.stringify({ key: said?.key, name: said?.name, now: said?.now, fixes: said?.fixes, signal: said?.signal, app: said?.app === true, token, owner: lender.first_name });
+  const body = JSON.stringify({ key: said?.key, name: said?.name, now: said?.now, fixes: said?.fixes, signal: said?.signal, app: said?.app === true, id: said?.id, amount: said?.amount, litres: said?.litres, place: said?.place, start_place: said?.start_place, token, owner: lender.first_name });
   return env.USERS.get(env.USERS.idFromName(lender.user_id)).fetch(new Request(`https://bike-api/internal/rider/${what}`, { method: "POST", headers: { "X-Internal-User": lender.user_id }, body }));
 }
 
@@ -525,6 +525,10 @@ export default {
       if (path === "/api/health" && method === "GET") return jsonRes({ ok: true, service: "bike-api", ts: nowIso() });
       if (path.startsWith("/api/auth/")) return await handleAuth(request, env, path, method);
       if (path === "/api/ride" || path.startsWith("/api/ride/")) return await handleRider(request, env, path, method);
+      if (path === "/api/help/now" && method === "POST") {
+        if (!(await checkRateLimit(env, `help:${clientIp(request)}`, 30, WINDOW_SEC)).allowed) return errRes(TOO_MANY, 429);
+        return await handleHelp(request, env, lenderOf, MAIL_FROM);
+      }
       if (path === "/api/pay/cashfree" && method === "POST") return await handleWebhook(request, withKeys(env));
 
       const session = await sessionOf(request, env);

@@ -6,7 +6,7 @@ import { errRes, haversineM, jsonRes, logEvent, nowIso, parseNum, safeJsonParse,
 
 /** One row for each link; positions as they came in, gone once the trip has ended and has its line. */
 export const SHARE_SCHEMA = [
-  `CREATE TABLE IF NOT EXISTS shares ( id TEXT PRIMARY KEY, bike_id TEXT NOT NULL, token TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'waiting', rider_name TEXT, phone_key TEXT, ride_id TEXT, created_at TEXT NOT NULL, expires_at TEXT NOT NULL, started_at TEXT, ended_at TEXT, seen_at TEXT, signal TEXT NOT NULL DEFAULT 'ok', signal_at TEXT, way_json TEXT NOT NULL DEFAULT '{}', chunks INTEGER NOT NULL DEFAULT 0, link_gone INTEGER NOT NULL DEFAULT 0, FOREIGN KEY (bike_id) REFERENCES bikes(id) ON DELETE CASCADE )`,
+  `CREATE TABLE IF NOT EXISTS shares ( id TEXT PRIMARY KEY, bike_id TEXT NOT NULL, token TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'waiting', rider_name TEXT, phone_key TEXT, ride_id TEXT, created_at TEXT NOT NULL, expires_at TEXT NOT NULL, started_at TEXT, ended_at TEXT, seen_at TEXT, signal TEXT NOT NULL DEFAULT 'ok', signal_at TEXT, way_json TEXT NOT NULL DEFAULT '{}', chunks INTEGER NOT NULL DEFAULT 0, link_gone INTEGER NOT NULL DEFAULT 0, person_id TEXT, FOREIGN KEY (bike_id) REFERENCES bikes(id) ON DELETE CASCADE )`,
   `CREATE UNIQUE INDEX IF NOT EXISTS idx_shares_one ON shares(bike_id) WHERE status IN ('waiting', 'riding')`,
   `CREATE INDEX IF NOT EXISTS idx_shares_ride ON shares(ride_id)`,
   `CREATE TABLE IF NOT EXISTS share_points ( share_id TEXT NOT NULL, seq INTEGER NOT NULL, points TEXT NOT NULL, PRIMARY KEY (share_id, seq) )`,
@@ -21,8 +21,8 @@ const MOST_IN_A_MINUTE = 120;
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
 export const hashOf = async (token) => hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`vehicle:${token}`)));
 export const isToken = (t) => typeof t === "string" && /^[A-Za-z0-9_-]{22}$/.test(t);
-const newToken = () => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16)))).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
-const cleanName = (v) => String(v ?? "").replace(/[\p{C}<>]/gu, "").replace(/\s+/g, " ").trim().slice(0, 40);
+export const newToken = () => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16)))).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
+export const cleanName = (v) => String(v ?? "").replace(/[\p{C}<>]/gu, "").replace(/\s+/g, " ").trim().slice(0, 40);
 
 // ---------- How far it went ----------
 // The same rules as in the app (GpsFixFilter): weak, old and impossible positions do not count,
@@ -163,8 +163,8 @@ export async function closingOf(DB, rideId, at) {
 
 // ---------- In the owner's object ----------
 export class Shares {
-  constructor(storage, accounts) {
-    Object.assign(this, { sql: storage.sql, storage, accounts });
+  constructor(storage, accounts, people) {
+    Object.assign(this, { sql: storage.sql, storage, accounts, people });
     this.minute = { at: 0, n: 0 };
   }
   one(query, ...a) { return this.sql.exec(query, ...a).toArray()[0] ?? null; }
@@ -242,23 +242,57 @@ export class Shares {
     const at = Math.floor(Date.now() / 60000);
     if (this.minute.at !== at) this.minute = { at, n: 0 };
     if (++this.minute.n > MOST_IN_A_MINUTE) return errRes("Too many requests. Please wait a minute.", 429);
-    const s = this.one("SELECT * FROM shares WHERE token = ?", String(q.token || ""));
+    const s = this.one("SELECT * FROM shares WHERE token = ?", String(q.token || "")), p = s ? null : this.people.byToken(String(q.token || ""));
+    if (p) return this.person(p, what, q, this.keyOf(q));
     if (!s || over(s) || !["waiting", "riding"].includes(s.status)) return errRes("This link is over.", 410, { gone: true });
-    const key = typeof q.key === "string" && /^[A-Za-z0-9-]{16,64}$/.test(q.key) ? q.key : null;
+    const key = this.keyOf(q);
     if (what === "state") return this.state(s, key, q.owner);
     if (!key) return errRes("Not found", 404);
+    const fixes = this.fixesOf(s, q);
+    if (what === "start") return this.start(s, key, q, fixes);
+    if (what === "fixes") return this.go(s, key, q, fixes);
+    return errRes("Not found", 404);
+  }
+
+  keyOf(q) { return typeof q.key === "string" && /^[A-Za-z0-9-]{16,64}$/.test(q.key) ? q.key : null; }
+
+  /** The trip that someone with a link of their own is on now. */
+  tripOf(person) { return this.one("SELECT * FROM shares WHERE person_id = ? AND status = 'riding'", person.id); }
+
+  /** Someone who uses the vehicle again and again (people.js): the same trip, but any number of them. */
+  async person(p, what, q, key) {
+    const about = async (res) => {
+      if (!res.ok) return res;
+      return jsonRes({ ...(await res.json()), person: { name: p.name, ...this.people.account(p.id), entries: this.people.entries(p.id, 20) } });
+    };
+    const trip = this.tripOf(p);
+    // For the state the trip that could be started is made up; it is saved only when it starts.
+    const next = { id: uid("share"), bike_id: p.bike_id, person_id: p.id, status: "waiting", rider_name: p.name, way_json: "{}", chunks: 0, signal: "ok" };
+    if (what === "state") return about(this.state(trip ?? next, key, q.owner));
+    if (!key) return errRes("Not found", 404);
+    if (what === "fixes") return trip ? this.go(trip, key, q, this.fixesOf(trip, q)) : errRes("The trip has ended.", 410, { gone: true, person: true });
+    if (what !== "start") return errRes("Not found", 404);
+    q = { ...q, name: p.name };
+    if (trip) return about(this.start(trip, key, q, this.fixesOf(trip, q)));
+    await this.forget();
+    if (this.one("SELECT 1 FROM shares WHERE bike_id = ? AND status IN ('waiting', 'riding')", p.bike_id)) return errRes("Another trip is open on this vehicle. Ask the owner to end it.", 409, { busy: true });
+    // Its token is never given to anyone; the link stays the person's own.
+    this.sql.exec("INSERT INTO shares (id, bike_id, token, rider_name, person_id, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)", next.id, p.bike_id, `person:${next.id}`, p.name, p.id, nowIso(), new Date(Date.now() + WAIT_MS).toISOString()).toArray();
+    const res = this.start(this.one("SELECT * FROM shares WHERE id = ?", next.id), key, q, this.fixesOf(next, q));
+    if (!res.ok) this.sql.exec("DELETE FROM shares WHERE id = ?", next.id).toArray();
+    return about(res);
+  }
+
+  fixesOf(s, q) {
     // Their clock can be wrong; what counts is how long ago something was.
     const shift = Date.now() - (parseNum(q.now) ?? Date.now()), first = s.started_at ? Date.parse(s.started_at) - 60000 : Date.now() - 120000;
-    const fixes = (Array.isArray(q.fixes) ? q.fixes : []).slice(0, MOST_FIXES).flatMap((f) => {
+    return (Array.isArray(q.fixes) ? q.fixes : []).slice(0, MOST_FIXES).flatMap((f) => {
       if (!Array.isArray(f)) return [];
       const [t, lat, lng, speed, acc] = f.map(parseNum);
       if (t === null || lat === null || lng === null || acc === null || Math.abs(lat) > 90 || Math.abs(lng) > 180) return [];
       const when = Math.round(t + shift);
       return when < first || when > Date.now() + 5000 ? [] : [[when, Math.round(lat * 1e6) / 1e6, Math.round(lng * 1e6) / 1e6, speed !== null && speed >= 0 && speed < 90 ? Math.round(speed * 100) / 100 : null, Math.max(1, acc)]];
     }).sort((a, b) => a[0] - b[0]);
-    if (what === "start") return this.start(s, key, q, fixes);
-    if (what === "fixes") return this.go(s, key, q, fixes);
-    return errRes("Not found", 404);
   }
 
   state(s, key, owner) {
@@ -288,8 +322,8 @@ export class Shares {
     const ts = nowIso(), rideId = uid("ride"), name = cleanName(q.name) || s.rider_name || "Someone else", way = { first: fix, now: [...fix] };
     const kept = take(way, [fix]);
     this.storage.transactionSync(() => {
-      this.sql.exec(`INSERT INTO rides (id, bike_id, owner_id, client_ride_id, business_date, ride_purpose, distance_mode, start_at, distance_source, start_lat, start_lng, track_state, status, stops_json, rider_name, version, created_at, updated_at)
-        VALUES (?, ?, 'owner', ?, ?, 'personal', 'gps_only', ?, 'gps', ?, ?, 'recording', 'open', '[]', ?, 1, ?, ?)`, rideId, s.bike_id, s.id, toIstDateStr(ts), ts, fix[1], fix[2], name, ts, ts).toArray();
+      this.sql.exec(`INSERT INTO rides (id, bike_id, owner_id, client_ride_id, business_date, ride_purpose, distance_mode, start_at, distance_source, start_lat, start_lng, track_state, status, stops_json, rider_name, person_id, version, created_at, updated_at)
+        VALUES (?, ?, 'owner', ?, ?, 'personal', 'gps_only', ?, 'gps', ?, ?, 'recording', 'open', '[]', ?, ?, 1, ?, ?)`, rideId, s.bike_id, s.id, toIstDateStr(ts), ts, fix[1], fix[2], name, s.person_id ?? null, ts, ts).toArray();
       this.sql.exec("UPDATE shares SET status = 'riding', rider_name = ?, phone_key = ?, ride_id = ?, started_at = ?, seen_at = ?, signal = 'ok', signal_at = ?, way_json = ?, chunks = ? WHERE id = ?", name, key, rideId, ts, ts, ts, JSON.stringify(way), kept.length ? 1 : 0, s.id).toArray();
       if (kept.length) this.sql.exec("INSERT INTO share_points (share_id, seq, points) VALUES (?, 0, ?)", s.id, JSON.stringify(kept)).toArray();
     });

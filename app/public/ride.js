@@ -2,6 +2,8 @@
 // the owner ends it. Positions wait on this phone while there is no internet.
 const TEXT = {
   en: {
+    whoP: "{vehicle} of {owner}", hiP: "{person}, this link is yours. It stays good.", r3P: "Keep this page open and the screen on. Tap End the trip when you are back.", keepP: "With the screen off or another app open, the phone stops telling where the vehicle is.", end: "End the trip", ending: "Ending the trip", sure: "End the trip now?", month: "This month", used: "Petrol used", paid: "Petrol paid", get: "{owner} owes you", owe: "You owe {owner}", even: "Nothing is open between you",
+    petrol: "I paid for petrol", amount: "Amount in rupees", litres: "Litres, if you know them", save: "Save", saved: "Saved.", bad: "Enter the amount.", more: "Enter the litres too.",
     who: "{owner} lends you {vehicle}", someone: "The owner", r1: "The trip starts when you tap Start. Ride wherever you need to go.", r2: "Until {owner} ends the trip, {owner} sees where the vehicle is, its route, distance and speed.", r3: "Keep this page open and the screen on. Only {owner} can end the trip.",
     name: "Your name", start: "Start the trip", starting: "Finding where you are", going: "{owner} can see this trip", weak: "Looking for GPS", offline: "No internet. It is sent when it is back.", unit: "km", time: "since the start",
     keep: "Keep this page open", keepWhy: "With the screen off or another app open, the phone stops telling where the vehicle is. {owner} ends the trip when you bring it back.",
@@ -12,6 +14,8 @@ const TEXT = {
     appT: "Want to lock the phone?", appD: "In the My Bike app the trip goes on with the phone locked. No sign-in needed.", appGo: "Open in the My Bike app", appGet: "Get the app first, then open this link again", movedT: "The trip goes on in the app", movedD: "You can close this page and lock the phone.",
   },
   hi: {
+    whoP: "{owner} की {vehicle}", hiP: "{person}, यह लिंक आपका है। यह हमेशा चलेगा।", r3P: "यह पेज खुला और स्क्रीन चालू रखें। लौटने पर ट्रिप खत्म करें दबाएँ।", keepP: "स्क्रीन बंद हो या दूसरा ऐप खुला हो, तो फ़ोन गाड़ी की जगह बताना बंद कर देता है।", end: "ट्रिप खत्म करें", ending: "ट्रिप खत्म हो रही है", sure: "ट्रिप अभी खत्म करें?", month: "इस महीने", used: "इस्तेमाल पेट्रोल", paid: "भरा हुआ पेट्रोल", get: "{owner} से मिलने हैं", owe: "{owner} को देने हैं", even: "आप दोनों का हिसाब बराबर है",
+    petrol: "मैंने पेट्रोल के पैसे दिए", amount: "रुपये", litres: "लीटर, अगर पता हो", save: "सेव करें", saved: "सेव हो गया।", bad: "रकम लिखें।", more: "लीटर भी लिखें।",
     who: "{owner} ने आपको {vehicle} दी है", someone: "मालिक", r1: "शुरू करें दबाते ही ट्रिप शुरू होगी। जहाँ जाना है जाइए।", r2: "{owner} ट्रिप खत्म करे तब तक उसे गाड़ी कहाँ है, रास्ता, दूरी और स्पीड दिखेगी।", r3: "यह पेज खुला और स्क्रीन चालू रखें। ट्रिप सिर्फ़ {owner} खत्म कर सकता है।",
     name: "आपका नाम", start: "ट्रिप शुरू करें", starting: "आप कहाँ हैं, ढूँढ रहे हैं", going: "{owner} यह ट्रिप देख सकता है", weak: "GPS ढूँढ रहे हैं", offline: "इंटरनेट नहीं है। आते ही भेजा जाएगा।", unit: "km", time: "शुरू से",
     keep: "यह पेज खुला रखें", keepWhy: "स्क्रीन बंद हो या दूसरा ऐप खुला हो, तो फ़ोन गाड़ी की जगह बताना बंद कर देता है। गाड़ी लौटाने पर {owner} ट्रिप खत्म करेगा।",
@@ -22,6 +26,8 @@ const TEXT = {
     appT: "फ़ोन लॉक करना है?", appD: "My Bike ऐप में फ़ोन लॉक होने पर भी ट्रिप चलती रहती है। साइन इन की ज़रूरत नहीं।", appGo: "My Bike ऐप में खोलें", appGet: "पहले ऐप लें, फिर यह लिंक दोबारा खोलें", movedT: "ट्रिप ऐप में चल रही है", movedD: "यह पेज बंद करके फ़ोन लॉक कर सकते हैं।",
   },
   mr: {
+    whoP: "{owner} यांची {vehicle}", hiP: "{person}, ही लिंक तुमची आहे. ती कायम चालते.", r3P: "हे पान उघडे आणि स्क्रीन चालू ठेवा. परत आलात की ट्रिप संपवा दाबा.", keepP: "स्क्रीन बंद झाली किंवा दुसरे ॲप उघडले, तर गाडी कुठे आहे ते फोन सांगत नाही.", end: "ट्रिप संपवा", ending: "ट्रिप संपवत आहे", sure: "ट्रिप आत्ता संपवायची?", month: "या महिन्यात", used: "वापरलेले पेट्रोल", paid: "भरलेले पेट्रोल", get: "{owner} यांच्याकडून येणे", owe: "{owner} यांना देणे", even: "तुम्हा दोघांचा हिशोब बरोबर आहे",
+    petrol: "मी पेट्रोलचे पैसे दिले", amount: "रुपये", litres: "लिटर, माहीत असतील तर", save: "सेव्ह करा", saved: "सेव्ह झाले.", bad: "रक्कम टाका.", more: "लिटरही टाका.",
     who: "{owner} यांनी तुम्हाला {vehicle} दिली आहे", someone: "मालक", r1: "सुरू करा दाबले की ट्रिप सुरू होते. जिकडे जायचे तिकडे जा.", r2: "{owner} ट्रिप संपवेपर्यंत त्यांना गाडी कुठे आहे, रस्ता, अंतर आणि स्पीड दिसेल.", r3: "हे पान उघडे आणि स्क्रीन चालू ठेवा. ट्रिप फक्त {owner} संपवू शकतात.",
     name: "तुमचे नाव", start: "ट्रिप सुरू करा", starting: "तुम्ही कुठे आहात ते शोधत आहे", going: "{owner} यांना ही ट्रिप दिसते", weak: "GPS शोधत आहे", offline: "इंटरनेट नाही. आले की पाठवले जाईल.", unit: "km", time: "सुरू झाल्यापासून",
     keep: "हे पान उघडे ठेवा", keepWhy: "स्क्रीन बंद झाली किंवा दुसरे ॲप उघडले, तर गाडी कुठे आहे ते फोन सांगत नाही. गाडी परत दिली की {owner} ट्रिप संपवतील.",
@@ -32,6 +38,8 @@ const TEXT = {
     appT: "फोन लॉक करायचा आहे?", appD: "My Bike ॲपमध्ये फोन लॉक असला तरी ट्रिप चालू राहते. साइन इन लागत नाही.", appGo: "My Bike ॲपमध्ये उघडा", appGet: "आधी ॲप घ्या, मग ही लिंक पुन्हा उघडा", movedT: "ट्रिप ॲपमध्ये चालू आहे", movedD: "हे पान बंद करून फोन लॉक करू शकता.",
   },
   ur: {
+    whoP: "{owner} کی {vehicle}", hiP: "{person}، یہ لنک آپ کا ہے۔ یہ ہمیشہ چلے گا۔", r3P: "یہ صفحہ کھلا اور اسکرین چالو رکھیں۔ واپس آ کر ٹرپ ختم کریں دبائیں۔", keepP: "اسکرین بند ہو یا دوسری ایپ کھلی ہو تو فون گاڑی کی جگہ بتانا بند کر دیتا ہے۔", end: "ٹرپ ختم کریں", ending: "ٹرپ ختم ہو رہی ہے", sure: "ٹرپ ابھی ختم کریں؟", month: "اس مہینے", used: "استعمال شدہ پیٹرول", paid: "بھرا ہوا پیٹرول", get: "{owner} سے ملنے ہیں", owe: "{owner} کو دینے ہیں", even: "آپ دونوں کا حساب برابر ہے",
+    petrol: "میں نے پیٹرول کے پیسے دیے", amount: "روپے", litres: "لیٹر، اگر معلوم ہوں", save: "محفوظ کریں", saved: "محفوظ ہو گیا۔", bad: "رقم لکھیں۔", more: "لیٹر بھی لکھیں۔",
     who: "{owner} نے آپ کو {vehicle} دی ہے", someone: "مالک", r1: "شروع کریں دباتے ہی ٹرپ شروع ہو گی۔ جہاں جانا ہے جائیں۔", r2: "جب تک {owner} ٹرپ ختم نہ کریں، انہیں گاڑی کی جگہ، راستہ، فاصلہ اور رفتار نظر آئے گی۔", r3: "یہ صفحہ کھلا اور اسکرین چالو رکھیں۔ ٹرپ صرف {owner} ختم کر سکتے ہیں۔",
     name: "آپ کا نام", start: "ٹرپ شروع کریں", starting: "آپ کی جگہ ڈھونڈ رہے ہیں", going: "{owner} یہ ٹرپ دیکھ سکتے ہیں", weak: "GPS ڈھونڈ رہے ہیں", offline: "انٹرنیٹ نہیں ہے۔ آتے ہی بھیجا جائے گا۔", unit: "km", time: "شروع سے",
     keep: "یہ صفحہ کھلا رکھیں", keepWhy: "اسکرین بند ہو یا دوسری ایپ کھلی ہو تو فون گاڑی کی جگہ بتانا بند کر دیتا ہے۔ گاڑی واپس کرنے پر {owner} ٹرپ ختم کریں گے۔",
@@ -52,10 +60,11 @@ let lang = new URLSearchParams(location.search).get("l") || (navigator.languages
 if (!TEXT[lang]) lang = "en";
 const makeKey = () => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
 const key = store.get("key") || makeKey();
-let trip = null, page = "", why = "", busy = false, waiting = store.get("wait") || [], sending = false, watch = null, lock = null;
+let trip = null, page = "", why = "", busy = false, waiting = store.get("wait") || [], sending = false, watch = null, lock = null, said = "";
 let lastFix = 0, speed = 0, offline = false, off = null, startedAt = 0, metres = 0;
 
-const say = (k) => (TEXT[lang][k] || "").replaceAll("{owner}", trip?.owner || TEXT[lang].someone).replaceAll("{vehicle}", trip?.vehicle || "My Bike");
+const say = (k) => (TEXT[lang][k] || "").replaceAll("{owner}", trip?.owner || TEXT[lang].someone).replaceAll("{vehicle}", trip?.vehicle || "My Bike").replaceAll("{person}", trip?.person?.name || "");
+const rupees = (paise) => `₹${(Math.abs(paise) / 100).toLocaleString("en-IN", { maximumFractionDigits: 0 })}`;
 function draw() {
   document.documentElement.lang = lang;
   document.documentElement.dir = lang === "ur" ? "rtl" : "ltr";
@@ -68,7 +77,18 @@ function draw() {
   for (const e of document.querySelectorAll("[data-open]")) e.href = `intent://ride/${token}?k=${key}&l=${lang}#Intent;scheme=mybike;package=com.mybike.my_bike;S.browser_fallback_url=${encodeURIComponent(`${location.origin}/get?l=${lang}`)};end`;
   id("off").hidden = !(page === "riding" && off);
   if (page === "ready") {
-    for (const [e, k] of [["who", "who"], ["r1", "r1"], ["r2", "r2"], ["r3", "r3"], ["askName", "name"]]) id(e).textContent = say(k);
+    const own = trip.person;
+    for (const [e, k] of [["who", own ? "whoP" : "who"], ["r1", "r1"], ["r2", "r2"], ["r3", own ? "r3P" : "r3"], ["askName", "name"], ["hi", "hiP"], ["monthT", "month"], ["usedT", "used"], ["paidT", "paid"], ["petrol", "petrol"], ["amountT", "amount"], ["litresT", "litres"], ["save", "save"]]) id(e).textContent = say(k);
+    for (const e of ["hi", "account"]) id(e).hidden = !own;
+    if (own) {
+      id("month").textContent = `${(own.month_m / 1000).toFixed(1)} km`;
+      id("used").textContent = rupees(own.month_cost_paise);
+      id("paid").textContent = rupees(own.petrol_paise);
+      const open = Math.abs(own.balance_paise) >= 100;
+      id("balanceT").textContent = say(!open ? "even" : own.balance_paise > 0 ? "get" : "owe");
+      id("balance").textContent = open ? rupees(own.balance_paise) : "";
+      id("said").textContent = said && say(said);
+    }
     id("number").textContent = trip.number || "";
     id("ask").hidden = !!trip.rider_name || trip.status === "riding";
     id("start").textContent = say(busy ? "starting" : trip.status === "riding" ? "resume" : "start");
@@ -81,7 +101,9 @@ function draw() {
     id("km").textContent = (metres / 1000).toFixed(metres < 99950 ? 1 : 0);
     id("time").textContent = sec < 3600 ? `${Math.floor(sec / 60)}:${two(sec % 60)}` : `${Math.floor(sec / 3600)}:${two(Math.floor(sec / 60) % 60)}:${two(sec % 60)}`;
     id("speed").textContent = quiet ? "0" : Math.round(speed * 3.6);
-    for (const [e, k] of [["unit", "unit"], ["timeT", "time"], ["keep", "keep"], ["keepWhy", "keepWhy"], ["offT", "offT"], ["again", "again"]]) id(e).textContent = say(k);
+    for (const [e, k] of [["unit", "unit"], ["timeT", "time"], ["keep", "keep"], ["keepWhy", trip.person ? "keepP" : "keepWhy"], ["end", busy ? "ending" : "end"], ["offT", "offT"], ["again", "again"]]) id(e).textContent = say(k);
+    id("end").parentElement.hidden = !trip.person;
+    id("end").disabled = busy;
     id("offD").textContent = say(off === "denied" ? "denied" : "offD");
   } else if (page === "over") {
     id("overT").textContent = say(trip?.moved ? "movedT" : trip?.ended ? "overT" : "goneT");
@@ -95,16 +117,23 @@ async function ask(what, body, more = {}) {
     headers: { "X-Ride": token, ...(body ? { "Content-Type": "application/json" } : { "X-Ride-Phone": key }) }, body: body && JSON.stringify({ key, now: Date.now(), ...body }),
   });
   const d = await r.json().catch(() => ({}));
-  if (r.status === 410) finish(page === "riding" || trip?.mine);
+  // Ended by the owner. A link of one's own stays good for the next trip.
+  if (r.status === 410 && d.person) { stop(); await look(); }
+  else if (r.status === 410) finish(page === "riding" || trip?.mine);
   return { ok: r.ok, status: r.status, ...d };
 }
 
-function finish(ended, moved = false) {
+function stop() {
   if (watch !== null) navigator.geolocation.clearWatch(watch);
   watch = null;
   lock?.release?.().catch(() => {});
   store.clear();
   waiting = [];
+  off = null;
+}
+
+function finish(ended, moved = false) {
+  stop();
   trip = { ...trip, ended, moved };
   page = "over";
   draw();
@@ -205,6 +234,31 @@ document.addEventListener("visibilitychange", () => {
 });
 addEventListener("online", () => send());
 id("start").addEventListener("click", start);
+id("end").addEventListener("click", async () => {
+  if (!confirm(say("sure"))) return;
+  busy = true;
+  draw();
+  try {
+    // The last bit of the way first.
+    for (let i = 0; waiting.length && i < 60; i++) { const n = waiting.length; await send(); if (waiting.length >= n) break; }
+    const r = await ask("/end", {});
+    if (r.ok) { stop(); trip = r; page = "ready"; why = ""; }
+  } catch { offline = true; }
+  busy = false;
+  draw();
+});
+id("petrol").addEventListener("click", () => { id("pay").hidden = !id("pay").hidden; said = ""; draw(); if (!id("pay").hidden) id("amount").focus(); });
+let tap = makeKey();
+id("save").addEventListener("click", async () => {
+  if (!(Number(id("amount").value) > 0)) { said = "bad"; return draw(); }
+  id("save").disabled = true;
+  try {
+    const r = await ask("/fuel", { amount: id("amount").value, litres: id("litres").value, id: tap });
+    if (r.ok) { trip = r; said = "saved"; tap = makeKey(); id("amount").value = id("litres").value = ""; id("pay").hidden = true; } else said = r.litres ? "more" : r.status === 400 || r.status === 422 ? "bad" : "net";
+  } catch { said = "net"; }
+  id("save").disabled = false;
+  draw();
+});
 id("again").addEventListener("click", async () => {
   try { await where(); off = null; follow(); send(); } catch (e) { off = e?.code === 1 ? "denied" : "off"; navigator.vibrate?.(200); }
   draw();

@@ -62,7 +62,7 @@ function lToMl(litres) {
   return n === null ? null : Math.round(n * 1000);
 }
 
-function rsToPaise(rs) {
+export function rsToPaise(rs) {
   const n = parseNum(rs);
   return n === null ? null : Math.round(n * 100);
 }
@@ -90,6 +90,8 @@ export function jsonRes(data, status = 200, extraHeaders = {}) {
 export function errRes(message, status = 400, extra = {}) {
   return jsonRes({ ok: false, error: message, ...extra }, status);
 }
+
+export const isEmail = (v) => v.length <= 120 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
 
 export function uid(prefix = "") {
   return prefix ? `${prefix}_${crypto.randomUUID()}` : crypto.randomUUID();
@@ -181,7 +183,7 @@ export function getCookie(request, name) {
 
 
 /** In an order in which every record finds what it belongs to. */
-const BACKUP_TABLES = ["bikes", "readings", "rides", "ride_jobs", "ride_expenses", "income_entries", "fuel_logs", "vendors", "items",
+const BACKUP_TABLES = ["bikes", "readings", "rides", "ride_jobs", "ride_expenses", "income_entries", "fuel_logs", "people", "people_money", "vendors", "items",
   "maintenance_bills", "maintenance_items", "documents", "service_schedules", "saved_places", "journeys", "audit_logs", "media_files", "route_traces"];
 
 // ---------- One entry is saved once ----------
@@ -3197,6 +3199,8 @@ async function respond(request, env, strict = false) {
         const bike = await env.DB.prepare("SELECT * FROM bikes WHERE id = ?").bind(bikeId).first();
         if (!bike) return errRes("Bike not found.", 404);
 
+        // Someone who uses the vehicle too (people.js), when they paid.
+        const paidBy = body.paid_by ? (await env.DB.prepare("SELECT id FROM people WHERE id = ? AND bike_id = ?").bind(String(body.paid_by), bike.id).first())?.id ?? null : null;
         const clientId = body.client_id ? String(body.client_id).trim() : null;
         if (clientId) {
           const dup = await env.DB.prepare("SELECT * FROM fuel_logs WHERE client_id = ?").bind(clientId).first();
@@ -3206,7 +3210,7 @@ async function respond(request, env, strict = false) {
         const hasOdoInput = body.odo_km !== undefined && body.odo_km !== null && String(body.odo_km).trim() !== "";
         const odoM = hasOdoInput ? kmToM(body.odo_km) : null;
         if (hasOdoInput && (odoM === null || odoM < 0)) return errRes("Enter a valid odometer reading.");
-        if (!hasOdoInput && bike.distance_mode === "odo_only") return errRes("Enter a valid odometer reading.");
+        if (!hasOdoInput && !body.paid_by && bike.distance_mode === "odo_only") return errRes("Enter a valid odometer reading.");
 
         let qtyMl = lToMl(body.qty_l);
         let ratePaise = rsToPaise(body.rate);
@@ -3259,14 +3263,14 @@ async function respond(request, env, strict = false) {
             business_date, filled_at, pump_name, place,
             qty_ml, rate_paise, computed_amount_paise, amount_paise, amount_diff_reason,
             is_full_tank, payment_mode, meter_photo_key, pump_photo_key, receipt_photo_key,
-            note, client_id, created_at, updated_at
-          ) VALUES (?, ?, 'owner', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(
+            note, client_id, paid_by, created_at, updated_at
+          ) VALUES (?, ?, 'owner', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(
             fuelId, bikeId, rideId, readingId, odoM, positionM, distanceBasis,
             body.est_cycle_coverage || (odoM !== null ? "complete" : "unknown"),
             businessDate, ts, body.pump_name || null, body.place || null, qtyMl, ratePaise,
             computedAmountPaise, amountPaise, body.amount_diff_reason || null, body.is_full_tank ? 1 : 0,
             body.payment_mode || "UPI", body.meter_photo_key || null, body.pump_photo_key || null,
-            body.receipt_photo_key || null, body.note || null, clientId, ts, ts
+            body.receipt_photo_key || null, body.note || null, clientId, paidBy, ts, ts
           )
         );
         await env.DB.batch(stmts);
@@ -4138,7 +4142,8 @@ async function respond(request, env, strict = false) {
         const dump = { exported_at: nowIso(), version: 2, media_bytes_included: false, data: {}, counts: {} };
         for (const t of BACKUP_TABLES) {
           const r = await env.DB.prepare(`SELECT * FROM ${t}`).all();
-          const rows = r.results || [];
+          // A link is as good as a key, so it does not go into a file.
+          const rows = (r.results || []).map((x) => (t === "people" ? { ...x, token: null } : x));
           dump.data[t] = rows;
           dump.counts[t] = rows.length;
         }

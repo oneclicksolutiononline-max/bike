@@ -109,6 +109,7 @@ CREATE TABLE IF NOT EXISTS rides (
   stats_json TEXT,
   rider_name TEXT,
   gap_m INTEGER,
+  person_id TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   FOREIGN KEY (bike_id) REFERENCES bikes(id) ON DELETE CASCADE
@@ -145,6 +146,7 @@ CREATE TABLE IF NOT EXISTS fuel_logs (
   receipt_photo_key TEXT,
   note TEXT,
   client_id TEXT,
+  paid_by TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   FOREIGN KEY (bike_id) REFERENCES bikes(id) ON DELETE CASCADE
@@ -501,3 +503,29 @@ CREATE TABLE IF NOT EXISTS journeys (
 );
 CREATE INDEX IF NOT EXISTS idx_journeys_date ON journeys(business_date, start_at);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_journeys_client_id ON journeys(client_id) WHERE client_id IS NOT NULL;
+
+-- ---------- People who use a vehicle again and again ----------
+CREATE TABLE IF NOT EXISTS people (
+  id TEXT PRIMARY KEY,
+  bike_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  token TEXT,
+  created_at TEXT NOT NULL,
+  gone_at TEXT,
+  FOREIGN KEY (bike_id) REFERENCES bikes(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_people_bike ON people(bike_id);
+
+CREATE TABLE IF NOT EXISTS people_money (
+  id TEXT PRIMARY KEY,
+  person_id TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  amount_paise INTEGER NOT NULL,
+  business_date TEXT NOT NULL,
+  note TEXT,
+  created_at TEXT NOT NULL,
+  FOREIGN KEY (person_id) REFERENCES people(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_people_money ON people_money(person_id, business_date);
+CREATE INDEX IF NOT EXISTS idx_rides_person ON rides(person_id) WHERE person_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_fuel_paid_by ON fuel_logs(paid_by) WHERE paid_by IS NOT NULL;

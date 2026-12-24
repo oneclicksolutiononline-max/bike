@@ -34,6 +34,8 @@ jobs:
         run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" node app/test/studio.browser.mjs
       - name: Ride a lent vehicle in the browser
         run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" node app/test/ride-page.browser.mjs
+      - name: The page of someone with a link of their own
+        run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" node app/test/people-page.browser.mjs
 
   flutter-checks:
     name: Flutter Format, Analyze, Tests & Debug Build

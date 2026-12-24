@@ -47,6 +47,16 @@
   .two { display: flex; gap: 34px; margin-bottom: auto; }
   .two b { display: block; font-size: 27px; line-height: 1.2; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
   .two span { color: var(--muted); font-size: 15px; }
+  #account { margin-top: 16px; padding: 16px 18px; background: var(--card); border-radius: 22px; }
+  .three { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .three span { display: block; color: var(--muted); font-size: 14px; line-height: 1.35; }
+  .three b { display: block; font-size: 20px; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+  .open { display: flex; justify-content: space-between; gap: 12px; margin: 14px 0; padding-top: 14px; border-top: 1px solid var(--line); color: var(--text); }
+  .quiet { min-height: 50px; font-size: 16px; background: transparent; color: var(--text); border: 1px solid var(--line); }
+  #pay { margin-top: 14px; }
+  #pay input { background: var(--bg); }
+  #said:empty { display: none; }
+  #said { margin-top: 10px; color: var(--text); }
   .note { border-top: 1px solid var(--line); padding-top: 16px; margin-top: 26px; }
   .note b { display: block; color: var(--text); font-size: 18px; margin-bottom: 2px; }
   .app { margin-top: 18px; padding: 16px 18px; background: var(--card); border-radius: 22px; }
@@ -71,6 +81,14 @@
     <img class="bike" src="/w/night.webp" alt="" width="1200" height="800">
     <h1 id="who"></h1>
     <p id="number"></p>
+    <p id="hi" hidden></p>
+    <div id="account" hidden>
+      <div class="three"><div><span id="monthT"></span><b id="month"></b></div><div><span id="usedT"></span><b id="used"></b></div><div><span id="paidT"></span><b id="paid"></b></div></div>
+      <p class="open"><span id="balanceT"></span><b id="balance"></b></p>
+      <button id="petrol" class="quiet"></button>
+      <div id="pay" hidden><label><span id="amountT"></span><input id="amount" type="number" inputmode="decimal" min="1"></label><label><span id="litresT"></span><input id="litres" type="number" inputmode="decimal" min="0" step="any"></label><button id="save" class="quiet"></button></div>
+      <p id="said" role="status"></p>
+    </div>
     <ul><li id="r1"></li><li id="r2"></li><li id="r3"></li></ul>
     <label id="ask"><span id="askName"></span><input id="name" maxlength="40" autocomplete="given-name"></label>
     <div class="end"><p id="why" role="alert"></p><button id="start"></button></div>
@@ -81,6 +99,7 @@
     <div class="km" id="km">0.0</div><div class="unit" id="unit"></div>
     <div class="two"><div><b id="time">0:00</b><span id="timeT"></span></div><div><b id="speed">0</b><span>km/h</span></div></div>
     <p class="note"><b id="keep"></b><span id="keepWhy"></span></p>
+    <div class="end" hidden><button id="end"></button></div>
     <div class="app" data-app hidden><b data-t="appT"></b><span data-t="appD"></span><a data-open href="#" data-t="appGo"></a><a data-get href="/get" data-t="appGet"></a></div>
   </section>
   <section id="over" hidden><h1 id="overT"></h1><p id="overD"></p></section>

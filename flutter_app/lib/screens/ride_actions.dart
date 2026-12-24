@@ -7,12 +7,15 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 import '../l10n/strings.dart';
 import '../services/gps_tracker.dart';
+import '../services/sync_engine.dart';
 import '../services/maps_service.dart';
 import '../state/bike_store.dart';
 import '../theme.dart';
 import '../utils.dart';
 import '../widgets/ios_ui.dart';
+import 'forgot_trip.dart';
 import 'garage_sheets.dart';
+import 'lend.dart';
 import 'modals.dart';
 import 'money_forms.dart';
 import 'trip_detail_screen.dart';
@@ -20,6 +23,48 @@ import 'where_to_screen.dart';
 import '../widgets/motion.dart';
 import '../widgets/words.dart';
 import '../l10n/tongue.dart';
+import '../layout.dart';
+import 'plan_screens.dart' show allow;
+
+/// Whether trips can be measured here. Asks for what is missing.
+Future<bool> locationReady(BuildContext context, GpsTracker gps) async {
+  final p = await gps.requestForegroundLocation();
+  if (p.granted) return true;
+  if (!context.mounted) return false;
+  final open = await confirmDialog(context,
+      title:
+          p.serviceEnabled ? 'Location is off for My Bike' : 'Turn on location',
+      message: p.serviceEnabled
+          ? 'Trips are measured by location. Allow it in Settings to start.'
+          : 'Your phone\'s location is switched off. Turn it on to start the trip.',
+      action: 'Open settings');
+  if (open) {
+    p.serviceEnabled
+        ? await Geolocator.openAppSettings()
+        : await Geolocator.openLocationSettings();
+  }
+  return false;
+}
+
+/// Asked once: some phones stop tracking when the screen locks.
+Future<void> offerBackground(BuildContext context) async {
+  const key = 'mb_battery_asked';
+  final prefs = await SharedPreferences.getInstance();
+  if (prefs.getBool(key) == true ||
+      await GpsTracker.batteryUnrestricted() ||
+      !context.mounted) {
+    return;
+  }
+  await prefs.setBool(key, true);
+  if (!context.mounted) return;
+  if (await confirmDialog(context,
+      title: 'Keep tracking with the screen off?',
+      message:
+          'Let My Bike run in the background, so no part of a trip is missed when the phone is locked.',
+      action: 'Allow')) {
+    await GpsTracker.askBatteryUnrestricted();
+  }
+}
 
 /// Trip, money and planning flows shared by the tabs.
 class RideActions {
@@ -50,10 +95,33 @@ class RideActions {
       {Place? to, RouteOption? way}) async {
     final bike = store.bike;
     if (bike == null || recordingHere) return;
-    if (!await _locationReady(context)) return;
+    if (store.lent) {
+      return showSnack(context,
+          '${store.openRide!['rider_name']} has the vehicle now. End that trip first.',
+          error: true);
+    }
+    if (!await allow(context, store.plans, 'gps')) return;
+    if (!context.mounted || !await locationReady(context, gps)) return;
     final id = 'lride_${const Uuid().v4()}';
     final at = DateTime.now().toUtc().toIso8601String();
+    final body = {
+      'bike_id': bike['id'],
+      'client_ride_id': id,
+      'distance_mode': 'gps_only',
+      'ride_purpose': store.lastPurpose,
+      'at': at,
+      // A trip left open somewhere else is closed by this one.
+      'mode': 'rollover',
+      'planned_distance_m': way?.distanceM,
+      'planned_duration_sec': way?.durationSec,
+    };
     await gps.startRide(
+      announcement: await SyncEngine.row(
+          id: id,
+          type: 'ride_start',
+          entityId: id,
+          path: '/api/rides/start',
+          body: body),
       targetBikeId: '${bike['id']}',
       purpose: store.lastPurpose,
       mode: 'gps_only',
@@ -67,73 +135,12 @@ class RideActions {
       plannedPolyline: way?.line,
     );
     unawaited(HapticFeedback.mediumImpact());
-    final body = {
-      'bike_id': bike['id'],
-      'client_ride_id': id,
-      'distance_mode': 'gps_only',
-      'ride_purpose': store.lastPurpose,
-      'at': at,
-      // A trip left open somewhere else is closed by this one.
-      'mode': 'rollover',
-      'planned_distance_m': way?.distanceM,
-      'planned_duration_sec': way?.durationSec,
-    };
-    final r = await store.api
-        .send('POST', '/api/rides/start', body: body, idemKey: id);
-    final serverId = r.data['ride']?['id']?.toString();
-    if (r.ok && serverId != null) {
-      await gps.setServerId(serverId);
-    } else {
-      // The phone keeps tracking; the start is sent when it can be.
-      await store.sync.enqueue(
-          entityType: 'ride_start',
-          entityId: id,
-          method: 'POST',
-          path: '/api/rides/start',
-          body: body);
-    }
+    // Tracking goes on whether or not the server hears of it now.
+    final out = await store.sync.sendNow(id);
+    final serverId = (out.data['ride'] as Map?)?['id']?.toString();
+    if (serverId != null) await gps.setServerId(serverId);
     await store.refresh();
-    if (context.mounted) await _offerBackground(context);
-  }
-
-  Future<bool> _locationReady(BuildContext context) async {
-    final p = await gps.requestForegroundLocation();
-    if (p.granted) return true;
-    if (!context.mounted) return false;
-    final open = await confirmDialog(context,
-        title: p.serviceEnabled
-            ? 'Location is off for My Bike'
-            : 'Turn on location',
-        message: p.serviceEnabled
-            ? 'Trips are measured by location. Allow it in Settings to start.'
-            : 'Your phone\'s location is switched off. Turn it on to start the trip.',
-        action: 'Open settings');
-    if (open) {
-      p.serviceEnabled
-          ? await Geolocator.openAppSettings()
-          : await Geolocator.openLocationSettings();
-    }
-    return false;
-  }
-
-  /// Asked once: some phones stop tracking when the screen locks.
-  Future<void> _offerBackground(BuildContext context) async {
-    const key = 'mb_battery_asked';
-    final prefs = await SharedPreferences.getInstance();
-    if (prefs.getBool(key) == true ||
-        await GpsTracker.batteryUnrestricted() ||
-        !context.mounted) {
-      return;
-    }
-    await prefs.setBool(key, true);
-    if (!context.mounted) return;
-    if (await confirmDialog(context,
-        title: 'Keep tracking with the screen off?',
-        message:
-            'Let My Bike run in the background, so no part of a trip is missed when the phone is locked.',
-        action: 'Allow')) {
-      await GpsTracker.askBatteryUnrestricted();
-    }
+    if (context.mounted) await offerBackground(context);
   }
 
   /// Ends the trip and shows it, numbered for the day.
@@ -149,10 +156,11 @@ class RideActions {
     if (!recordingHere) return;
     final localId = gps.localRideId!;
     final startedAt = gps.startWallAt;
-    final elapsed = gps.elapsedSec;
-    final at = DateTime.now().toUtc().toIso8601String();
-    await gps.stopAndFinalize();
-    final stats = gps.stats;
+    final entry = GpsTracker.closeId(localId);
+    // Its place names are still looked up; a crash meanwhile only loses them.
+    store.sync.hold(entry);
+    final body = await gps.stopAndFinalize();
+    if (body == null) return store.sync.release(entry);
     unawaited(HapticFeedback.heavyImpact());
     final from = gps.firstPoint, to = gps.lastPoint;
     final places = await Future.wait([
@@ -161,56 +169,33 @@ class RideActions {
           : GpsTracker.placeName(from.lat, from.lng),
       to == null ? Future.value(null) : GpsTracker.placeName(to.lat, to.lng),
     ]);
-    final body = <String, dynamic>{
-      'gps_distance_m': gps.distanceM.round(),
-      'distance_source': 'gps',
-      'elapsed_sec': elapsed,
-      'moving_sec': gps.movingSec,
-      'idle_sec': gps.idleSec,
-      'paused_sec': gps.pausedSec,
-      'gap_count': gps.gapCount,
-      'ride_purpose': gps.ridePurpose,
-      'start_place': places[0],
-      'place': places[1],
-      'start_lat': from?.lat,
-      'start_lng': from?.lng,
-      'end_lat': to?.lat,
-      'end_lng': to?.lng,
-      'stats': stats.toJson(),
-      'track_polyline': gps.encodedTrack,
-      'at': at,
-    };
-    var serverId = await gps.resolveServerId();
-    if (serverId == null) {
+    if (to != null) {
+      // Known here at once, also without internet.
+      await store.keepParked(Parked(
+          lat: to.lat, lng: to.lng, at: '${body['at']}', place: places[1]));
+    }
+    await store.sync
+        .amend(entry, {'start_place': places[0], 'place': places[1]});
+    // The start goes first, when it is still waiting.
+    if (await gps.resolveServerId() == null) {
       await store.sync.flush(force: true);
-      serverId = await gps.resolveServerId();
     }
-    final r = serverId == null
-        ? null
-        : await store.api.send('POST', '/api/rides/$serverId/close',
-            body: body, idemKey: 'close_$serverId');
-    if (r == null || !r.ok) {
-      await store.sync.enqueue(
-          entityType: 'ride_close',
-          entityId: localId,
-          method: 'POST',
-          path: '/api/rides/${serverId ?? '{{RIDE_ID:$localId}}'}/close',
-          body: body);
-    }
+    final out = await store.sync.sendNow(entry);
     final ride = <String, dynamic>{
       ...body,
-      'id': serverId ?? localId,
+      'id': await gps.resolveServerId() ?? localId,
       'distance_m': body['gps_distance_m'],
+      'start_place': places[0],
       'end_place': places[1],
       'business_date': Fmt.ymd(startedAt ?? DateTime.now()),
       'start_at': startedAt?.toUtc().toIso8601String(),
-      'end_at': at,
-      if (r?.ok == true) ...?(r!.data['ride'] as Map?)?.cast<String, dynamic>(),
+      'end_at': body['at'],
+      ...?(out.data['ride'] as Map?)?.cast<String, dynamic>(),
     };
     gps.clearClosed();
     unawaited(store.refresh());
     if (!context.mounted) return;
-    if (r?.ok != true) {
+    if (!out.sent) {
       showSnack(context, 'Trip saved on this phone. It will sync by itself.');
     }
     openTrip(context, ride);
@@ -224,6 +209,7 @@ class RideActions {
     final open = store.openRide;
     if (open == null) return;
     final km = TextEditingController();
+    final entry = 'close_${open['id']}';
     await showBikeSheet(
       context,
       'End trip',
@@ -234,25 +220,31 @@ class RideActions {
             Text(
                 'This phone did not record this trip. Enter the distance if you know it.',
                 style: TextStyle(
-                    fontSize: 16, height: 1.4, color: ctx.palette.muted)),
-            const SizedBox(height: 18),
+                    fontSize: Type.body,
+                    height: 1.4,
+                    color: ctx.palette.muted)),
+            const SizedBox(height: 14),
             TextField(
                 controller: km,
                 autofocus: true,
                 keyboardType:
                     const TextInputType.numberWithOptions(decimal: true),
                 decoration: InputDecoration(labelText: tr('Distance in km'))),
-            const SizedBox(height: 20),
+            const SizedBox(height: 16),
             FilledButton(
               onPressed: () async {
                 final v = AppStrings.parseNum(km.text);
-                final r = await store.api
-                    .send('POST', '/api/rides/${open['id']}/close', body: {
-                  if (v != null) ...{
-                    'distance_source': 'manual_review',
-                    'manual_distance_km': v,
-                  },
-                });
+                final r = await store.sync.submit(
+                    id: entry,
+                    type: 'trip_end',
+                    path: '/api/rides/${open['id']}/close',
+                    body: {
+                      'at': DateTime.now().toUtc().toIso8601String(),
+                      if (v != null) ...{
+                        'distance_source': 'manual_review',
+                        'manual_distance_km': v,
+                      },
+                    });
                 if (!ctx.mounted) return;
                 if (!r.ok) {
                   showSnack(ctx, r.error, error: true);
@@ -272,11 +264,11 @@ class RideActions {
   /// Runs [then] with the server id of the current trip.
   Future<void> _withTrip(
       BuildContext context, void Function(String id) then) async {
-    var id = store.openRide?['id']?.toString() ?? await gps.resolveServerId();
-    if (id == null) {
-      await store.sync.flush(force: true);
-      id = await gps.resolveServerId();
-    }
+    final local = recordingHere ? gps.localRideId : null;
+    final id = await gps.resolveServerId() ??
+        store.openRide?['id']?.toString() ??
+        // Not known to the server yet; filled in when it is.
+        (local == null ? null : '{{RIDE_ID:$local}}');
     if (!context.mounted) return;
     id == null
         ? showSnack(context, 'You can add this when you are online.',
@@ -286,7 +278,7 @@ class RideActions {
 
   void addStop(BuildContext context) => _withTrip(
       context,
-      (id) => openAddStopSheet(context, store.api,
+      (id) => openAddStopSheet(context, store.sync,
           rideId: id,
           lat: gps.lastLat,
           lng: gps.lastLng,
@@ -294,27 +286,53 @@ class RideActions {
 
   void addJob(BuildContext context) => _withTrip(
       context,
-      (id) => openJobSheet(context, store.api,
+      (id) => openJobSheet(context, store.sync,
           rideId: id,
           mileageKmpl: store.mileageKmpl,
           fuelPricePaise: store.fuelPricePaise,
           onSaved: store.refresh));
 
-  void whereTo(BuildContext context, {String? near}) =>
-      pushPage(context, 'Where to?', WhereToScreen(actions: this, near: near));
+  /// Goes on when the plan has [feature]; otherwise says so.
+  Future<void> _if(
+      BuildContext context, String feature, VoidCallback go) async {
+    if (await allow(context, store.plans, feature, riding: recordingHere) &&
+        context.mounted) {
+      go();
+    }
+  }
+
+  void whereTo(BuildContext context,
+          {String? near, bool typing = false, bool listening = false}) =>
+      _if(
+          context,
+          'routes',
+          () => pushPage(
+              context,
+              'Where to?',
+              WhereToScreen(
+                  actions: this,
+                  near: near,
+                  typing: typing,
+                  listening: listening)));
 
   // ---------- Money ----------
   void addFuel(BuildContext context, {Map<String, dynamic>? voice}) =>
-      openFuelForm(context, store, voice: voice);
+      _if(context, 'fuel', () => openFuelForm(context, store, voice: voice));
   void addMaintenance(BuildContext context, {Map<String, dynamic>? voice}) =>
-      openMaintenanceForm(context, store, voice: voice);
-  void addExpense(BuildContext context, {Map<String, dynamic>? voice}) =>
-      openExpenseForm(context, store,
-          voice: voice, rideId: store.openRide?['id']?.toString());
-  void addIncome(BuildContext context, {Map<String, dynamic>? voice}) =>
-      openIncomeForm(context, store,
-          voice: voice, rideId: store.openRide?['id']?.toString());
-  void scanBill(BuildContext context) => scanAnyBill(context, store);
+      _if(context, 'maintenance',
+          () => openMaintenanceForm(context, store, voice: voice));
+  void addExpense(BuildContext context, {Map<String, dynamic>? voice}) => _if(
+      context,
+      'expenses',
+      () => openExpenseForm(context, store,
+          voice: voice, rideId: store.openRide?['id']?.toString()));
+  void addIncome(BuildContext context, {Map<String, dynamic>? voice}) => _if(
+      context,
+      'income',
+      () => openIncomeForm(context, store,
+          voice: voice, rideId: store.openRide?['id']?.toString()));
+  void scanBill(BuildContext context) =>
+      _if(context, 'ocr', () => scanAnyBill(context, store));
 
   /// Everything that can be added, one tap from any tab.
   Future<void> quickAdd(BuildContext context) async {
@@ -359,7 +377,7 @@ class RideActions {
                 ],
               ),
             ),
-            const SizedBox(height: 26),
+            const SizedBox(height: 18),
             Section(header: 'Money', children: [
               row(Icons.local_gas_station_rounded, 'Petrol',
                   'Amount, rate and litres', addFuel),
@@ -370,6 +388,10 @@ class RideActions {
               row(CupertinoIcons.doc_text_fill, 'Other expense',
                   'Parking, toll, washing', addExpense),
             ]),
+            Section(header: 'Trip', children: [
+              row(CupertinoIcons.clock_fill, 'Forgot to start the trip?',
+                  'Enter the km, petrol is worked out', forgotTrip),
+            ]),
             if (rideInProgress)
               Section(header: 'This trip', children: [
                 row(CupertinoIcons.location_solid, 'Stop', 'Mark where you are',
@@ -378,6 +400,9 @@ class RideActions {
                     'Fare, fees and distance', addJob),
               ]),
             Section(header: 'Bike', children: [
+              if (!rideInProgress)
+                row(CupertinoIcons.person_badge_plus, 'Share vehicle',
+                    'Give it to someone and see where it is', lend),
               row(CupertinoIcons.bell_fill, 'Service reminder',
                   'By date or by distance', (c) => openServiceSheet(c, store)),
               row(CupertinoIcons.doc_fill, 'Document', 'RC, PUC or insurance',
@@ -398,11 +423,21 @@ class RideActions {
     if (pick != null && context.mounted) pick(context);
   }
 
+  /// A trip that was ridden without the app.
+  void forgotTrip(BuildContext context) =>
+      _if(context, 'gps', () => openForgotTrip(context, store));
+
+  void lend(BuildContext context) =>
+      _if(context, 'gps', () => lendVehicle(context, store));
+
   void offerCalculator(BuildContext context) =>
       openOfferCalculatorSheet(context,
           mileageKmpl: store.mileageKmpl, fuelPricePaise: store.fuelPricePaise);
 
   void voiceEntry(BuildContext context) =>
+      _if(context, 'voice', () => _voiceEntry(context));
+
+  void _voiceEntry(BuildContext context) =>
       openVoiceSheet(context, store.api, onParsed: (p) {
         if (!context.mounted) return;
         switch (p['intent']?.toString()) {
@@ -463,14 +498,14 @@ class _BigAdd extends StatelessWidget {
             const SizedBox(height: 16),
             Text(title,
                 style: const TextStyle(
-                    fontSize: 17,
+                    fontSize: Type.heading,
                     letterSpacing: -.4,
                     fontWeight: FontWeight.w700,
                     color: Colors.white)),
             const SizedBox(height: 2),
             Text(subtitle,
                 style: TextStyle(
-                    fontSize: 13.5,
+                    fontSize: Type.small,
                     fontWeight: FontWeight.w500,
                     color: bright
                         ? const Color(0xFF3A1002)

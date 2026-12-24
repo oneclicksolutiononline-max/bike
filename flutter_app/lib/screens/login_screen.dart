@@ -6,20 +6,26 @@ import 'package:flutter/services.dart';
 import '../api_client.dart';
 import '../services/google_auth.dart';
 import '../theme.dart';
-import '../widgets/bike_hero.dart' show RollIn;
 import '../widgets/motion.dart';
+import '../widgets/opening.dart';
 import 'profile_fields.dart';
 import '../widgets/words.dart';
 import '../l10n/tongue.dart';
 import '../widgets/ios_ui.dart';
 import 'language_screen.dart';
+import '../layout.dart';
 
-/// Sign in with Google. A new person then fills in their details once.
+/// Sign in with Google, on a sheet below the town the app opens with. A new
+/// person then fills in their details once.
 class LoginScreen extends StatefulWidget {
   final BikeApi api;
 
+  /// The town goes on from where the opening is. Without it, it stands still.
+  final Opening? town;
+
   final void Function(Map<String, dynamic> user) onSignedIn;
-  const LoginScreen({super.key, required this.api, required this.onSignedIn});
+  const LoginScreen(
+      {super.key, required this.api, this.town, required this.onSignedIn});
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -33,10 +39,12 @@ class _LoginScreenState extends State<LoginScreen> {
   final _email = TextEditingController();
   final _form = ProfileForm();
   String? _signupToken;
+  late final Opening _town = widget.town ?? Opening.atRest();
   @override
   void dispose() {
     _email.dispose();
     _form.dispose();
+    if (widget.town == null) _town.dispose();
     super.dispose();
   }
 
@@ -103,40 +111,105 @@ class _LoginScreenState extends State<LoginScreen> {
         _error = null;
       });
 
+  // Always light, as the town is.
+  static const _p = BikePalette(false);
   @override
-  Widget build(BuildContext context) {
-    final p = context.palette;
-    return PopScope(
-      canPop: !_details,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _toStart();
-      },
-      child: Scaffold(
-        body: AnnotatedRegion<SystemUiOverlayStyle>(
-          value:
-              p.isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
-          child: SafeArea(
-            child: LayoutBuilder(
-              builder: (context, box) => SingleChildScrollView(
-                keyboardDismissBehavior:
-                    ScrollViewKeyboardDismissBehavior.onDrag,
-                padding: const EdgeInsets.symmetric(horizontal: 22),
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(minHeight: box.maxHeight),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    mainAxisAlignment: _details
-                        ? MainAxisAlignment.start
-                        : MainAxisAlignment.center,
-                    children: _details ? _detailsForm(p) : _start(p),
-                  ),
-                ),
-              ),
-            ),
+  Widget build(BuildContext context) => Theme(
+        data: BikeTheme.light(),
+        child: PopScope(
+          canPop: !_details,
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop) _toStart();
+          },
+          child: AnnotatedRegion<SystemUiOverlayStyle>(
+            value: SystemUiOverlayStyle.dark,
+            child: Builder(
+                builder: (context) => Scaffold(
+                    body: _details ? _aboutYou(context) : _welcome(context))),
           ),
+        ),
+      );
+
+  Widget _aboutYou(BuildContext context) => SafeArea(
+        child: SingleChildScrollView(
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          padding: const EdgeInsets.symmetric(horizontal: 22),
+          child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: _detailsForm(_p)),
+        ),
+      );
+
+  Widget _welcome(BuildContext context) {
+    final size = MediaQuery.sizeOf(context), tall = TownView.isTall(size);
+    const p = _p;
+    final sheet = Container(
+      width: tall ? double.infinity : 400,
+      margin: tall ? EdgeInsets.zero : const EdgeInsets.all(24),
+      constraints:
+          BoxConstraints(maxHeight: tall ? size.height * .67 : size.height),
+      decoration: BoxDecoration(
+          color: p.surface,
+          borderRadius: tall
+              ? const BorderRadius.vertical(top: Radius.circular(32))
+              : BorderRadius.circular(32),
+          boxShadow: const [
+            BoxShadow(
+                color: Color(0x33282420), blurRadius: 40, offset: Offset(0, 12))
+          ]),
+      child: SafeArea(
+        top: false,
+        left: false,
+        right: false,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(22, 20, 22, 22),
+          child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: _start(p)),
         ),
       ),
     );
+    return Stack(fit: StackFit.expand, children: [
+      TownView(_town, tall: tall),
+      ValueListenableBuilder(
+        valueListenable: _town.lit,
+        builder: (context, lit, child) => Stack(children: [
+          if (!lit)
+            PositionedDirectional(
+              end: 20,
+              bottom: 20 + MediaQuery.paddingOf(context).bottom,
+              child: FilledButton(
+                  style: FilledButton.styleFrom(
+                      minimumSize: const Size(76, 48),
+                      backgroundColor: const Color(0xB3FFFFFF),
+                      foregroundColor: p.text),
+                  onPressed: _town.skip,
+                  child: const Text('Skip')),
+            ),
+          Align(
+            alignment: tall ? Alignment.bottomCenter : Alignment.centerRight,
+            child: AnimatedSlide(
+              offset: lit ? Offset.zero : Offset(0, tall ? 1.05 : .12),
+              duration: stillness(context)
+                  ? Duration.zero
+                  : const Duration(milliseconds: 720),
+              curve: Curves.easeOutCubic,
+              child: AnimatedOpacity(
+                opacity: lit || tall ? 1 : 0,
+                duration: const Duration(milliseconds: 450),
+                child: ExcludeFocus(
+                    excluding: !lit,
+                    child: ExcludeSemantics(
+                        excluding: !lit,
+                        child: IgnorePointer(ignoring: !lit, child: child))),
+              ),
+            ),
+          ),
+        ]),
+        child: sheet,
+      ),
+    ]);
   }
 
   Widget _title(String title, String text) => Column(
@@ -146,15 +219,15 @@ class _LoginScreenState extends State<LoginScreen> {
             header: true,
             child: Text(title,
                 style: const TextStyle(
-                    fontSize: 32,
+                    fontSize: Type.title,
                     height: 1.12,
                     letterSpacing: -1.1,
                     fontWeight: FontWeight.w700)),
           ),
           const SizedBox(height: 8),
           Text(text,
-              style: TextStyle(
-                  fontSize: 16, height: 1.4, color: context.palette.muted)),
+              style:
+                  TextStyle(fontSize: Type.body, height: 1.4, color: _p.muted)),
         ],
       );
 
@@ -168,7 +241,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   liveRegion: true,
                   child: Text(_error!,
                       style: TextStyle(
-                          fontSize: 14.5, height: 1.35, color: p.danger)),
+                          fontSize: Type.label, height: 1.35, color: p.danger)),
                 ),
               ),
       );
@@ -181,63 +254,75 @@ class _LoginScreenState extends State<LoginScreen> {
               tooltip: tr('Back'),
               padding: const EdgeInsets.all(14),
               onPressed: _toStart,
-              icon: Icon(context.backward,
-                  size: 25, color: context.palette.accent)),
+              icon: Icon(context.backward, size: 25, color: _p.accent)),
         ),
       );
 
   List<Widget> _start(BikePalette p) => [
-        const SizedBox(height: 8),
-        Center(
-          child: TextButton.icon(
-              onPressed: () =>
-                  pushPage(context, 'Language', const LanguageScreen()),
-              icon: Icon(CupertinoIcons.globe, size: 19, color: p.muted),
-              label: Text(own(Tongue.now.own),
-                  style: TextStyle(fontSize: 15.5, color: p.muted))),
-        ),
-        const SizedBox(height: 12),
-        RollIn(child: Image.asset('assets/bike/bike.webp', semanticLabel: '')),
-        const SizedBox(height: 40),
-        Reveal(
-          index: 2,
-          child: _title('My Bike',
-              'Trips, petrol, service and income of your bike in one place.'),
-        ),
-        const SizedBox(height: 30),
-        Reveal(
-          index: 4,
-          child: FilledButton.icon(
-            onPressed: _busy ? null : _google,
-            icon: const _GoogleMark(),
-            label: Text(_busy ? 'Signing in' : 'Continue with Google'),
+        Row(children: [
+          ClipRRect(
+              borderRadius: BorderRadius.circular(14),
+              child: Image.asset('assets/bike/icon.webp',
+                  width: 50, height: 50, excludeFromSemantics: true)),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: TextButton.icon(
+                    style: TextButton.styleFrom(
+                        minimumSize: const Size(0, 48),
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        backgroundColor: p.fill,
+                        shape: const StadiumBorder()),
+                    onPressed: () =>
+                        pushPage(context, 'Language', const LanguageScreen()),
+                    icon: Icon(CupertinoIcons.globe, size: 19, color: p.text),
+                    label: Row(mainAxisSize: MainAxisSize.min, children: [
+                      Flexible(
+                        child: Text(own(Tongue.now.own),
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                                fontSize: Type.label,
+                                fontWeight: FontWeight.w600,
+                                color: p.text)),
+                      ),
+                      const SizedBox(width: 6),
+                      Icon(CupertinoIcons.chevron_down,
+                          size: 14, color: p.muted),
+                    ]))),
           ),
+        ]),
+        const SizedBox(height: 16),
+        _title('My Bike',
+            'Trips, petrol, service and income of your bike in one place.'),
+        const SizedBox(height: 20),
+        FilledButton.icon(
+          onPressed: _busy ? null : _google,
+          icon: const _GoogleMark(),
+          label: Text(_busy ? 'Signing in' : 'Continue with Google'),
         ),
         _errorLine(p),
         const SizedBox(height: 14),
-        Reveal(
-          index: 5,
-          child: Text(
-              'New here? The same button creates your account. Your records stay in your own private space.',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 14, height: 1.4, color: p.muted)),
-        ),
-        const SizedBox(height: 24),
+        Text(
+            'New here? The same button creates your account. Your records stay in your own private space.',
+            textAlign: TextAlign.center,
+            style:
+                TextStyle(fontSize: Type.small, height: 1.4, color: p.muted)),
       ];
 
   List<Widget> _detailsForm(BikePalette p) => [
         _back(),
         _title('About you',
             'There is no account for ${_email.text} yet. Fill this in to create one.'),
-        const SizedBox(height: 24),
+        const SizedBox(height: 18),
         ProfileFormFields(form: _form, email: _email.text),
         _errorLine(p),
-        const SizedBox(height: 22),
+        const SizedBox(height: 16),
         FilledButton(
           onPressed: _busy ? null : _create,
           child: Text(_busy ? 'Creating' : 'Create account'),
         ),
-        const SizedBox(height: 28),
+        const SizedBox(height: 20),
       ];
 }
 

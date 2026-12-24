@@ -6,6 +6,7 @@ import '../theme.dart';
 import 'motion.dart';
 import 'words.dart';
 import '../l10n/tongue.dart';
+import '../layout.dart';
 
 const _tabular = [FontFeature.tabularFigures()];
 
@@ -22,8 +23,8 @@ class SlideAction extends StatefulWidget {
 
 class _SlideActionState extends State<SlideAction>
     with TickerProviderStateMixin {
-  static const _height = 66.0;
-  static const _inset = 5.0;
+  static const _height = 58.0;
+  static const _inset = 4.0;
   late final _c = AnimationController(
       vsync: this, duration: const Duration(milliseconds: 260));
 
@@ -97,7 +98,7 @@ class _SlideActionState extends State<SlideAction>
                           child: FittedBox(
                             child: Text(widget.label,
                                 style: const TextStyle(
-                                    fontSize: 19,
+                                    fontSize: Type.section,
                                     letterSpacing: -0.4,
                                     fontWeight: FontWeight.w700,
                                     color: Color(0xFF1F0800))),
@@ -145,7 +146,7 @@ class HeroFigure extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label, style: TextStyle(fontSize: 15, color: p.muted)),
+        Text(label, style: TextStyle(fontSize: Type.label, color: p.muted)),
         FittedBox(
           fit: BoxFit.scaleDown,
           alignment: AlignmentDirectional.centerStart,
@@ -156,20 +157,20 @@ class HeroFigure extends StatelessWidget {
                 : TextSpan(
                     text: ' $unit',
                     style: TextStyle(
-                        fontSize: 22,
+                        fontSize: Type.large,
                         letterSpacing: -0.4,
                         fontWeight: FontWeight.w500,
                         color: p.muted)),
             style: const TextStyle(
-                fontSize: 60,
+                fontSize: Type.figure,
                 height: 1.15,
-                letterSpacing: -2.6,
+                letterSpacing: -1.5,
                 fontWeight: FontWeight.w700,
                 fontFeatures: _tabular),
           ),
         ),
         if (note != null)
-          Text(note!, style: TextStyle(fontSize: 14.5, color: p.muted)),
+          Text(note!, style: TextStyle(fontSize: Type.label, color: p.muted)),
       ],
     );
   }
@@ -195,16 +196,20 @@ class FigureRow extends StatelessWidget {
                       fit: BoxFit.scaleDown,
                       child: CountText(f.value,
                           style: TextStyle(
-                              fontSize: 22,
+                              fontSize: Type.large,
                               letterSpacing: -0.7,
                               fontWeight: FontWeight.w700,
                               color: f.color ?? context.palette.text,
                               fontFeatures: _tabular)),
                     ),
                     const SizedBox(height: 2),
-                    Text(f.label,
-                        style: TextStyle(
-                            fontSize: 13, color: context.palette.muted)),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(f.label,
+                          style: TextStyle(
+                              fontSize: Type.caption,
+                              color: context.palette.muted)),
+                    ),
                   ],
                 ),
               ),
@@ -243,7 +248,7 @@ class DayStrip extends StatelessWidget {
                 for (final d in [1, 10, 20, values.length])
                   Text('$d',
                       style: TextStyle(
-                          fontSize: 12,
+                          fontSize: Type.caption,
                           color: context.palette.muted,
                           fontFeatures: _tabular)),
               ],

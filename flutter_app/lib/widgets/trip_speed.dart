@@ -7,6 +7,7 @@ import 'ios_ui.dart';
 import 'motion.dart';
 import 'words.dart';
 import '../l10n/tongue.dart';
+import '../layout.dart';
 
 /// Average, highest and lowest speed of a trip, and the speed along the way.
 class TripSpeed extends StatelessWidget {
@@ -32,7 +33,7 @@ class TripSpeed extends StatelessWidget {
             (value: _kmh(s!.slowest), label: 'Slowest 500 m', color: null),
         ]),
         if (line.length > 3) ...[
-          const SizedBox(height: 18),
+          const SizedBox(height: 14),
           Semantics(
             label: tr(
                 'Speed along the way, from ${line.reduce(math.min).round()} to ${line.reduce(math.max).round()} km/h'),
@@ -49,7 +50,7 @@ class TripSpeed extends StatelessWidget {
           ),
           const SizedBox(height: 6),
           DefaultTextStyle.merge(
-            style: TextStyle(fontSize: 12.5, color: p.muted),
+            style: TextStyle(fontSize: Type.caption, color: p.muted),
             // The line above runs from left to right in every language.
             child: const Row(textDirection: TextDirection.ltr, children: [
               Text('Start'),
@@ -59,7 +60,7 @@ class TripSpeed extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis),
               ),
-              Text('End'),
+              Text('Finish'),
             ]),
           ),
         ],

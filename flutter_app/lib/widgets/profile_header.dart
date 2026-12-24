@@ -10,6 +10,7 @@ import 'motion.dart';
 import 'shell_actions.dart';
 import 'words.dart';
 import '../l10n/tongue.dart';
+import '../layout.dart';
 
 /// Runs once from 0 to 1; stands at 1 when the phone removes animations.
 Widget _arriving(BuildContext context, int ms, Curve curve,
@@ -43,7 +44,7 @@ class ProfileHeader extends StatelessWidget {
     required this.onSearch,
   });
 
-  static const _photo = 148.0;
+  static const _photo = 112.0;
 
   @override
   Widget build(BuildContext context) {
@@ -54,7 +55,7 @@ class ProfileHeader extends StatelessWidget {
     final since = DateTime.tryParse('${life['since']}');
     return Column(children: [
       SizedBox(
-        height: top + 262,
+        height: top + 202,
         child: Stack(clipBehavior: Clip.none, children: [
           Positioned.fill(
             child: _arriving(
@@ -77,7 +78,7 @@ class ProfileHeader extends StatelessWidget {
                 _button(CupertinoIcons.search, 'Search', onSearch),
               ])),
           Positioned(
-              top: top + 74,
+              top: top + 54,
               left: 0,
               right: 0,
               child: Center(child: _portrait(context, done / 100))),
@@ -91,16 +92,16 @@ class ProfileHeader extends StatelessWidget {
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
-                  fontSize: 32,
+                  fontSize: Type.title,
                   height: 1.1,
-                  letterSpacing: -1.3,
+                  letterSpacing: -.9,
                   fontWeight: FontWeight.w800)),
           const SizedBox(height: 5),
           Text(account.email,
               textAlign: TextAlign.center,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 15, color: p.muted)),
+              style: TextStyle(fontSize: Type.label, color: p.muted)),
           const SizedBox(height: 14),
           Pressable(
             label: done < 100 ? 'Finish your profile' : 'My details',
@@ -117,7 +118,7 @@ class ProfileHeader extends StatelessWidget {
                           ? 'Finish your profile, $done% done'
                           : 'My details',
                       style: TextStyle(
-                          fontSize: 14.5,
+                          fontSize: Type.label,
                           letterSpacing: -.2,
                           fontWeight: FontWeight.w600,
                           color: p.bg)),
@@ -130,27 +131,29 @@ class ProfileHeader extends StatelessWidget {
         ]),
       ),
       if (life.isNotEmpty) ...[
-        const SizedBox(height: 20),
+        const SizedBox(height: 16),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: Container(
             padding: const EdgeInsets.symmetric(vertical: 17),
             decoration: BoxDecoration(
                 color: p.surface, borderRadius: BorderRadius.circular(28)),
-            child: IntrinsicHeight(
-              child: Row(children: [
-                _total(context, '${life['trips'] ?? 0}', 'trips'),
-                VerticalDivider(width: 1, color: p.separator),
-                _total(context, _km(life['distance_m'] as num?), 'km ridden'),
-                VerticalDivider(width: 1, color: p.separator),
-                _total(
-                    context,
-                    since == null
-                        ? '0'
-                        : '${max(1, DateTime.now().difference(since).inDays)}',
-                    'days riding'),
-              ]),
-            ),
+            child: Row(children: [
+              _total(context, '${life['trips'] ?? 0}', 'trips'),
+              SizedBox(
+                  height: 34,
+                  child: VerticalDivider(width: 1, color: p.separator)),
+              _total(context, _km(life['distance_m'] as num?), 'km ridden'),
+              SizedBox(
+                  height: 34,
+                  child: VerticalDivider(width: 1, color: p.separator)),
+              _total(
+                  context,
+                  since == null
+                      ? '0'
+                      : '${max(1, DateTime.now().difference(since).inDays)}',
+                  'days riding'),
+            ]),
           ),
         ),
       ],
@@ -163,16 +166,16 @@ class ProfileHeader extends StatelessWidget {
         child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 8),
             child: Column(children: [
-              CountText(figure,
+              _fit(CountText(figure,
                   textAlign: TextAlign.center,
                   style: const TextStyle(
-                      fontSize: 23,
+                      fontSize: Type.large,
                       letterSpacing: -.9,
-                      fontWeight: FontWeight.w700)),
+                      fontWeight: FontWeight.w700))),
               const SizedBox(height: 2),
               _fit(Text(label,
-                  style:
-                      TextStyle(fontSize: 13.5, color: context.palette.muted))),
+                  style: TextStyle(
+                      fontSize: Type.small, color: context.palette.muted))),
             ])),
       );
 
@@ -225,17 +228,17 @@ class ProfileHeader extends StatelessWidget {
                   const CupertinoActivityIndicator(
                       color: Colors.white, radius: 16),
                 Positioned(
-                  right: 6,
-                  bottom: 6,
+                  right: 2,
+                  bottom: 4,
                   child: Container(
-                    width: 42,
-                    height: 42,
+                    width: 36,
+                    height: 36,
                     decoration: BoxDecoration(
                         color: BikeColors.primary,
                         shape: BoxShape.circle,
                         border: Border.all(color: p.bg, width: 4)),
                     child: const Icon(CupertinoIcons.camera_fill,
-                        size: 17, color: Colors.white),
+                        size: 15, color: Colors.white),
                   ),
                 ),
               ]),
@@ -287,7 +290,7 @@ class _Waves extends CustomPainter {
     // Drawn for a 393 point wide phone, below the status bar.
     Path wave(double y, double late) {
       final k = w / 393, slide = (1 - t) * late;
-      double h(double v) => top - 44 + v + y - slide;
+      double h(double v) => top - 44 + v * .8 + y * .8 - slide;
       return Path()
         ..moveTo(0, -900)
         ..lineTo(w, -900)
@@ -360,14 +363,15 @@ class GarageTile extends StatelessWidget {
               14,
               Text(title,
                   style: const TextStyle(
-                      fontSize: 14,
+                      fontSize: Type.small,
                       letterSpacing: -.4,
                       fontWeight: FontWeight.w700))),
           const SizedBox(height: 2),
           line(
               13,
               Text(value,
-                  maxLines: 1, style: TextStyle(fontSize: 13, color: p.muted))),
+                  maxLines: 1,
+                  style: TextStyle(fontSize: Type.caption, color: p.muted))),
         ]),
       ),
     );

@@ -15,6 +15,8 @@ import 'modals.dart' show showBikeSheet;
 import 'money_forms.dart';
 import '../widgets/words.dart';
 import '../l10n/tongue.dart';
+import 'package:uuid/uuid.dart';
+import '../layout.dart';
 
 /// One finished trip: the route on a map, distance, time and what it cost.
 class TripDetailScreen extends StatefulWidget {
@@ -44,9 +46,7 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
   }
 
   Future<void> _load() async {
-    final local = (await LocalDb.listLocalRides(limit: 200))
-        .where((r) => r['server_id'] == _id || r['local_id'] == _id)
-        .firstOrNull;
+    final local = await LocalDb.ride(_id);
     final points = local == null
         ? const <Map<String, dynamic>>[]
         : await LocalDb.getGpsPoints('${local['local_id']}');
@@ -85,6 +85,7 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
   Future<void> _edit() async {
     final from = TextEditingController(text: '${_ride['start_place'] ?? ''}');
     final to = TextEditingController(text: '${_ride['end_place'] ?? ''}');
+    final entry = const Uuid().v4();
     final note = TextEditingController(text: '${_ride['note'] ?? ''}');
     var purpose = '${_ride['ride_purpose'] ?? 'personal'}';
     var busy = false;
@@ -118,21 +119,23 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
             TextField(
                 controller: note,
                 decoration: InputDecoration(labelText: tr('Note (optional)'))),
-            const SizedBox(height: 22),
+            const SizedBox(height: 16),
             FilledButton(
               onPressed: busy
                   ? null
                   : () async {
                       setS(() => busy = true);
-                      final r = await widget.store.api
-                          .send('PUT', '/api/rides/$_id/correct', body: {
-                        'ride_purpose': purpose,
-                        'start_place': from.text.trim(),
-                        'end_place': to.text.trim(),
-                        'note': note.text.trim(),
-                        'distance_source': _ride['distance_source'],
-                        'distance_m': _ride['distance_m'],
-                      });
+                      final r = await widget.store.api.send(
+                          'PUT', '/api/rides/$_id/correct',
+                          idemKey: entry,
+                          body: {
+                            'ride_purpose': purpose,
+                            'start_place': from.text.trim(),
+                            'end_place': to.text.trim(),
+                            'note': note.text.trim(),
+                            'distance_source': _ride['distance_source'],
+                            'distance_m': _ride['distance_m'],
+                          });
                       if (!ctx.mounted) return;
                       if (r.ok) {
                         Navigator.pop(ctx, true);
@@ -162,16 +165,17 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
         destructive: true)) {
       return;
     }
-    final r = await widget.store.api.send('DELETE', '/api/rides/$_id');
-    if (!mounted) return;
-    if (!r.ok) {
-      showSnack(context, r.error, error: true);
-      return;
+    final local = await LocalDb.ride(_id);
+    final serverId = local?['server_id']?.toString() ?? (_waiting ? null : _id);
+    if (serverId != null) {
+      final r = await widget.store.api.send('DELETE', '/api/rides/$serverId');
+      if (!mounted) return;
+      if (!r.ok) {
+        showSnack(context, r.error, error: true);
+        return;
+      }
     }
-    final local = (await LocalDb.listLocalRides(limit: 200))
-        .where((x) => x['server_id'] == _id)
-        .firstOrNull;
-    if (local != null) await LocalDb.deleteGpsPoints('${local['local_id']}');
+    if (local != null) await LocalDb.deleteRide('${local['local_id']}');
     if (!mounted) return;
     Navigator.pop(context);
     await widget.store.refresh();
@@ -206,8 +210,25 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
     return '$head Today it was ${min(gap)} ${longer ? 'longer' : 'quicker'}: $why.';
   }
 
+  /// What is in the tank after the newest trip, once Home has counted it.
+  (double, num)? _left(Map ride) {
+    final store = widget.store;
+    final km = store.rangeKm;
+    final ml = store.fuelAnalytics['estimated_fuel_ml'] as num?;
+    return km == null ||
+            ml == null ||
+            ride['id'] == null ||
+            ride['bike_id'] != null && ride['bike_id'] != store.bike?['id'] ||
+            store.todaysTrips.firstOrNull?['id'] != ride['id']
+        ? null
+        : (km, ml);
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      ListenableBuilder(listenable: widget.store, builder: _page);
+
+  Widget _page(BuildContext context, Widget? _) {
     final p = context.palette;
     final ride = _ride;
     final route = _route;
@@ -237,6 +258,7 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
                         Icon(CupertinoIcons.share, size: 22, color: p.accent)),
               TextButton(onPressed: _edit, child: const Text('Edit')),
             ]),
+      lead: (_error != null || _waiting ? 2 : 0) + (route.isEmpty ? 3 : 4),
       children: [
         if (_error != null || _waiting) ...[
           Callout(
@@ -250,7 +272,8 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
         HeroFigure(
             label: [
               Fmt.dayTitle(ride['business_date']?.toString()),
-              Fmt.timeSpan(ride['start_at'], ride['end_at']),
+              if (ride['close_method'] != 'added_later')
+                Fmt.timeSpan(ride['start_at'], ride['end_at']),
             ].where((x) => x.isNotEmpty).join(', '),
             value: Fmt.km2(m),
             unit: 'km',
@@ -262,12 +285,23 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
         ],
         Panel(
           child: FigureRow([
-            (value: Fmt.duration(sec), label: 'Total time', color: null),
-            (
-              value: moving > 0 ? Fmt.duration(moving) : '—',
-              label: 'Moving',
-              color: null
-            ),
+            // Entered by hand: there is no time, only what it took.
+            if (ride['close_method'] == 'added_later')
+              (
+                value: ride['est_fuel_ml'] == null
+                    ? '—'
+                    : '${Fmt.litres(ride['est_fuel_ml'] as num?)} L',
+                label: 'Petrol used',
+                color: null
+              )
+            else ...[
+              (value: Fmt.duration(sec), label: 'Total time', color: null),
+              (
+                value: moving > 0 ? Fmt.duration(moving) : '—',
+                label: 'Moving',
+                color: null
+              ),
+            ],
             (
               value: Fmt.rsWhole(ride['est_fuel_cost_paise'] as num?),
               label: 'Petrol cost',
@@ -283,12 +317,17 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
               const SizedBox(width: 12),
               Expanded(
                   child: Text(text,
-                      style: const TextStyle(fontSize: 15.5, height: 1.4))),
+                      style:
+                          const TextStyle(fontSize: Type.label, height: 1.4))),
             ]),
           ),
         Section(
           header: 'Details',
-          footer: route.isEmpty ? 'No route was recorded for this trip.' : null,
+          footer: ride['close_method'] == 'added_later'
+              ? 'Entered by hand, because the trip was not started in the app.'
+              : route.isEmpty
+                  ? 'No route was recorded for this trip.'
+                  : null,
           children: [
             RowTile(title: 'Purpose', value: Fmt.purpose(ride['ride_purpose'])),
             if ('${ride['start_place'] ?? ''}'.isNotEmpty)
@@ -313,10 +352,26 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
                       ? 'Estimate'
                       : 'Estimate, at the ${Fmt.rs(rate)} per litre of that day',
                   value: '${Fmt.litres(ride['est_fuel_ml'] as num?)} L'),
+            if (_left(ride) case (final double after, final num ml)?)
+              RowTile(
+                  title: 'Petrol left now',
+                  subtitle:
+                      'Before this trip it was enough for ${(after + m / 1000).round()} km',
+                  value: '${Fmt.litres(ml)} L, ${after.round()} km'),
+            if ('${ride['rider_name'] ?? ''}'.isNotEmpty)
+              RowTile(title: 'Ridden by', value: Fmt.rider(ride['rider_name'])),
+            if (((ride['gap_m'] as num?) ?? 0) > 0)
+              RowTile(
+                  title: 'Without location',
+                  subtitle: 'Counted in a straight line; it can be more',
+                  value: '${Fmt.km(ride['gap_m'] as num?)} km'),
             if (((ride['gap_count'] as num?) ?? 0) > 0)
               RowTile(title: 'GPS signal lost', value: '${ride['gap_count']}×'),
             if ('${ride['note'] ?? ''}'.isNotEmpty)
-              RowTile(title: 'Note', subtitle: own('${ride['note']}')),
+              RowTile(
+                  title:
+                      ride['close_method'] == 'added_later' ? 'Remark' : 'Note',
+                  subtitle: own('${ride['note']}')),
           ],
         ),
         if (stops.isNotEmpty)

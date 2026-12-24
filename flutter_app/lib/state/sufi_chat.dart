@@ -180,11 +180,15 @@ class SufiChat extends ChangeNotifier {
     if (!_mayWrite.contains(e.path)) return 'This cannot be saved from here.';
     e.busy = true;
     _tell();
-    final r = await _api.send('POST', e.path, body: e.body, idemKey: e.id);
+    final r = await store.sync.submit(
+        id: e.id,
+        type: e.path.split('/').last,
+        path: e.path,
+        body: {...e.body, 'client_id': e.id});
     e.busy = false;
     e.saved = r.ok;
     _tell();
-    if (!r.ok) return r.isOffline ? 'No internet connection.' : r.error;
+    if (!r.ok) return r.error;
     await Future.wait([
       _api.send('POST', '/api/sufi/saved',
           body: {'message_id': m.id, 'entry_id': e.id}),

@@ -1,5 +1,6 @@
 import 'dart:io';
 import '../api_client.dart';
+import 'ai_consent.dart';
 
 class OcrResult {
   final double? odoKm;
@@ -34,8 +35,10 @@ class OcrResult {
 /// Reads vehicle documents with Claude when a key is saved.
 class OcrService {
   static Future<OcrResult> scanDocument(File file, BikeApi api) async {
-    final cloud = await api.runCloudOcr(file, 'document');
-    if (cloud.ok && cloud.data['data'] is Map) {
+    final cloud = await AiConsent.get() == true
+        ? await api.runCloudOcr(file, 'document')
+        : null;
+    if (cloud != null && cloud.ok && cloud.data['data'] is Map) {
       final d = cloud.data['data'] as Map;
       return OcrResult(
         docType: d['doc_type']?.toString(),
@@ -50,8 +53,7 @@ class OcrService {
     }
     return OcrResult(
       source: 'none',
-      message:
-          'Document saved. Enter expiry date manually (connect Claude API for auto-fetch).',
+      message: 'Photo attached. Enter the expiry date yourself.',
     );
   }
 }

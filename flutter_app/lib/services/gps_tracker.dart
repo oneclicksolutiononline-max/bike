@@ -7,6 +7,7 @@ import '../core/calc.dart';
 import '../data/local_db.dart';
 import 'gps_warmup.dart';
 import '../l10n/tongue.dart';
+import 'sync_engine.dart';
 
 /// Where the trip goes, with Google's token for the chosen way if there is one.
 typedef Destination = ({String label, double lat, double lng, String token});
@@ -77,9 +78,18 @@ class GpsTracker extends ChangeNotifier {
   String plannedLine = '';
   Destination? destination;
 
+  /// A stop on the way there. Only while the app runs.
+  Destination? stop;
+
+  void stopFirst(Destination? at) {
+    stop = at;
+    notifyListeners();
+  }
+
   /// Changes where the trip goes, or ends the directions with null.
   Future<void> headFor(Destination? to) async {
     destination = to;
+    stop = null;
     notifyListeners();
     if (localRideId != null) {
       await LocalDb.updateLocalRide(localRideId!,
@@ -258,16 +268,14 @@ class GpsTracker extends ChangeNotifier {
     final local = localRideId;
     if (local != null) {
       await LocalDb.updateLocalRide(
-          local, {'server_id': id, 'sync_status': 'synced'});
+          local, {'server_id': id, 'sync_status': 'open'});
     }
   }
 
   /// The server id, including one assigned by a background sync.
   Future<String?> resolveServerId() async {
     if (serverRideId == null && localRideId != null) {
-      final row = (await LocalDb.listLocalRides(limit: 20))
-          .where((r) => r['local_id'] == localRideId)
-          .firstOrNull;
+      final row = await LocalDb.ride(localRideId!);
       serverRideId = row?['server_id']?.toString();
     }
     return serverRideId;
@@ -355,6 +363,7 @@ class GpsTracker extends ChangeNotifier {
     String? existingServerId,
     String? localId,
     bool startGpsService = true,
+    Map<String, Object?>? announcement,
   }) async {
     // Prevent duplicate recording on the same phone
     if (state == RideTrackState.recording ||
@@ -388,6 +397,7 @@ class GpsTracker extends ChangeNotifier {
     _points.clear();
     segments.add([]);
     plannedLine = plannedPolyline ?? '';
+    stop = null;
     destination = destLat == null || destLng == null
         ? null
         : (
@@ -405,7 +415,7 @@ class GpsTracker extends ChangeNotifier {
       'local_id': id,
       'server_id': existingServerId,
       'bike_id': targetBikeId,
-      'owner_id': 'owner',
+      'owner_id': LocalDb.owner,
       'business_date': istDate,
       'ride_purpose': purpose,
       'distance_mode': mode,
@@ -429,7 +439,7 @@ class GpsTracker extends ChangeNotifier {
       'sync_status': existingServerId != null ? 'synced' : 'pending',
       'updated_at': now.toUtc().toIso8601String(),
     };
-    await LocalDb.upsertLocalRide(record);
+    await LocalDb.saveRide(id, start: record, mutation: announcement);
 
     if (mode != 'odo_only' && startGpsService) {
       final perm = await requestForegroundLocation();
@@ -502,8 +512,75 @@ class GpsTracker extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Immediately stops Android location requests & foreground service, even offline.
-  Future<void> stopAndFinalize({int? endOdoM, String? endPlace}) async {
+  static String closeId(String localId) => 'close_$localId';
+
+  /// What the server is told about the trip that just ended.
+  Map<String, dynamic> _closing(DateTime end) {
+    final from = firstPoint, to = lastPoint;
+    return {
+      'gps_distance_m': distanceM.round(),
+      'distance_source': 'gps',
+      'elapsed_sec': elapsedSec,
+      'moving_sec': movingSec,
+      'idle_sec': idleSec,
+      'paused_sec': pausedSec,
+      'gap_count': gapCount,
+      'ride_purpose': ridePurpose,
+      'start_lat': from?.lat,
+      'start_lng': from?.lng,
+      'end_lat': to?.lat,
+      'end_lng': to?.lng,
+      'stats': stats.toJson(),
+      'track_polyline': encodedTrack,
+      'at': end.toUtc().toIso8601String(),
+    };
+  }
+
+  static Future<Map<String, Object?>> _closeRow(
+          String localId, String? serverId, Map<String, dynamic> body) =>
+      SyncEngine.row(
+          id: closeId(localId),
+          type: 'ride_close',
+          entityId: localId,
+          path: '/api/rides/${serverId ?? '{{RIDE_ID:$localId}}'}/close',
+          body: body);
+
+  /// Trips from an app that was stopped between the end and the sending.
+  static Future<int> finishInterrupted() async {
+    final rides = await LocalDb.unfinishedRides();
+    for (final r in rides) {
+      final t = GpsTracker()
+        ..localRideId = '${r['local_id']}'
+        ..ridePurpose = '${r['ride_purpose'] ?? 'personal'}'
+        ..startWallAt = DateTime.tryParse('${r['start_at']}')
+        ..pausedAccumMs = (r['paused_ms'] as int?) ?? 0;
+      t._filter.restoreTotals(
+          distanceM: (r['gps_distance_m'] as num?)?.toDouble() ?? 0,
+          gaps: (r['gap_count'] as int?) ?? 0,
+          movingMillis: (r['moving_ms'] as int?) ?? 0,
+          idleMillis: (r['idle_ms'] as int?) ?? 0);
+      await t._reloadPoints();
+      final end = DateTime.tryParse('${r['end_at']}') ??
+          DateTime.fromMillisecondsSinceEpoch(t._seenMs);
+      final body = t._closing(end)
+        ..['elapsed_sec'] = t.startWallAt == null
+            ? null
+            : end.difference(t.startWallAt!).inSeconds;
+      final id = t.localRideId!;
+      await LocalDb.saveRide(id,
+          mutation: await _closeRow(id, r['server_id']?.toString(), body));
+      t.dispose();
+    }
+    return rides.length;
+  }
+
+  /// Stops recording. The finished trip and the entry that tells the server
+  /// are saved together before anything else is tried, so neither a crash nor
+  /// a missing connection can lose it. Returns what will be sent.
+  Future<Map<String, dynamic>?> stopAndFinalize() async {
+    if (state == RideTrackState.finishing || state == RideTrackState.closed) {
+      return null;
+    }
     _clockTimer?.cancel();
     await catchUp();
     await _queue;
@@ -519,25 +596,29 @@ class GpsTracker extends ChangeNotifier {
     }
     _filter.breakSegment();
     final now = DateTime.now();
-    if (localRideId != null) {
-      await LocalDb.updateLocalRide(localRideId!, {
-        'track_state': 'closed',
-        'end_odo_m': endOdoM,
-        'end_place': endPlace,
-        'end_at': now.toUtc().toIso8601String(),
-        'gps_distance_m': distanceM,
-        'moving_ms': _filter.movingMs,
-        'idle_ms': _filter.idleMs,
-        'paused_ms': pausedAccumMs,
-        'gap_count': _filter.gapCount,
-        'updated_at': now.toUtc().toIso8601String(),
-      });
+    final id = localRideId;
+    Map<String, dynamic>? body;
+    if (id != null) {
+      body = _closing(now);
+      await LocalDb.saveRide(id,
+          patch: {
+            'track_state': 'closed',
+            'end_at': now.toUtc().toIso8601String(),
+            'gps_distance_m': distanceM,
+            'moving_ms': _filter.movingMs,
+            'idle_ms': _filter.idleMs,
+            'paused_ms': pausedAccumMs,
+            'gap_count': _filter.gapCount,
+            'updated_at': now.toUtc().toIso8601String(),
+          },
+          mutation: await _closeRow(id, await resolveServerId(), body));
       try {
-        await _method.invokeMethod('clearFixes', {'ride_id': localRideId});
+        await _method.invokeMethod('clearFixes', {'ride_id': id});
       } catch (_) {}
     }
     state = RideTrackState.closed;
     notifyListeners();
+    return body;
   }
 
   void clearClosed() {

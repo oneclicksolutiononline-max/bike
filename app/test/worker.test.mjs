@@ -2,179 +2,15 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { execFileSync } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
 import worker, { UserData } from "../worker.js";
-import { handleUserRequest, hashPin } from "../user_api.js";
+import { handleUserRequest, hashPin, mileageDrop } from "../user_api.js";
 import { USER_SCHEMA } from "../user_schema.js";
 import { Lru, SYNC_SCHEMA } from "../sync.js";
+import { SHARE_SCHEMA } from "../shares.js";
 import { render } from "../scripts/build-user-schema.mjs";
-
-const APP_DIR = path.resolve(import.meta.dirname, "..");
-
-function createD1Shim(db) {
-  const wrapStmt = (sql, params = []) => ({
-    bind(...args) {
-      return wrapStmt(sql, args);
-    },
-    async first() {
-      const stmt = db.prepare(sql);
-      const row = stmt.get(...params);
-      return row ?? null;
-    },
-    async all() {
-      const stmt = db.prepare(sql);
-      const results = stmt.all(...params);
-      return { results, success: true };
-    },
-    async run() {
-      const stmt = db.prepare(sql);
-      const info = stmt.run(...params);
-      return { success: true, meta: { changes: Number(info.changes || 0), last_row_id: Number(info.lastInsertRowid || 0) } };
-    },
-  });
-  return {
-    prepare: (sql) => wrapStmt(sql),
-    async batch(stmts) {
-      db.exec("BEGIN");
-      try {
-        const out = [];
-        for (const s of stmts) out.push(await s.run());
-        db.exec("COMMIT");
-        return out;
-      } catch (e) {
-        db.exec("ROLLBACK");
-        throw e;
-      }
-    },
-  };
-}
-
-function createMediaShim() {
-  const map = new Map();
-  return {
-    async put(key, buf, opts = {}) {
-      map.set(key, { bytes: new Uint8Array(buf), contentType: opts.httpMetadata?.contentType || "application/octet-stream" });
-    },
-    async get(key) {
-      const item = map.get(key);
-      if (!item) return null;
-      return {
-        body: item.bytes,
-        httpMetadata: { contentType: item.contentType },
-        writeHttpMetadata(h) { h.set("Content-Type", item.contentType); },
-        async arrayBuffer() { return item.bytes.buffer.slice(item.bytes.byteOffset, item.bytes.byteOffset + item.bytes.byteLength); },
-      };
-    },
-    async delete(key) {
-      map.delete(key);
-    },
-    _keys: () => Array.from(map.keys()),
-  };
-}
-
-/** The storage a Durable Object gets, on a private in-memory database. */
-function createObjectStorage() {
-  const db = new DatabaseSync(":memory:");
-  let inTransaction = false;
-  return {
-    db,
-    sql: {
-      exec(query, ...params) {
-        const rows = db.prepare(query).all(...params);
-        return { toArray: () => rows };
-      },
-    },
-    transactionSync(run) {
-      if (inTransaction) return run();
-      inTransaction = true;
-      db.exec("BEGIN");
-      try {
-        const out = run();
-        db.exec("COMMIT");
-        return out;
-      } catch (e) {
-        db.exec("ROLLBACK");
-        throw e;
-      } finally {
-        inTransaction = false;
-      }
-    },
-  };
-}
-
-const MIGRATIONS = fs.readdirSync(path.join(APP_DIR, "migrations")).sort();
-const readMigration = (f) => fs.readFileSync(path.join(APP_DIR, "migrations", f), "utf8");
-
-/**
- * `accounts` is the shared D1 database, `db` the owner's private one, and
- * `dbOf(id)` anyone else's.
- */
-async function setupEnv({ seedV1 = "" } = {}) {
-  const accounts = new DatabaseSync(":memory:");
-  accounts.exec(readMigration(MIGRATIONS[0]));
-  if (seedV1) accounts.exec(seedV1);
-  for (const f of MIGRATIONS.slice(1)) accounts.exec(readMigration(f));
-  accounts.exec(`INSERT INTO users (id, email, legacy, created_at, updated_at) VALUES ('usr_owner', 'owner@example.com', 1, '', '')`);
-  const objects = new Map();
-  const mails = [];
-  const sockets = [];
-  const env = {
-    DB: createD1Shim(accounts),
-    MEDIA: createMediaShim(),
-    SESSION_SECRET: "test-secret-key-at-least-32-chars-long-012345",
-    CREDENTIALS_MASTER_KEY: "0123456789abcdef0123456789abcdef",
-    EMAIL: { send: async (m) => { mails.push(m); return { messageId: "m" }; } },
-  };
-  const open = (id) => {
-    if (!objects.has(id)) {
-      const storage = createObjectStorage();
-      for (const q of USER_SCHEMA) storage.db.exec(q);
-      objects.set(id, { storage, object: new UserData({ storage, blockConcurrencyWhile: (f) => f(), getWebSockets: () => (id === "usr_owner" ? sockets : []) }, env) });
-    }
-    return objects.get(id);
-  };
-  env.USERS = { idFromName: (id) => id, get: (id) => ({ fetch: (r) => open(id).object.fetch(r) }) };
-  return { accounts, sockets, objectOf: (id) => open(id).object, db: open("usr_owner").storage.db, dbOf: (id) => open(id).storage.db, env, mails };
-}
-
-async function callApi(env, method, urlPath, { body, cookie, headers = {} } = {}) {
-  const h = { ...headers };
-  if (body !== undefined) h["Content-Type"] = "application/json";
-  if (cookie) h["Cookie"] = cookie;
-  const req = new Request(`https://bike-api.test${urlPath}`, {
-    method,
-    headers: h,
-    body: body !== undefined ? JSON.stringify(body) : undefined,
-  });
-  const res = await worker.fetch(req, env, {});
-  const text = await res.text();
-  let json = null;
-  try { json = JSON.parse(text); } catch { /* non-json */ }
-  const setCookie = res.headers.get("Set-Cookie");
-  return { status: res.status, json, text, setCookie };
-}
-
-async function authCookie(env) {
-  const salt = "00112233445566778899aabbccddeeff";
-  for (const [k, v] of [["pin_salt", salt], ["pin_hash", await hashPin("1234", salt)]]) {
-    await env.DB.prepare("INSERT OR REPLACE INTO app_config (key, value, updated_at) VALUES (?, ?, '')").bind(k, v).run();
-  }
-  const r = await callApi(env, "POST", "/api/auth/login", { body: { pin: "1234" } });
-  assert.equal(r.status, 200, r.text);
-  return r.setCookie.split(";")[0];
-}
-
-/** Signs a new person up by email and returns their cookie and id. */
-async function newPerson({ env, mails }, email, name = "Asha") {
-  await callApi(env, "POST", "/api/auth/code", { body: { email }, headers: { "CF-Connecting-IP": email } });
-  const v = await callApi(env, "POST", "/api/auth/code/verify", { body: { email, code: mails.at(-1).subject.slice(0, 6) } });
-  assert.equal(v.json.new_user, true, v.text);
-  const s = await callApi(env, "POST", "/api/auth/signup", {
-    body: { signup_token: v.json.signup_token, first_name: name, surname: "Test", birth_date: "1995-04-03", country: "India", phone: "+91 9000000000" },
-  });
-  assert.equal(s.status, 200, s.text);
-  return { cookie: s.setCookie.split(";")[0], id: s.json.user.id, user: s.json.user };
-}
+import { APP_DIR, createD1Shim, setupEnv, callApi, authCookie, newPerson } from "./support.mjs";
 
 test("v1 populated database migrates cleanly to v2 preserving all data and constraints", async () => {
   const seedV1 = `
@@ -835,6 +671,50 @@ test("profile saves, and search finds records from one letter", async () => {
   assert.deepEqual(await search("%"), []);
 });
 
+test("a trip nobody started is saved from its kilometres, with its petrol and cost", async () => {
+  const { env, db } = await setupEnv();
+  const cookie = await authCookie(env), bikeId = await bikeWith(env, cookie);
+  const home = async () => (await callApi(env, "GET", `/api/dashboard?bike_id=${bikeId}`, { cookie })).json;
+  const add = (body) => callApi(env, "POST", "/api/rides/add", { cookie, body: { bike_id: bikeId, ...body } });
+  const hours = (n) => new Date(Date.now() - n * 3600e3).toISOString();
+  // The vehicle has been in the app for a week; what the meter said then has none of this in it.
+  db.prepare("UPDATE readings SET reading_at = ?").run(hours(170));
+  const fill = await callApi(env, "POST", "/api/fuel", { cookie, body: { bike_id: bikeId, qty_l: 5, rate: 100, is_full_tank: true, filled_at: hours(5) } });
+  assert.equal(fill.status, 201, JSON.stringify(fill.json));
+  const before = await home(), kmpl = before.fuel_analytics.active_mileage_kmpl;
+  assert.ok(kmpl > 0);
+  for (const wrong of [{ distance_km: 0 }, { distance_km: "x" }, { distance_km: 9999 }, { distance_km: 5, at: hours(-48) }]) assert.equal((await add(wrong)).status, 400);
+  assert.equal((await add({ distance_km: 5, bike_id: "nope" })).status, 404);
+
+  const body = { distance_km: 12.4, note: "  Forgot to start  ", client_id: "c0ffee00-1", at: hours(1) };
+  const r = await add(body);
+  assert.equal(r.status, 201);
+  const ride = r.json.ride, ml = Math.round((12.4 / kmpl) * 1000);
+  assert.deepEqual([ride.distance_m, ride.note, ride.status, ride.distance_source, ride.end_at], [12400, "Forgot to start", "closed", "manual_review", null]);
+  assert.ok(Math.abs(ride.est_fuel_ml - ml) <= 1);
+  assert.ok(Math.abs(ride.est_fuel_cost_paise - ml * 10) <= 15, `${ride.est_fuel_cost_paise}`);
+  // Sent again after a lost answer it is still one trip.
+  const again = await add(body);
+  assert.equal(again.json.ride?.id, ride.id, again.text);
+  const after = await home();
+  assert.equal(after.today_trips.filter((t) => t.id === ride.id).length, 1);
+  assert.ok(Math.abs(before.fuel_analytics.estimated_fuel_ml - after.fuel_analytics.estimated_fuel_ml - ml) <= 1, "the petrol goes down by it");
+
+  // One from before the tank was filled takes nothing out of it now, and neither does taking it away.
+  const old = await add({ distance_km: 40, at: hours(30) });
+  assert.equal(old.status, 201);
+  assert.equal((await home()).fuel_analytics.estimated_fuel_ml, after.fuel_analytics.estimated_fuel_ml);
+  await callApi(env, "DELETE", `/api/rides/${old.json.ride.id}`, { cookie });
+  assert.equal((await home()).fuel_analytics.estimated_fuel_ml, after.fuel_analytics.estimated_fuel_ml);
+  await callApi(env, "DELETE", `/api/rides/${ride.id}`, { cookie });
+  assert.equal((await home()).fuel_analytics.estimated_fuel_ml, before.fuel_analytics.estimated_fuel_ml);
+
+  // Also while a trip is running, without ending it.
+  await callApi(env, "POST", "/api/rides/start", { cookie, body: { bike_id: bikeId, distance_mode: "gps_only", client_ride_id: "l1" } });
+  assert.equal((await add({ distance_km: 3 })).status, 201);
+  assert.ok((await home()).open_ride);
+});
+
 async function stepUpToken(env, cookie) {
   const r = await callApi(env, "POST", "/api/auth/verify-pin", { cookie, body: { pin: "1234" } });
   return r.json.step_up_token;
@@ -873,7 +753,7 @@ test("two people never see each other's data, files, keys or codes", async () =>
   const b = await newPerson(ctx, "b@example.com", "Bala");
   const bikeA = await bikeWith(env, a.cookie, { name: "Asha's bike" });
   const t = await trip(env, a.cookie, bikeA, "2027-01-02T03:00:00.000Z", 5, { start_place: "Baner" });
-  const up = await callApi(env, "POST", "/api/media/upload", { cookie: a.cookie, body: { data_base64: "aGVsbG8=", mime_type: "image/png", category: "bill" } });
+  const up = await callApi(env, "POST", "/api/media/upload", { cookie: a.cookie, body: { data_base64: "iVBORw0KGgo=", mime_type: "image/png", category: "bill" } });
   assert.equal((await callApi(env, "GET", `/api/media/${encodeURIComponent(up.json.key)}`, { cookie: a.cookie })).status, 200);
 
   const asB = (method, p, body, headers) => callApi(env, method, p, { cookie: b.cookie, body, headers });
@@ -1318,7 +1198,7 @@ test("a petrol entry reads again only what it touches", async () => {
   await send("POST", `/api/rides/${s.json.ride.id}/close`, { gps_distance_m: 10000, end_at: new Date(Date.now() - 34 * 864e5 + 6e5).toISOString() });
   const [m0, m1] = [dayOf(0).slice(0, 7), dayOf(34).slice(0, 7)];
   const touched = [`/api/dashboard?bike_id=${b}`, `/api/history?bike_id=${b}&month=${m1}`, `/api/transactions?bike_id=${b}&month=${m1}`, `/api/reports?bike_id=${b}&month=${m1}`];
-  const other = [`/api/documents?bike_id=${b}`, "/api/items", `/api/maintenance?bike_id=${b}`, `/api/services?bike_id=${b}x`, "/api/places", `/api/history?bike_id=${b}&month=2020-01`];
+  const other = [`/api/documents?bike_id=${b}`, "/api/items", `/api/maintenance?bike_id=${b}`, `/api/services?bike_id=${b}`, "/api/alerts", "/api/bikes", "/api/places", `/api/history?bike_id=${b}&month=2020-01`];
   const all = [...touched, ...other];
   for (const p of all) await phone.get(p);
 
@@ -1421,7 +1301,7 @@ test("what is kept stays small, and older app versions still get their one numbe
 
 test("months, newest readings and newest trips are found by an index", async () => {
   const { db } = await setupEnv();
-  for (const s of SYNC_SCHEMA) db.exec(s);
+  for (const s of [...SHARE_SCHEMA, ...SYNC_SCHEMA]) db.exec(s);
   const plan = (q, ...a) => db.prepare(`EXPLAIN QUERY PLAN ${q}`).all(...a).map((r) => r.detail).join("; ");
   assert.match(plan("SELECT SUM(distance_m) FROM rides WHERE bike_id = ? AND business_date >= ? AND business_date < ?", "b", "2026-12", "2026-12~"), /SEARCH rides USING INDEX idx_rides_bike_date \(bike_id=\? AND business_date>\? AND business_date<\?\)/);
   assert.match(plan("SELECT * FROM readings WHERE bike_id = ? ORDER BY odo_m DESC, reading_at DESC LIMIT 1", "b"), /USING INDEX idx_readings_bike_odo \(bike_id=\?\)$/);
@@ -1561,4 +1441,135 @@ test("Sufi never runs in circles and says so when there is no answer", async () 
   // What failed leaves nothing behind.
   assert.equal((await callApi(ctx.env, "GET", "/api/sufi", { cookie })).json.chats.length, 1);
   assert.equal((await ask("   ")).status, 400);
+});
+
+test("a shared link leads to the newest signed file and nowhere else", async () => {
+  const { default: worker } = await import("../worker.js"), { env } = await setupEnv(), real = globalThis.fetch;
+  const at = "https://github.com/oneclicksolutiononline-max/bike/releases/download/v9.0.0/";
+  let feed = { versionName: "9.0.0", apkUrl: `${at}MyBike-v9.0.0.apk`, sizeBytes: 140, variants: [{ abi: "arm64-v8a", apkUrl: `${at}MyBike-v9.0.0-arm64.apk`, sizeBytes: 60 }] };
+  globalThis.fetch = async () => new Response(JSON.stringify(feed));
+  const get = (path) => worker.fetch(new Request(`https://bike-api.test${path}`), env, {}), to = async (path) => (await get(path)).headers.get("Location");
+  try {
+    assert.equal(await to("/get/apk"), `${at}MyBike-v9.0.0-arm64.apk`);
+    assert.equal(await to("/get/apk?all=1"), `${at}MyBike-v9.0.0.apk`);
+    assert.deepEqual(await (await get("/get/info")).json(), { ok: true, version: "9.0.0", bytes: 60 });
+    feed = { ...feed, variants: [] };
+    assert.equal(await to("/get/apk"), `${at}MyBike-v9.0.0.apk`);
+    // Never to a file of someone else, and never to nothing.
+    feed = { ...feed, apkUrl: "https://example.com/x.apk" };
+    assert.equal(await to("/get/apk"), "https://github.com/oneclicksolutiononline-max/bike/releases/latest");
+    globalThis.fetch = async () => { throw new Error("no connection"); };
+    assert.equal(await to("/get/apk"), "https://github.com/oneclicksolutiononline-max/bike/releases/latest");
+  } finally { globalThis.fetch = real; }
+});
+
+test("My Bike Studio: every address of it is one page, and its words are the phone app's", async () => {
+  const { env } = await setupEnv(), asked = [];
+  env.ASSETS = { fetch: async (r) => { const p = new URL(r.url).pathname; asked.push(p); return new Response(p, { status: ["/studio", "/index.html"].includes(p) ? 200 : 404 }); } };
+  const get = async (u) => { const r = await worker.fetch(new Request(u), env, {}); return [r.status, r.headers.get("Location") || (await r.text())]; };
+  assert.deepEqual(await get("https://bike-api.test/studio/people/usr_1"), [200, "/studio"]);
+  assert.deepEqual(await get("https://bike-api.test/studiox"), [200, "/index.html"]);
+  assert.deepEqual(await get("https://studio.bike.test/"), [302, "https://studio.bike.test/studio"]);
+  // Copies, so that both speak alike. After changing the app's: cp flutter_app/assets/lang/*.txt app/public/w/lang/
+  for (const l of ["en", "hi", "mr", "ur"]) assert.equal(fs.readFileSync(path.join(APP_DIR, `public/w/lang/${l}.txt`), "utf8"), fs.readFileSync(path.join(APP_DIR, `../flutter_app/assets/lang/${l}.txt`), "utf8"), l);
+  for (const line of fs.readFileSync(path.join(APP_DIR, "public/w/lang/web.tsv"), "utf8").trimEnd().split("\n")) {
+    const c = line.split("\t"), holes = (t) => (t.match(/\{#?\d?\}/g) || []).length;
+    assert.ok(c.length === 4 && c.every((x) => x && holes(x) === holes(c[0])), line);
+  }
+});
+
+test("the update popup says what is new in this very version, in every language", () => {
+  const say = `import sys, json; sys.path.insert(0, "scripts"); import generate_update_manifest as g; print(json.dumps(g.release_notes()))`;
+  const notes = JSON.parse(execFileSync("python3", ["-c", say], { cwd: path.join(APP_DIR, ".."), encoding: "utf8" }));
+  const lines = Object.values(notes).map((n) => n.split("\n"));
+  assert.deepEqual(Object.keys(notes), ["en", "hi", "mr", "ur"]);
+  assert.ok(lines[0].length >= 1 && lines.every((l) => l.length === lines[0].length && l.every(Boolean)));
+  assert.equal(new Set(lines.map((l) => l[0])).size, 4);
+});
+
+test("the bike stands where its trip ended, or where it was said to stand after that", async () => {
+  const made = await setupEnv(), { env } = made;
+  const cookie = await authCookie(env), bikeId = await bikeWith(env, cookie), other = (await newPerson(made, "someone@example.com")).cookie;
+  const parked = async () => (await callApi(env, "GET", `/api/dashboard?bike_id=${bikeId}`, { cookie })).json.parked;
+  const say = (body, by = cookie) => callApi(env, "PUT", `/api/bikes/${bikeId}/parked`, { cookie: by, body });
+  const ago = (min) => new Date(Date.now() - min * 6e4).toISOString();
+  assert.equal(await parked(), null);
+  for (const wrong of [{}, { lat: 18.5 }, { lat: 118, lng: 73 }, { lat: 18.5, lng: 73.8, at: "x" }, { lat: 18.5, lng: 73.8, at: ago(-60) }]) assert.equal((await say(wrong)).status, 400);
+  assert.equal((await say({ lat: 18.5, lng: 73.8 }, other)).status, 404, "nobody else's bike");
+
+  const start = await callApi(env, "POST", "/api/rides/start", { cookie, body: { bike_id: bikeId, client_ride_id: "park-1", at: ago(40) } });
+  assert.equal(start.status, 201, start.text);
+  assert.equal(await parked(), null, "nowhere during a trip");
+  const end = await callApi(env, "POST", `/api/rides/${start.json.ride.id}/close`, { cookie, body: { gps_distance_m: 5200, end_lat: 18.59, end_lng: 73.74, place: "Hinjawadi", at: ago(20) } });
+  assert.equal(end.status, 200, end.text);
+  const p = await parked();
+  assert.deepEqual([p.lat, p.lng, p.place, p.by, p.note], [18.59, 73.74, "Hinjawadi", "trip", null]);
+
+  // Said by hand: the floor, on the same place.
+  assert.equal((await say({ lat: 18.59, lng: 73.74, place: "Hinjawadi", note: "  Basement 2, pillar 14 ", at: ago(15) })).json.parked.note, "Basement 2, pillar 14");
+  assert.equal((await parked()).note, "Basement 2, pillar 14");
+  // Older news that arrives late changes nothing.
+  assert.equal((await say({ lat: 1, lng: 1, at: ago(30) })).json.parked.lat, 18.59);
+  assert.equal((await parked()).lat, 18.59);
+  // It moved, and nobody knows where to.
+  assert.equal((await callApi(env, "POST", "/api/rides/add", { cookie, body: { bike_id: bikeId, distance_km: 3, at: ago(1) } })).status, 201);
+  assert.equal(await parked(), null);
+});
+
+test("what comes due is told ahead, also a service counted in kilometres", async () => {
+  const { env, db } = await setupEnv();
+  const cookie = await authCookie(env), bikeId = await bikeWith(env, cookie);
+  const day = (n) => new Date(Date.now() + 5.5 * 3600e3 + n * 864e5).toISOString().slice(0, 10);
+  const doc = (title, expiry_date) => callApi(env, "POST", "/api/documents", { cookie, body: { bike_id: bikeId, doc_type: "PUC", title, expiry_date } });
+  assert.ok((await doc("PUC certificate", day(40))).json.ok);
+  assert.ok((await doc("Old paper", day(-3))).json.ok);
+  assert.ok((await doc("Far away", day(900))).json.ok);
+  const upcoming = async () => (await callApi(env, "GET", `/api/dashboard?bike_id=${bikeId}`, { cookie })).json.upcoming;
+  const own = (await upcoming()).filter((x) => x.kind === "document");
+  assert.deepEqual(own.map((x) => [x.title, x.date, x.about]), [["PUC certificate", day(40), false]]);
+
+  // 100 km left at about 10 km a day.
+  db.prepare("DELETE FROM service_schedules").run();
+  const odo = (await callApi(env, "GET", `/api/dashboard?bike_id=${bikeId}`, { cookie })).json.current_odo_m;
+  assert.ok((await callApi(env, "POST", "/api/services", { cookie, body: { bike_id: bikeId, title: "Engine oil", due_odo_km: odo / 1000 + 170 } })).json.ok);
+  assert.equal((await upcoming()).filter((x) => x.kind === "service").length, 0, "without trips no day is made up");
+  assert.equal((await callApi(env, "POST", "/api/rides/add", { cookie, body: { bike_id: bikeId, distance_km: 70, at: new Date().toISOString() } })).status, 201);
+  const oil = (await upcoming()).find((x) => x.kind === "service");
+  assert.equal(oil.about, true);
+  assert.equal(oil.date, day(10));
+  // Done or taken away, it is not told any more.
+  await callApi(env, "DELETE", `/api/services/${oil.id}`, { cookie });
+  assert.equal((await upcoming()).some((x) => x.id === oil.id), false);
+});
+
+test("the petrol budget of a month says when it is nearly used and when it is over", async () => {
+  const made = await setupEnv(), { env } = made, cookie = await authCookie(env), bikeId = await bikeWith(env, cookie);
+  const signs = async () => (await callApi(env, "GET", `/api/dashboard?bike_id=${bikeId}`, { cookie })).json.signs.filter((x) => x.kind === "budget");
+  const limit = (rs, by = cookie) => callApi(env, "PUT", `/api/bikes/${bikeId}/budget`, { cookie: by, body: { rs } });
+  const fill = (rs) => callApi(env, "POST", "/api/fuel", { cookie, body: { bike_id: bikeId, qty_l: rs / 100, rate: 100 } });
+  assert.equal((await fill(700)).status, 201);
+  assert.deepEqual(await signs(), [], "no budget, no word");
+  for (const wrong of ["x", 0, -5, 1e9]) assert.equal((await limit(wrong)).status, 400, String(wrong));
+  assert.equal((await limit(1000, (await newPerson(made, "b@example.com")).cookie)).status, 404);
+  assert.equal((await limit(1000)).json.fuel_budget_paise, 100000);
+  assert.deepEqual(await signs(), []);
+  await fill(100);
+  assert.deepEqual((await signs()).map((x) => [x.severity, x.used_paise, x.budget_paise]), [["warning", 80000, 100000]]);
+  await fill(200);
+  assert.equal((await signs())[0].severity, "warning", "exactly used up is not over it");
+  await fill(10);
+  assert.equal((await signs())[0].severity, "error");
+  assert.equal((await limit(null)).json.fuel_budget_paise, null);
+  assert.deepEqual(await signs(), []);
+});
+
+test("a drop in mileage is only said when it is one", () => {
+  const tank = (kmpl, end_date, km = 300) => ({ mileage_kmpl: kmpl, end_date, distance_m: km * 1000 }), today = "2026-12-24";
+  const usual = [tank(55, "2026-09-01"), tank(57, "2026-10-01"), tank(54, "2026-11-01")];
+  assert.deepEqual(mileageDrop([...usual, tank(45, "2026-12-20")], today), { now: 45, usual: 55, since: "2026-12-20" });
+  assert.equal(mileageDrop([...usual, tank(50, "2026-12-20")], today), null, "a little less is nothing");
+  assert.equal(mileageDrop([tank(55, "2026-11-01"), tank(40, "2026-12-20")], today), null, "too little to compare with");
+  assert.equal(mileageDrop([...usual, tank(30, "2026-12-20", 40)], today), null, "a short tank says little");
+  assert.equal(mileageDrop([...usual, tank(45, "2026-10-20")], today), null, "long ago");
+  assert.equal(mileageDrop([], today), null);
 });

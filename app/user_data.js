@@ -2,24 +2,39 @@
 import { handleUserRequest, errRes, jsonRes, logEvent, toIstDateStr } from "./user_api.js";
 import { USER_SCHEMA } from "./user_schema.js";
 import { SUFI_SCHEMA } from "./sufi.js";
+import { OLD_TOKENS_UNTIL, SESSION_SCHEMA, Sessions } from "./sessions.js";
+import { Hub, isHub } from "./hub.js";
+import { wakeHub } from "./admin.js";
+import { DEFAULTS, FEATURES, columnOf, featureFor, gatewayOf, paidService, planPage, policyOf } from "./plans.js";
+import { Meter, USAGE_SCHEMA, roomOf } from "./usage.js";
+import { Help } from "./help.js";
+import { People } from "./people.js";
+import { SHARE_SCHEMA, Shares } from "./shares.js";
 import { DAY, Lru, Revisions, SYNC_SCHEMA, depsOf, difference } from "./sync.js";
 
 /** The part of the D1 interface that user_api.js uses, on this object's own SQLite. */
-function databaseOf(storage) {
+function databaseOf(storage, meter) {
   const sql = storage.sql;
+  const run = (query, params) => {
+    const cursor = sql.exec(query, ...params), rows = cursor.toArray();
+    // What Cloudflare counts for each statement.
+    meter.add("cf.sql.read", cursor.rowsRead);
+    meter.add("cf.sql.written", cursor.rowsWritten);
+    return rows;
+  };
   const statement = (query, params = []) => ({
     bind: (...args) => statement(query, args),
     async first() {
-      return sql.exec(query, ...params).toArray()[0] ?? null;
+      return run(query, params)[0] ?? null;
     },
     async all() {
-      return { success: true, results: sql.exec(query, ...params).toArray() };
+      return { success: true, results: run(query, params) };
     },
     async run() {
       return this.runNow();
     },
     runNow() {
-      sql.exec(query, ...params).toArray();
+      run(query, params);
       const changes = sql.exec("SELECT changes() AS n").toArray()[0].n;
       return { success: true, meta: { changes } };
     },
@@ -33,19 +48,21 @@ function databaseOf(storage) {
 }
 
 /** Files of one person: every key is kept under their own folder. */
-function mediaOf(bucket, userId) {
+function mediaOf(bucket, userId, meter) {
   const full = (key) => `u/${userId}/${key}`;
+  const counted = (metric, work) => (meter.add(metric), work);
   return {
-    put: (key, ...rest) => bucket.put(full(key), ...rest),
-    get: (key) => bucket.get(full(key)),
+    put: (key, ...rest) => counted("cf.r2.a", bucket.put(full(key), ...rest)),
+    get: (key) => counted("cf.r2.b", bucket.get(full(key))),
     delete: (key) => bucket.delete(full(key)),
+    has: async (key) => (await counted("cf.r2.b", bucket.head(full(key)))) !== null,
   };
 }
 
 // Columns added after the first accounts were made.
-const ADDED_COLUMNS = [["rides", "stats_json", "TEXT"]];
+const ADDED_COLUMNS = [["rides", "stats_json", "TEXT"], ["rides", "rider_name", "TEXT"], ["rides", "gap_m", "INTEGER"], ["rides", "person_id", "TEXT"], ["fuel_logs", "paid_by", "TEXT"], ["shares", "person_id", "TEXT"], ["bikes", "parked_json", "TEXT"], ["bikes", "fuel_budget_paise", "INTEGER"], ["maintenance_bills", "client_id", "TEXT"], ["idempotency_keys", "path", "TEXT"]];
 
-const SCHEMA_MARK = String([...JSON.stringify([USER_SCHEMA, ADDED_COLUMNS, SYNC_SCHEMA, SUFI_SCHEMA])].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) | 0, 7));
+const SCHEMA_MARK = String([...JSON.stringify([USER_SCHEMA, ADDED_COLUMNS, SHARE_SCHEMA, SYNC_SCHEMA, SUFI_SCHEMA, SESSION_SCHEMA, USAGE_SCHEMA])].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) | 0, 7));
 
 // Copied once for the account that owns the data from before accounts existed.
 const LEGACY_TABLES = [
@@ -59,6 +76,13 @@ const LEGACY_TABLES = [
 const TRUST_MS = 10 * 60 * 1000;
 // A key the owner changes reaches everyone else within this time.
 const KEYS_MS = 5 * 60 * 1000;
+// Until then phones that have not been given a session of their own yet stay signed in.
+// Requests of one person in a minute. A phone needs a handful.
+const MOST_IN_A_MINUTE = 600;
+// What someone may do is read again this often; a change by the admin arrives at once.
+const PLAN_MS = 5 * 60 * 1000;
+/** Counted when it worked: feature -> what the admin sees it as. */
+const ACTIVITY = { sufi: "ai.sufi", ocr: "ai.ocr", doc_scan: "ai.ocr", voice: "ai.voice", analytics: "ai.analysis" };
 // Longer lists of changes are not worth a header: the phone checks everything instead.
 const HEADER_MAX = 3000;
 
@@ -71,11 +95,18 @@ export class UserData {
   constructor(state, env) {
     this.state = state;
     this.env = env;
-    this.db = databaseOf(state.storage);
+    this.meter = new Meter(state.storage, () => toIstDateStr(null));
+    this.db = databaseOf(state.storage, this.meter);
     this.ready = false;
     this.writing = 0;
     this.session = null;
     this.sessionChecks = 0;
+    this.people = new People(state.storage, env.DB);
+    this.shares = new Shares(state.storage, env.DB, this.people);
+    this.help = new Help(state.storage, env.DB);
+    this.sessions = new Sessions(state.storage.sql);
+    this.minute = { at: 0, n: 0 };
+    this.held = new Map();
     this.answers = new Lru(60, 6e6);
     this.parts = new Lru(160, 6e6);
     this.version = String(env.VERSION?.id || "dev").slice(0, 8);
@@ -94,13 +125,16 @@ export class UserData {
       if (this.ready) return;
       const sql = this.state.storage.sql;
       if (!this.upToDate()) this.state.storage.transactionSync(() => {
-        for (const s of USER_SCHEMA) sql.exec(s);
+        const isTable = (s) => s.startsWith("CREATE TABLE");
+        for (const s of [...USER_SCHEMA, ...SHARE_SCHEMA].filter(isTable)) sql.exec(s);
         for (const [table, column, type] of ADDED_COLUMNS) {
           const has = sql.exec(`PRAGMA table_info(${table})`).toArray().some((c) => c.name === column);
           if (!has) sql.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`).toArray();
         }
+        // An index can be on a column that has only just been added.
+        for (const s of USER_SCHEMA.filter((x) => !isTable(x))) sql.exec(s);
         for (const t of sql.exec("SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'sync_%'").toArray()) sql.exec(`DROP TRIGGER ${t.name}`);
-        for (const s of [...SYNC_SCHEMA, ...SUFI_SCHEMA]) sql.exec(s);
+        for (const s of [...SHARE_SCHEMA, ...SYNC_SCHEMA, ...SUFI_SCHEMA, ...SESSION_SCHEMA, ...USAGE_SCHEMA]) sql.exec(s);
         sql.exec("INSERT OR REPLACE INTO app_config (key, value, updated_at) VALUES ('schema', ?, ?)", SCHEMA_MARK, new Date().toISOString()).toArray();
       });
       const done = sql.exec("SELECT value FROM app_config WHERE key = 'legacy_import'").toArray()[0];
@@ -172,7 +206,7 @@ export class UserData {
     const v = url.searchParams.get("v") === "2" ? 2 : 1;
     // The object may sleep while phones stay connected.
     this.state.acceptWebSocket(server);
-    server.serializeAttachment({ v, until: Number(request.headers.get("X-Internal-Until")) * 1000 || null });
+    server.serializeAttachment({ v, sid: request.headers.get("X-Internal-Sid"), until: Number(request.headers.get("X-Internal-Until")) * 1000 || null });
     server.send(v === 2 ? JSON.stringify(this.newsSince(url)) : this.globalTag());
     return new Response(null, { status: 101, webSocket: client });
   }
@@ -194,25 +228,219 @@ export class UserData {
     if (known && known.sv === sv && Date.now() < known.until) return true;
     for (;;) {
       const check = this.sessionChecks;
-      const user = await this.env.DB.prepare("SELECT session_version, legacy FROM users WHERE id = ?").bind(userId).first();
+      const user = await this.account(userId);
       // Signed out everywhere while asking: that answer may be from before.
       if (check !== this.sessionChecks) continue;
-      this.session = user ? { sv: user.session_version, legacy: user.legacy === 1, until: Date.now() + TRUST_MS } : null;
+      this.session = user ? { sv: user.session_version, legacy: user.legacy === 1, admin: user.super === 1 || (user.legacy === 1 && !user.bound), until: Date.now() + TRUST_MS } : null;
       return user?.session_version === sv;
+    }
+  }
+
+  async account(userId) {
+    try {
+      return await this.env.DB.prepare(`SELECT session_version, legacy, (SELECT 1 FROM super_admin WHERE user_id = users.id AND google_sub = users.google_sub) AS super,
+        (SELECT 1 FROM super_admin) AS bound FROM users WHERE id = ?`).bind(userId).first();
+    } catch {
+      // The accounts database has not been brought up to date yet.
+      return this.env.DB.prepare("SELECT session_version, legacy FROM users WHERE id = ?").bind(userId).first();
+    }
+  }
+
+  // ---------- What this person may do ----------
+  async policy(userId) {
+    if (this.plan && Date.now() < this.plan.until) return this.plan.policy;
+    let policy;
+    try {
+      policy = await policyOf(this.env.DB, userId);
+    } catch (e) {
+      // Nobody is locked out because the plans cannot be read.
+      logEvent("policy_unread", { error: String(e?.message || e).slice(0, 120) });
+      policy = this.plan?.policy ?? { enforced: false, suspended: false, features: columnOf({}, "none"), stopped: [], limits: DEFAULTS.limits, current: null, next: null, until: null };
+    }
+    const mark = JSON.stringify(policy), before = this.plan?.mark;
+    this.plan = { policy, mark, until: Date.now() + PLAN_MS };
+    if (before && before !== mark) this.announce("plan");
+    return policy;
+  }
+
+  /** Something changed that is not in this database: open apps are told to look at it again. */
+  announce(module) {
+    this.state.storage.sql.exec(`INSERT INTO revisions (bike_id, module, period, rev) VALUES ('-', ?, '', ?)
+      ON CONFLICT (bike_id, module, period) DO UPDATE SET rev = excluded.rev`, module, this.rev + 1).toArray();
+    this.settle();
+  }
+
+  async planChanged(userId) {
+    // Nobody is there to be told, and the next request reads it anyway.
+    const known = !!this.plan;
+    if (this.plan) this.plan.until = 0;
+    if (known || this.state.getWebSockets?.().length) {
+      await this.prepare(false);
+      const first = !this.plan;
+      await this.policy(userId);
+      if (first) this.announce("plan");
+    }
+    return jsonRes({ ok: true });
+  }
+
+  /** Why [feature] cannot be used now, as an answer, or null. */
+  refuse(policy, feature, admin) {
+    const day = toIstDateStr(null), [name, , period] = FEATURES[feature], f = policy.features[feature];
+    const upgrade = (error, status = 402) => errRes(error, status, { upgrade: { feature, name, plan: policy.plan } });
+    if (policy.enforced && !admin) {
+      if (!f.on) return upgrade(`${name} is not part of your plan.`);
+      if (f.limit !== null) {
+        const sql = this.state.storage.sql, one = (q) => Number(sql.exec(q).toArray()[0].n);
+        const used = period ? this.meter.used(feature, period === "day" ? day : day.slice(0, 7)) + (this.held.get(feature) || 0)
+          : feature === "bikes" ? one("SELECT COUNT(*) AS n FROM bikes WHERE is_active = 1")
+            : feature === "documents" ? one("SELECT COUNT(*) AS n FROM documents WHERE is_current = 1")
+              : feature === "storage" ? one("SELECT COALESCE(SUM(size_bytes), 0) / 1000000 AS n FROM media_files") : 0;
+        if (used >= f.limit) return upgrade(`Your plan has ${f.limit} ${FEATURES[feature][1]}.`);
+      }
+    }
+    const most = policy.limits.maps_per_user_day;
+    if (feature === "routes" && !admin && most !== null && this.meter.used("maps", day) + (this.held.get("routes") || 0) >= most) return errRes("That was the most map searches for today. They are back tomorrow.", 429);
+    return null;
+  }
+
+  usedNow() {
+    const day = toIstDateStr(null), sql = this.state.storage.sql, one = (q) => Number(sql.exec(q).toArray()[0].n);
+    const out = { bikes: one("SELECT COUNT(*) AS n FROM bikes WHERE is_active = 1"), documents: one("SELECT COUNT(*) AS n FROM documents WHERE is_current = 1"), storage: one("SELECT COALESCE(SUM(size_bytes), 0) / 1000000 AS n FROM media_files") };
+    for (const [id, [, , period]] of Object.entries(FEATURES)) if (period) out[id] = this.meter.used(id, period === "day" ? day : day.slice(0, 7));
+    return out;
+  }
+
+  // ---------- Handing in what was used ----------
+  async alarm() {
+    const { sql } = this.state.storage;
+    if (sql.exec("SELECT 1 FROM sqlite_master WHERE name = 'hub'").toArray().length) return (this.hub ??= new Hub(this.state, this.env)).alarm();
+    const who = sql.exec("SELECT value FROM app_config WHERE key = 'who'").toArray()[0]?.value;
+    if (!who) return;
+    const today = toIstDateStr(null), last = sql.exec("SELECT value FROM app_config WHERE key = 'room_day'").toArray()[0]?.value;
+    // How much room everything takes is only added up once a day.
+    const room = last === today ? null : roomOf(this.state.storage);
+    try {
+      if (await this.meter.handIn(this.env.DB, who, room)) await wakeHub(this.env);
+      if (room) sql.exec("INSERT OR REPLACE INTO app_config (key, value, updated_at) VALUES ('room_day', ?, '')", today).toArray();
+    } catch (e) {
+      logEvent("usage_not_handed_in", { error: String(e?.message || e).slice(0, 120) });
+      await this.state.storage.setAlarm(Date.now() + 10 * 60000);
+    }
+  }
+
+  // ---------- Files that no record uses, asked by the admin's clean-up ----------
+  async files(what, request, userId) {
+    await this.prepare((await this.account(userId))?.legacy === 1);
+    const { keys, profile_photo: photo } = await request.json(), sql = this.state.storage.sql, used = new Set(photo ? [photo] : []);
+    const looksLike = /[A-Za-z0-9_-]+\/[^\s"',;\\]+/g;
+    const tables = sql.exec("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT IN ('media_files', 'idempotency_keys', 'revisions') AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '\\_%' ESCAPE '\\'").toArray();
+    for (const { name } of tables) {
+      const columns = sql.exec(`PRAGMA table_info(${name})`).toArray().filter((c) => /key|photo|image|file|json/i.test(c.name)).map((c) => c.name);
+      for (const c of columns) {
+        for (const row of sql.exec(`SELECT ${c} AS v FROM ${name} WHERE ${c} LIKE '%/%'`)) for (const m of String(row.v).match(looksLike) || []) used.add(m);
+      }
+    }
+    const known = new Set(sql.exec("SELECT key FROM media_files").toArray().map((r) => r.key)), why = {};
+    for (const key of keys) {
+      if (used.has(key)) continue;
+      why[key] = known.has(key) ? "not_used" : "not_known";
+      if (what === "forget") sql.exec("DELETE FROM media_files WHERE key = ?", key).toArray();
+    }
+    return jsonRes({ ok: true, why });
+  }
+
+  hangUp(which) {
+    for (const ws of this.state.getWebSockets?.() ?? []) {
+      try {
+        if (which(ws.deserializeAttachment?.() || {})) ws.close(4001, "signed out");
+      } catch {
+        // Already closed.
+      }
     }
   }
 
   signOutEverywhere() {
     this.session = null;
     this.sessionChecks++;
-    for (const ws of this.state.getWebSockets?.() ?? []) {
+    if (this.ready) this.sessions.closeAll();
+    this.hangUp(() => true);
+    return jsonRes({ ok: true });
+  }
+
+  /** Asked by worker.js only; no request from outside reaches these addresses. */
+  async sessionWork(what, request) {
+    await this.prepare(request.headers.get("X-Internal-Legacy") === "1");
+    const q = await request.json();
+    switch (what) {
+      case "open": return jsonRes(this.sessions.open(q.device, q.sv));
+      case "check": return jsonRes({ ok: this.sessions.allows(q.sid, q.gen, q.sv) });
+      case "renew": return jsonRes(this.sessions.renew(q.sid, q.gen, q.sv));
+      case "list": return jsonRes(this.sessions.list(q.sid));
+      case "close":
+        this.sessions.close(q.sid);
+        this.hangUp((about) => about.sid === q.sid);
+        return jsonRes({ ok: true });
+      default: return errRes("Not found", 404);
+    }
+  }
+
+  /** Someone with a link to a lent vehicle. They can start its one trip and say where it is. */
+  async riderWork(what, request, userId) {
+    const q = await request.json();
+    await this.prepare(false);
+    this.meter.add("cf.worker.requests");
+    this.meter.add("cf.do.requests");
+    if ((await this.policy(userId)).suspended) return errRes("This link is over.", 410, { gone: true });
+    if (what === "end" || what === "fuel") {
       try {
-        ws.close(4001, "signed out");
-      } catch {
-        // Already closed.
+        return await this.personWork(what, q, userId);
+      } finally {
+        await this.meter.keep();
       }
     }
-    return jsonRes({ ok: true });
+    this.writing++;
+    try {
+      return await this.shares.rider(what, q);
+    } finally {
+      this.writing--;
+      this.settle();
+      this.remember(userId);
+      await this.meter.keep();
+    }
+  }
+
+  /** Someone with a link of their own ends their trip, or enters petrol they paid for. */
+  async personWork(what, q, userId) {
+    const p = this.people.byToken(String(q.token || "")), key = this.shares.keyOf(q);
+    // Whoever was lent a vehicle for one trip cannot do either.
+    if (!p || !key) return errRes("Not found", 404);
+    if (this.tooBusy()) return errRes("Too many requests. Please wait a minute.", 429);
+    const place = (v) => (typeof v === "string" ? v.trim().slice(0, 120) : undefined) || undefined;
+    let path, body;
+    if (what === "end") {
+      const trip = this.shares.tripOf(p);
+      // Tapped twice, or the owner was quicker.
+      if (!trip) return this.shares.person(p, "state", q, key);
+      if (trip.phone_key !== key) return errRes("This trip goes on with another phone.", 409, { other: true });
+      [path, body] = [`/api/rides/${trip.ride_id}/close`, { start_place: place(q.start_place), place: place(q.place) }];
+    } else {
+      const last = this.state.storage.sql.exec("SELECT rate_paise FROM fuel_logs WHERE bike_id = ? ORDER BY filled_at DESC LIMIT 1", p.bike_id).toArray()[0];
+      const bike = this.state.storage.sql.exec("SELECT default_fuel_price_paise AS rate FROM bikes WHERE id = ?", p.bike_id).toArray()[0], rate = last?.rate_paise || bike?.rate;
+      if (!q.litres && !rate) return errRes("Enter the litres too.", 422, { litres: true });
+      [path, body] = ["/api/fuel", { bike_id: p.bike_id, amount: q.amount, ...(q.litres ? { qty_l: q.litres } : { rate: rate / 100 }), client_id: `person:${String(q.id || crypto.randomUUID()).slice(0, 60)}`, paid_by: p.id }];
+    }
+    const url = new URL(path, "https://bike-api");
+    const res = await this.run(new Request(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }), url,
+      { policy: await this.policy(userId), admin: false, media: mediaOf(this.env.MEDIA, userId, this.meter), keys: {}, feature: () => null, may: () => null });
+    if (!res.ok) return res;
+    const { ride } = await res.json(), now = await (await this.shares.person(p, "state", q, key)).json();
+    return jsonRes({ ...now, ...(ride ? { ride: { distance_m: ride.distance_m, elapsed_sec: ride.elapsed_sec, est_fuel_cost_paise: ride.est_fuel_cost_paise } } : {}) });
+  }
+
+  tooBusy() {
+    const at = Math.floor(Date.now() / 60000);
+    if (this.minute.at !== at) this.minute = { at, n: 0 };
+    return ++this.minute.n > (Number(this.env.MOST_IN_A_MINUTE) || MOST_IN_A_MINUTE);
   }
 
   // ---------- The owner's API keys ----------
@@ -234,6 +462,13 @@ export class UserData {
     }
     this.keys = { rows, until: Date.now() + KEYS_MS };
     return rows;
+  }
+
+  /** All of a change or nothing, one change after the other. */
+  atomic(work) {
+    const mine = (this.turn ?? Promise.resolve()).then(() => this.state.storage.transaction(work));
+    this.turn = mine.catch(() => {});
+    return mine;
   }
 
   // ---------- Reading ----------
@@ -302,31 +537,120 @@ export class UserData {
     if (!userId) return errRes("Please sign in.", 401, { needs_auth: true });
     const url = new URL(request.url);
     const path = url.pathname;
+    if (isHub(userId)) return (this.hub ??= new Hub(this.state, this.env)).fetch(path);
+    if (path === "/internal/plan-changed") return this.planChanged(userId);
+    if (path === "/internal/admin-news") {
+      // Only when the admin is looking.
+      if (this.state.getWebSockets?.().length) { await this.prepare(false); this.announce("admin"); }
+      return jsonRes({ ok: true });
+    }
+    if (path.startsWith("/internal/rider/")) return this.riderWork(path.split("/")[3], request, userId);
+    if (path === "/internal/help") {
+      await this.prepare(false);
+      const q = await request.json();
+      return this.help.ask(q.key, q.kind);
+    }
+    if (path.startsWith("/internal/files/")) return this.files(path.split("/")[3], request, userId);
     if (path === "/internal/sign-out-everywhere") return this.signOutEverywhere();
     if (path === "/internal/keys") return this.handOutKeys();
-    if (!(await this.allows(userId, Number(request.headers.get("X-Internal-Session"))))) {
-      return errRes("Please sign in.", 401, { needs_auth: true });
-    }
-    const { legacy } = this.session ?? {};
+    if (path.startsWith("/internal/session/")) return this.sessionWork(path.split("/")[3], request);
+    const signedOut = () => errRes("Please sign in.", 401, { needs_auth: true });
+    const sv = Number(request.headers.get("X-Internal-Session"));
+    if (!(await this.allows(userId, sv))) return signedOut();
+    const { legacy, admin } = this.session ?? {};
     await this.prepare(legacy);
-    const own = mediaOf(this.env.MEDIA, userId);
+    const sid = request.headers.get("X-Internal-Sid");
+    if (sid ? !this.sessions.allows(sid, Number(request.headers.get("X-Internal-Gen")), sv) : Date.now() > OLD_TOKENS_UNTIL) return signedOut();
+    if (this.tooBusy()) return errRes("Too many requests. Please wait a minute.", 429);
+    this.meter.add("cf.worker.requests");
+    this.meter.add("cf.do.requests");
+    const policy = await this.policy(userId);
+    // Someone whose account is paused still sees what they pay for, and can stop it.
+    if (policy.suspended && !(path === "/api/plan" && request.method === "GET")) return errRes("This account is paused. Write to My Bike to open it again.", 403, { suspended: true });
+    try {
+      return await this.serve(request, url, path, userId, legacy, admin, policy);
+    } finally {
+      this.remember(userId);
+      await this.meter.keep();
+    }
+  }
+
+  /** An alarm does not know whose object it is in. */
+  remember(userId) {
+    if (this.remembered) return;
+    const sql = this.state.storage.sql;
+    if (!sql.exec("SELECT 1 FROM app_config WHERE key = 'who'").toArray().length) sql.exec("INSERT INTO app_config (key, value, updated_at) VALUES ('who', ?, '')", userId).toArray();
+    this.remembered = true;
+  }
+
+  async serve(request, url, path, userId, legacy, admin, policy) {
+    const own = mediaOf(this.env.MEDIA, userId, this.meter);
     // Photos from before accounts keep their old place.
     const media = legacy
-      ? { ...own, get: async (key) => (await own.get(key)) ?? this.env.MEDIA.get(key) }
+      ? { ...own, get: async (key) => (await own.get(key)) ?? (key.startsWith("u/") ? null : this.env.MEDIA.get(key)),
+        has: async (key) => (await own.has(key)) || (!key.startsWith("u/") && (await this.env.MEDIA.head(key)) !== null) }
       : own;
     if (path === "/api/live") return this.connect(request, url);
     if (path === "/api/sync" && request.method === "GET") return jsonRes({ ok: true, ...this.newsSince(url) });
-    const make = () => handleUserRequest(request, {
+    const keys = legacy ? {} : { ownerKeys: () => this.ownerKeys() };
+    if (path === "/api/plan" && request.method === "GET") {
+      const c = await gatewayOf({ DB: this.db, CREDENTIALS_MASTER_KEY: this.env.CREDENTIALS_MASTER_KEY, ...keys }).catch(() => null);
+      return jsonRes(await planPage(this.env.DB, policy, { userId, isAdmin: admin, used: this.usedNow(), mode: c?.mode ?? null }));
+    }
+    // Maps that open on the phone itself; Google counts each destination.
+    if (path === "/api/maps/used" && request.method === "POST") {
+      const { what } = await request.json().catch(() => ({}));
+      if (this.meter.used("reported", toIstDateStr(null)) < 300 && ["navigation", "map_loads"].includes(what)) {
+        this.meter.count("reported", toIstDateStr(null));
+        this.meter.add(`google.${what}`);
+      }
+      return jsonRes({ ok: true });
+    }
+    // Without its key an AutoPay could not be stopped any more.
+    if (request.method === "DELETE" && /^\/api\/integrations\/cashfree(_test)?$/.test(path) && !keys.ownerKeys) {
+      const n = await this.env.DB.prepare("SELECT COUNT(*) AS n FROM subscriptions WHERE provider = 'cashfree' AND mode = ? AND autopay IN ('active', 'paused', 'on_hold')").bind(path.endsWith("_test") ? "sandbox" : "live").first().catch(() => null);
+      if (n?.n) return errRes("People still pay with this key. Switch it off instead.", 409);
+    }
+    let feature = featureFor(path, request.method);
+    const service = paidService(path);
+    if (service && policy.stopped.includes(service)) return errRes(service === "claude" ? "Sufi and photo reading are paused until next month." : "Map search is paused until next month. Trips are recorded as always.", 503, { paused: true });
+    // Counted from the start, so that many at the same moment cannot all be the last one.
+    const mine = [], ask = (f) => {
+      const no = this.refuse(policy, f, admin);
+      if (!no) { mine.push(f); this.held.set(f, (this.held.get(f) || 0) + 1); }
+      return no;
+    };
+    const no = feature && ask(feature);
+    if (no) return no;
+    try {
+      return await this.run(request, url, { policy, admin, media, keys, feature: () => feature, may: (f) => ask((feature = f)) });
+    } finally {
+      for (const f of mine) this.held.set(f, this.held.get(f) - 1);
+    }
+  }
+
+  async run(request, url, { policy, admin, media, keys, feature, may }) {
+    const who = request.headers.get("X-Internal-User");
+    const make = () => /^\/api\/shares(\/|$)/.test(url.pathname) ? this.shares.owner(request, url, who) : /^\/api\/people(\/|$)/.test(url.pathname) ? this.people.owner(request, url, who) : url.pathname === "/api/help" ? this.help.owner(request, who) : handleUserRequest(request, {
       DB: this.db,
       MEDIA: media,
       CREDENTIALS_MASTER_KEY: this.env.CREDENTIALS_MASTER_KEY,
       part: (name, deps, run) => this.part(name, deps, run),
-      admin: legacy === true,
-      ...(legacy ? {} : { ownerKeys: () => this.ownerKeys() }),
+      atomic: (work) => this.atomic(work),
+      admin: admin === true,
+      meter: this.meter,
+      limits: policy.limits,
+      navigation: admin || !policy.enforced || policy.features.navigation.on,
+      // Known only once the request has been read.
+      may,
+      ...keys,
     });
     if (request.method === "GET") {
       const deps = depsOf(url, toIstDateStr(null));
-      return deps ? this.answer(request, url, deps, make) : make();
+      if (deps) return this.answer(request, url, deps, make);
+      const res = await make();
+      if (res.ok && feature()) this.wasUsed(feature());
+      return res;
     }
     this.writing++;
     let res, news;
@@ -337,6 +661,8 @@ export class UserData {
       // Also after a failure: whatever was saved before it counts.
       news = this.settle();
     }
+    if (res.ok && feature()) this.wasUsed(feature());
+    if (res.ok && /^\/api\/rides\/[^/]+(\/close)?$/.test(url.pathname)) await this.shares.forget();
     const out = new Response(res.body, res);
     out.headers.set("X-Data-Tag", this.globalTag());
     if (news) {
@@ -344,5 +670,12 @@ export class UserData {
       out.headers.set("X-News", text.length > HEADER_MAX ? JSON.stringify({ ...news, changed: null }) : text);
     }
     return out;
+  }
+
+  wasUsed(feature) {
+    const day = toIstDateStr(null), period = FEATURES[feature][2];
+    if (period) this.meter.count(feature, period === "day" ? day : day.slice(0, 7));
+    if (feature === "routes") this.meter.count("maps", day);
+    if (ACTIVITY[feature]) this.meter.add(ACTIVITY[feature]);
   }
 }

@@ -1,0 +1,7 @@
+-- List prices of places suggested while typing (Google's "Autocomplete Requests") and of the one
+-- that is picked ("Place Details Essentials"), read on 2026-12-23. Adding them twice changes nothing.
+INSERT OR IGNORE INTO service_prices (id, metric, region, currency, free_units, tiers_json, round_to, source, effective_from, checked_on, made_by) VALUES
+  ('google.places_type:IN:2026-01-01', 'google.places_type', 'IN', 'USD', 70000, '[[5000000, 850000000], [null, 210000000]]', 1, 'https://developers.google.com/maps/billing-and-pricing/pricing-india', '2026-01-01', '2026-12-23', 'list'),
+  ('google.places_type:GLOBAL:2026-01-01', 'google.places_type', 'GLOBAL', 'USD', 10000, '[[100000, 2830000000], [500000, 2270000000], [1000000, 1700000000], [5000000, 850000000], [null, 210000000]]', 1, 'https://developers.google.com/maps/billing-and-pricing/pricing', '2026-01-01', '2026-12-23', 'list'),
+  ('google.places_pick:IN:2026-01-01', 'google.places_pick', 'IN', 'USD', 70000, '[[5000000, 1500000000], [null, 380000000]]', 1, 'https://developers.google.com/maps/billing-and-pricing/pricing-india', '2026-01-01', '2026-12-23', 'list'),
+  ('google.places_pick:GLOBAL:2026-01-01', 'google.places_pick', 'GLOBAL', 'USD', 10000, '[[100000, 5000000000], [500000, 4000000000], [1000000, 3000000000], [5000000, 1500000000], [null, 380000000]]', 1, 'https://developers.google.com/maps/billing-and-pricing/pricing', '2026-01-01', '2026-12-23', 'list');

@@ -1,5 +1,6 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'layout.dart';
 
 /// Instrument-cluster palette. Surfaces and text switch with brightness through
 /// [BikePalette]; accents here stay readable on both.
@@ -87,7 +88,7 @@ class BikeTheme {
     final radius = BorderRadius.circular(12);
     const buttonText = TextStyle(
         fontFamily: fontFamily,
-        fontSize: 16.5,
+        fontSize: Type.body,
         fontWeight: FontWeight.w600,
         letterSpacing: -0.3);
 
@@ -136,12 +137,13 @@ class BikeTheme {
         barBackgroundColor: p.bg.withValues(alpha: 0.85),
         textTheme: CupertinoTextThemeData(
           primaryColor: p.accent,
-          textStyle: cup(17, FontWeight.w400),
-          actionTextStyle: cup(17, FontWeight.w400).copyWith(color: p.accent),
+          textStyle: cup(Type.heading, FontWeight.w400),
+          actionTextStyle:
+              cup(Type.heading, FontWeight.w400).copyWith(color: p.accent),
           navActionTextStyle:
-              cup(17, FontWeight.w400).copyWith(color: p.accent),
-          navTitleTextStyle: cup(17, FontWeight.w600),
-          navLargeTitleTextStyle: cup(32, FontWeight.w700, -1.0),
+              cup(Type.heading, FontWeight.w400).copyWith(color: p.accent),
+          navTitleTextStyle: cup(Type.heading, FontWeight.w600),
+          navLargeTitleTextStyle: cup(Type.title, FontWeight.w700, -1.0),
         ),
       ),
       cardTheme: CardThemeData(
@@ -152,14 +154,14 @@ class BikeTheme {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       ),
       listTileTheme: ListTileThemeData(
-        titleTextStyle: cup(16, FontWeight.w500, -0.3),
-        subtitleTextStyle: cup(13.5, FontWeight.w400, -0.1)
+        titleTextStyle: cup(Type.body, FontWeight.w500, -0.3),
+        subtitleTextStyle: cup(Type.small, FontWeight.w400, -0.1)
             .copyWith(color: p.muted, height: 1.35),
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: p.surface,
-        labelStyle: TextStyle(fontSize: 14.5, color: p.muted),
+        labelStyle: TextStyle(fontSize: Type.label, color: p.muted),
         floatingLabelStyle: TextStyle(color: p.muted),
         // An underline shape keeps the floating label inside the field.
         border: UnderlineInputBorder(
@@ -170,26 +172,26 @@ class BikeTheme {
         style: FilledButton.styleFrom(
           backgroundColor: BikeColors.primary,
           foregroundColor: Colors.white,
-          minimumSize: const Size(64, 58),
+          minimumSize: const Size(64, Touch.button),
           shape: const StadiumBorder(),
-          textStyle:
-              buttonText.copyWith(fontSize: 19, fontWeight: FontWeight.w700),
+          textStyle: buttonText.copyWith(
+              fontSize: Type.heading, fontWeight: FontWeight.w700),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
-          minimumSize: const Size(64, 50),
+          minimumSize: const Size(64, Touch.second),
           foregroundColor: p.text,
           backgroundColor: p.fill,
           side: BorderSide.none,
           shape: const StadiumBorder(),
-          textStyle: buttonText.copyWith(fontSize: 15.5),
+          textStyle: buttonText.copyWith(fontSize: Type.label),
         ),
       ),
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
           foregroundColor: p.accent,
-          textStyle: buttonText.copyWith(fontSize: 15.5),
+          textStyle: buttonText.copyWith(fontSize: Type.label),
         ),
       ),
       switchTheme: SwitchThemeData(
@@ -204,7 +206,7 @@ class BikeTheme {
         side: BorderSide.none,
         labelStyle: TextStyle(
             fontFamily: fontFamily,
-            fontSize: 13,
+            fontSize: Type.caption,
             fontWeight: FontWeight.w500,
             color: p.text),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(99)),

@@ -12,6 +12,9 @@ import '../../theme.dart';
 import '../modals.dart';
 import '../../widgets/words.dart';
 import '../../l10n/tongue.dart';
+import '../../widgets/freshness.dart';
+import '../../layout.dart';
+import '../plan_screens.dart' show allow;
 
 /// Distance per bar for the chart, chosen to suit the period.
 ({List<double> values, List<String> labels}) reportBuckets(
@@ -118,7 +121,9 @@ class ReportsTab extends StatelessWidget {
                   : context.palette.accent,
               size: 23),
         ),
+        lead: 7,
         children: [
+          FreshnessMark(store: store, section: DataSection.reports),
           AppSegmented<String>(
             options: const {
               'daily': 'Day',
@@ -164,6 +169,7 @@ class ReportsTab extends StatelessWidget {
     final income = n('total_income_paise') ?? 0;
     final spent = n('total_spend_paise') ?? 0;
     final jobs = (n('gross_receipts_paise') ?? 0) > 0;
+    final work = report['work'] as Map?;
     final from = DateTime.tryParse('${report['from']}');
     final to = DateTime.tryParse('${report['to']}');
     final buckets = from == null || to == null || store.reportPeriod == 'daily'
@@ -182,7 +188,7 @@ class ReportsTab extends StatelessWidget {
             note:
                 '${n('total_rides') ?? 0} trips · Personal ${Fmt.km(n('personal_distance_m'))} · Work ${Fmt.km(n('work_distance_m'))} km'),
         if (buckets != null) ...[
-          const SizedBox(height: 22),
+          const SizedBox(height: 16),
           DistanceChart(values: buckets.values, labels: buckets.labels),
         ],
       ])),
@@ -208,7 +214,8 @@ class ReportsTab extends StatelessWidget {
             title: jobs ? 'Other income' : 'Received',
             value: Fmt.rs(n('other_income_paise'))),
         RowTile(title: 'Total income', value: Fmt.rs(income)),
-        if (jobs) ...[
+        // An older answer kept on this phone has no profit of its own.
+        if (jobs && work == null) ...[
           RowTile(
               title: 'Kept after petrol and costs',
               value: Fmt.rs(n('net_earnings_paise'))),
@@ -219,6 +226,7 @@ class ReportsTab extends StatelessWidget {
               value: perUnit('earn_per_work_hour_paise')),
         ],
       ]),
+      if (work != null) _profit(context, work),
       Section(header: 'Spending', children: [
         RowTile(
             title: 'Petrol bought',
@@ -238,12 +246,73 @@ class ReportsTab extends StatelessWidget {
     ];
   }
 
+  /// What paid work left, and when it pays best.
+  Widget _profit(BuildContext context, Map w) {
+    num? n(String k) => w[k] as num?;
+    String rate(String k) => n(k) == null ? '—' : Fmt.rsWhole(n(k));
+    final real = n('real_paise') ?? 0, wear = n('wear_paise') ?? 0;
+    final missing = (n('days_without_trip') ?? 0).toInt();
+    final slots = ((w['slots'] as List?) ?? const []).cast<Map>();
+    String name(Object? slot) => switch (slot) {
+          'morning' => 'Morning, 5 to 11',
+          'afternoon' => 'Afternoon, 11 to 4',
+          'evening' => 'Evening, 4 to 9',
+          _ => 'Night, 9 to 5',
+        };
+    return Section(
+      header: 'What your work really left',
+      footer: missing == 0
+          ? null
+          : missing == 1
+              ? 'On 1 day no work trip was recorded. Its petrol is not taken off.'
+              : 'On $missing days no work trip was recorded. Their petrol is not taken off.',
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
+          child: FigureRow([
+            (
+              value: Fmt.rsWhole(real),
+              label: 'Real profit',
+              color: context.palette.money(real)
+            ),
+            (value: rate('per_hour_paise'), label: 'an hour', color: null),
+            (value: rate('per_km_paise'), label: 'a km', color: null),
+          ]),
+        ),
+        RowTile(title: 'Received', value: Fmt.rs(n('received_paise'))),
+        RowTile(
+            title: 'Petrol on work trips',
+            value: '− ${Fmt.rs(n('petrol_paise'))}'),
+        if (wear > 0)
+          RowTile(
+              title: 'Wear of the bike',
+              subtitle: 'From what service has cost so far',
+              value: '− ${Fmt.rs(wear)}'),
+        if ((n('costs_paise') ?? 0) > 0)
+          RowTile(
+              title: 'Toll, parking and other',
+              value: '− ${Fmt.rs(n('costs_paise'))}'),
+        for (final s in slots)
+          if (s['per_hour_paise'] != null)
+            RowTile(
+                icon: s['slot'] == w['best_slot']
+                    ? CupertinoIcons.star_fill
+                    : CupertinoIcons.clock,
+                title: name(s['slot']),
+                subtitle:
+                    s['slot'] == w['best_slot'] ? 'Pays best for you' : null,
+                value: '${Fmt.rsWhole(s['per_hour_paise'] as num)} an hour'),
+      ],
+    );
+  }
+
   void _export(BuildContext context, AppLocalizations l) {
     final report = store.report!;
     final name = store.bike?['name']?.toString() ?? 'Bike';
-    Future<void> run(BuildContext ctx,
+    Future<void> run(BuildContext ctx, String feature,
         Future<void> Function(Map<String, dynamic>, String) export) async {
       Navigator.pop(ctx);
+      if (!await allow(context, store.plans, feature)) return;
       try {
         await export(report, name);
       } catch (e) {
@@ -261,15 +330,16 @@ class ReportsTab extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             FilledButton(
-                onPressed: () => run(ctx, ExportService.shareExcel),
+                onPressed: () => run(ctx, 'excel', ExportService.shareExcel),
                 child: Text(l.exportExcel)),
             const SizedBox(height: 10),
             OutlinedButton(
-                onPressed: () => run(ctx, ExportService.printPdf),
+                onPressed: () => run(ctx, 'pdf', ExportService.printPdf),
                 child: Text(l.exportPdf)),
             const SizedBox(height: 12),
             Text(l.privacyOmitNote,
-                style: TextStyle(fontSize: 13, color: ctx.palette.muted)),
+                style: TextStyle(
+                    fontSize: Type.caption, color: ctx.palette.muted)),
           ],
         ),
       ),

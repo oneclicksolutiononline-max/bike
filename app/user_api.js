@@ -1,8 +1,12 @@
 // My Bike: everything a signed-in person can do with their own data.
 // Runs inside that person's own database (see user_data.js).
 
+import { handleJourneys, openJourneys, settleByTrip, thinJourneys } from "./journeys.js";
+import { workProfit } from "./profit.js";
 import { ALERT_DEPS, DAY, monthsBetween, reportDates } from "./sync.js";
 import { handleSufi } from "./sufi.js";
+import { countClaude } from "./usage.js";
+import { closingOf, endingOf, shareOf } from "./shares.js";
 
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
 const MAX_MEDIA_BYTES = 10 * 1024 * 1024; // 10 MB
@@ -18,7 +22,7 @@ export function toIstDateStr(isoStr) {
   return ist.toISOString().slice(0, 10);
 }
 
-function todayIst() {
+export function todayIst() {
   return toIstDateStr(null);
 }
 
@@ -58,7 +62,7 @@ function lToMl(litres) {
   return n === null ? null : Math.round(n * 1000);
 }
 
-function rsToPaise(rs) {
+export function rsToPaise(rs) {
   const n = parseNum(rs);
   return n === null ? null : Math.round(n * 100);
 }
@@ -77,6 +81,7 @@ export function jsonRes(data, status = 200, extraHeaders = {}) {
     headers: {
       "Content-Type": "application/json; charset=utf-8",
       "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff",
       ...extraHeaders,
     },
   });
@@ -85,6 +90,8 @@ export function jsonRes(data, status = 200, extraHeaders = {}) {
 export function errRes(message, status = 400, extra = {}) {
   return jsonRes({ ok: false, error: message, ...extra }, status);
 }
+
+export const isEmail = (v) => v.length <= 120 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
 
 export function uid(prefix = "") {
   return prefix ? `${prefix}_${crypto.randomUUID()}` : crypto.randomUUID();
@@ -175,22 +182,82 @@ export function getCookie(request, name) {
 }
 
 
-// ---------- Idempotency ----------
-async function checkIdempotency(env, key) {
-  if (!key) return null;
-  const row = await env.DB.prepare("SELECT response_json, status_code FROM idempotency_keys WHERE key = ?").bind(key).first();
-  if (!row) return null;
-  return new Response(row.response_json, {
-    status: row.status_code,
-    headers: { "Content-Type": "application/json; charset=utf-8", "X-Idempotent-Replay": "1" },
-  });
+/** In an order in which every record finds what it belongs to. */
+const BACKUP_TABLES = ["bikes", "readings", "rides", "ride_jobs", "ride_expenses", "income_entries", "fuel_logs", "people", "people_money", "vendors", "items",
+  "maintenance_bills", "maintenance_items", "documents", "service_schedules", "saved_places", "journeys", "audit_logs", "media_files", "route_traces"];
+
+// ---------- One entry is saved once ----------
+// Requests that only change this person's records. They run as one transaction together with
+// the note that they were done, so a phone that lost the answer can safely ask again.
+/**
+ * Where the bike stands: the end of its last trip, or what was said by hand after that.
+ * Null when it has moved since without anyone knowing where to, such as by a trip added later.
+ */
+export function parkedAt(bike, last) {
+  const said = safeJsonParse(bike?.parked_json, null), ended = last?.id ? last.end_at || last.start_at : "";
+  if (said && said.at >= ended) return { ...said, by: "hand" };
+  if (!last?.id || last.end_lat === null || last.end_lat === undefined || last.end_lng === null) return null;
+  return { lat: last.end_lat, lng: last.end_lng, at: ended, place: last.end_place || null, note: null, by: "trip" };
 }
 
-async function saveIdempotency(env, key, data, status = 200) {
-  if (!key) return;
-  await env.DB.prepare(
-    "INSERT OR REPLACE INTO idempotency_keys (key, response_json, status_code, created_at) VALUES (?, ?, ?, ?)"
-  ).bind(key, JSON.stringify(data), status, nowIso()).run();
+const LEDGER = /^\/api\/(bikes|fuel|income|expenses|maintenance|documents|services|vendors|items|places|journeys|backup\/restore|rides\/(start|add)|rides\/[^/]+\/(close|stop|jobs|expenses|correct|sync-summary))(\/|$)/;
+
+class Refused extends Error {
+  constructor(response) {
+    super("refused");
+    this.response = response;
+  }
+}
+
+async function savedBefore(env, keys, path) {
+  for (const key of keys) {
+    const row = await env.DB.prepare("SELECT response_json, path FROM idempotency_keys WHERE key = ?").bind(key).first();
+    if (!row) continue;
+    if (row.path && row.path !== path) return errRes("This entry was already saved as something else.", 409);
+    const res = jsonRes({ ...safeJsonParse(row.response_json, {}), idempotent_replay: true });
+    res.headers.set("X-Idempotent-Replay", "1");
+    return res;
+  }
+  return null;
+}
+
+/**
+ * Runs a change at most once. It is known by the key of the request and by the id the phone
+ * gave the entry itself (client_id): either is enough, because older apps send a new key when
+ * they try again. Nothing is kept of a change that was refused.
+ */
+async function once(request, env, path, run) {
+  const text = await request.text();
+  let entry = null;
+  try {
+    entry = text ? JSON.parse(text) : null;
+  } catch {
+    return errRes("Invalid request.");
+  }
+  const own = entry?.client_id ?? (path === "/api/rides/start" ? entry?.client_ride_id : null);
+  const keys = [...new Set([request.headers.get("X-Idempotency-Key"), own].filter((k) => k).map((k) => String(k).trim().slice(0, 200)))].filter(Boolean);
+  // Reading this one never waits, so nothing else can come between the steps of a change.
+  const again = { url: request.url, method: request.method, headers: request.headers, json: async () => entry ?? {} };
+  const work = async () => {
+    const before = await savedBefore(env, keys, path);
+    if (before) return before;
+    const res = await run(again);
+    // A conflict is written down for the person to settle.
+    if ((!res.ok && res.status !== 409) || res.headers.has("X-Undo")) throw new Refused(res);
+    if (res.ok && keys.length) {
+      const body = await res.clone().text();
+      await env.DB.batch(keys.map((k) => env.DB.prepare(
+        "INSERT OR REPLACE INTO idempotency_keys (key, response_json, status_code, created_at, path) VALUES (?, ?, ?, ?, ?)"
+      ).bind(k, body, res.status, nowIso(), path)));
+    }
+    return res;
+  };
+  try {
+    return await (env.atomic ? env.atomic(work) : work());
+  } catch (err) {
+    if (err instanceof Refused) return err.response;
+    throw err;
+  }
 }
 
 // ---------- Domain Helpers ----------
@@ -214,6 +281,16 @@ async function getCurrentOdoM(env, bike, latest) {
   return base + (row?.m || 0);
 }
 
+/** Whether [ride] is part of the distance that is added to the last reading. */
+async function countsNow(env, ride) {
+  const latest = await getLatestReading(env, ride.bike_id);
+  return !latest || ride.start_at >= latest.reading_at;
+}
+/** Fills without a reading are placed by the distance until then; a trip added or taken away before them moves them. */
+const moveFills = (env, bikeId, after, m) => env.DB.prepare(
+  "UPDATE fuel_logs SET gps_total_m = MAX(0, gps_total_m + ?) WHERE bike_id = ? AND filled_at > ? AND odo_m IS NULL AND gps_total_m IS NOT NULL"
+).bind(m, bikeId, after);
+
 /** Trips are numbered from 1 each day, in the order they started. */
 async function getTripNo(env, ride) {
   const row = await env.DB.prepare(
@@ -235,26 +312,88 @@ function rateAt(logs, bike, iso) {
   return before?.rate_paise ?? bike.default_fuel_price_paise ?? after?.rate_paise ?? null;
 }
 
-/** Recomputes the petrol cost of trips from a date on, after a fill changes. */
-async function repriceRides(env, bikeId, fromDate) {
+/** What a place is, as far as it has a picture of its own. */
+const PLACE_SORTS = {
+  station: ["train_station", "transit_station", "subway_station", "bus_station", "light_rail_station", "airport", "bus_stop"], fuel: ["gas_station", "electric_vehicle_charging_station"],
+  garage: ["car_repair", "car_dealer", "motorcycle_repair"], health: ["hospital", "doctor", "pharmacy", "clinic"], food: ["restaurant", "cafe", "bakery", "meal_takeaway", "bar", "food"],
+  shop: ["shopping_mall", "supermarket", "store", "market"], school: ["school", "university", "college"], money: ["bank", "atm"],
+  area: ["locality", "sublocality", "sublocality_level_1", "neighborhood", "administrative_area_level_2", "administrative_area_level_3", "postal_code"], road: ["route", "intersection"],
+};
+const placeSort = (types) => Object.keys(PLACE_SORTS).find((k) => PLACE_SORTS[k].some((t) => types.includes(t))) || "place";
+
+const REPRICE_BATCH = 500;
+
+/**
+ * Recomputes the petrol cost of the trips that a fill at [at] touches: those from it up to the
+ * next fill, and before the very first fill also the earlier ones, which borrow its price.
+ * Trips are read in batches by their place in time, so no number of them is too many. It runs
+ * in the transaction of the fill itself: either all of it is saved or none.
+ */
+async function repriceRides(env, bikeId, fromDate, at) {
   const bike = await env.DB.prepare("SELECT * FROM bikes WHERE id = ?").bind(bikeId).first();
-  if (!bike) return;
+  if (!bike) return 0;
   const logs = (await env.DB.prepare("SELECT * FROM fuel_logs WHERE bike_id = ? ORDER BY filled_at DESC").bind(bikeId).all()).results || [];
-  const rides = (await env.DB.prepare(
-    "SELECT id, start_at, distance_m, mileage_used_kmpl, fuel_price_used_paise FROM rides WHERE bike_id = ? AND status != 'open' AND distance_m IS NOT NULL AND business_date >= ? ORDER BY start_at DESC LIMIT 400"
-  ).bind(bikeId, fromDate).all()).results || [];
+  const others = logs.map((f) => f.filled_at || "").filter((t) => t !== at);
+  const next = others.filter((t) => t > at).sort()[0] ?? null;
+  const first = !others.some((t) => t < at);
   const mileage = computeFuelAnalytics(bike, logs, null).active_mileage_kmpl;
-  const stmts = [];
-  for (const r of rides) {
-    const rate = rateAt(logs, bike, r.start_at);
-    const kmpl = r.mileage_used_kmpl || mileage;
-    if (rate === r.fuel_price_used_paise && r.mileage_used_kmpl) continue;
-    const f = computeFuelForDistance(r.distance_m, kmpl, rate);
-    stmts.push(env.DB.prepare(
-      "UPDATE rides SET mileage_used_kmpl = ?, fuel_price_used_paise = ?, est_fuel_ml = ?, est_fuel_cost_paise = ? WHERE id = ?"
-    ).bind(kmpl ?? null, rate, f.est_fuel_ml, f.est_fuel_cost_paise, r.id));
+  let changed = 0;
+  const walk = async (where, args) => {
+    let after = ["", ""];
+    for (;;) {
+      const rides = (await env.DB.prepare(
+        `SELECT id, start_at, distance_m, mileage_used_kmpl, fuel_price_used_paise FROM rides
+         WHERE bike_id = ? AND status != 'open' AND distance_m IS NOT NULL AND ${where}
+           AND (start_at > ? OR (start_at = ? AND id > ?)) ORDER BY start_at, id LIMIT ${REPRICE_BATCH}`
+      ).bind(bikeId, ...args, after[0], after[0], after[1]).all()).results || [];
+      const stmts = [];
+      for (const r of rides) {
+        const rate = rateAt(logs, bike, r.start_at);
+        const kmpl = r.mileage_used_kmpl || mileage;
+        if (rate === r.fuel_price_used_paise && (r.mileage_used_kmpl || !kmpl)) continue;
+        const f = computeFuelForDistance(r.distance_m, kmpl, rate);
+        stmts.push(env.DB.prepare(
+          "UPDATE rides SET mileage_used_kmpl = ?, fuel_price_used_paise = ?, est_fuel_ml = ?, est_fuel_cost_paise = ? WHERE id = ?"
+        ).bind(kmpl ?? null, rate, f.est_fuel_ml, f.est_fuel_cost_paise, r.id));
+      }
+      if (stmts.length) await env.DB.batch(stmts);
+      changed += stmts.length;
+      if (rides.length < REPRICE_BATCH) return;
+      after = [rides.at(-1).start_at, rides.at(-1).id];
+    }
+  };
+  await walk("start_at >= ? AND start_at < ?", [first ? "" : at, next ?? "~"]);
+  // Trips from before the mileage was known get it now, as far as this fill reaches.
+  if (mileage) await walk("COALESCE(mileage_used_kmpl, 0) = 0 AND business_date >= ?", [fromDate]);
+  return changed;
+}
+
+/**
+ * Entries of one kind with the same day, amount and name. Real pairs exist (two tolls on one
+ * day), so the person decides. Entries made within ten minutes of each other are the likeliest.
+ */
+async function lookAlikes(env, bikeId) {
+  const KINDS = [
+    ["fuel", "fuel_logs", "amount_paise", "pump_name"],
+    ["maintenance", "maintenance_bills", "total_paise", "vendor_name"],
+    ["expense", "ride_expenses", "amount_paise", "category"],
+    ["income", "income_entries", "amount_paise", "source"],
+    ["job", "ride_jobs", "net_receipts_paise", "platform"],
+  ];
+  const groups = [];
+  for (const [kind, table, amount, title] of KINDS) {
+    const rows = (await env.DB.prepare(
+      `SELECT id, business_date AS date, ${amount} AS amount_paise, ${title} AS title, created_at FROM ${table}
+       WHERE bike_id = ? AND ${amount} > 0 AND (business_date, ${amount}, LOWER(COALESCE(${title}, ''))) IN (
+         SELECT business_date, ${amount}, LOWER(COALESCE(${title}, '')) FROM ${table} WHERE bike_id = ? GROUP BY 1, 2, 3 HAVING COUNT(*) > 1)
+       ORDER BY business_date DESC, ${amount}, LOWER(COALESCE(${title}, '')), created_at, id`
+    ).bind(bikeId, bikeId).all()).results || [];
+    for (const list of Map.groupBy(rows, (r) => `${r.date}|${r.amount_paise}|${String(r.title || "").toLowerCase()}`).values()) {
+      const near = list.some((r, i) => i > 0 && Date.parse(r.created_at) - Date.parse(list[i - 1].created_at) < 6e5);
+      groups.push({ kind, date: list[0].date, title: list[0].title, amount_paise: list[0].amount_paise, likely: near, extra_paise: list[0].amount_paise * (list.length - 1), entries: list.map(({ id, created_at }) => ({ id, created_at })) });
+    }
   }
-  for (let i = 0; i < stmts.length; i += 50) await env.DB.batch(stmts.slice(i, i + 50));
+  return groups.sort((a, b) => Number(b.likely) - Number(a.likely) || b.date.localeCompare(a.date));
 }
 
 // A date or month as a range, so the index on the date is used (LIKE cannot).
@@ -299,6 +438,48 @@ function tripRows(rows) {
     return { kind: "ride", ...rest, trip_no: day.length - day.indexOf(r), stops: safeJsonParse(r.stops_json, []) };
   });
 }
+
+/**
+ * One page of the trips of a month, newest first, and the figures of all its days. [after] is
+ * where the page before ended, so a page neither repeats nor misses a trip.
+ */
+async function tripPage(env, bikeId, month, size, after) {
+  const deps = [`${bikeId}|rides|${month}`];
+  const most = Math.min(500, Math.max(1, Math.round(Number(size)) || 100));
+  const days = await env.part(`trip-days:${bikeId}:${month}`, deps, async () => (await env.DB.prepare(
+    `SELECT business_date AS date, COUNT(*) AS trips, COALESCE(SUM(distance_m), 0) AS distance_m, COALESCE(SUM(est_fuel_cost_paise), 0) AS fuel_cost_paise
+     FROM rides WHERE bike_id = ? AND ${DURING} GROUP BY business_date ORDER BY business_date DESC`
+  ).bind(bikeId, ...during(month)).all()).results || []);
+  const [date, startAt, id, seen] = String(after || "").split("|");
+  const from = id ? "AND (business_date, start_at, id) < (?, ?, ?)" : "";
+  const rows = (await env.DB.prepare(
+    `SELECT * FROM rides WHERE bike_id = ? AND ${DURING} ${from} ORDER BY business_date DESC, start_at DESC, id DESC LIMIT ${most + 1}`
+  ).bind(bikeId, ...during(month), ...(id ? [date, startAt, id] : [])).all()).results || [];
+  const more = rows.length > most;
+  if (more) rows.pop();
+  const of = new Map(days.map((d) => [d.date, d]));
+  const before = new Map(id ? [[date, Number(seen) || 0]] : []);
+  const groups = [];
+  for (const r of rows) {
+    const { track_polyline: _track, planned_polyline: _plan, ...rest } = r;
+    const n = before.get(r.business_date) || 0;
+    const day = of.get(r.business_date);
+    before.set(r.business_date, n + 1);
+    if (groups.at(-1)?.date !== r.business_date) groups.push({ date: r.business_date, items: [], total_distance_m: day?.distance_m || 0, trips: day?.trips || 0 });
+    groups.at(-1).items.push({ kind: "ride", ...rest, trip_no: (day?.trips || 1) - n, stops: safeJsonParse(r.stops_json, []) });
+  }
+  const last = rows.at(-1);
+  const sum = (key) => days.reduce((t, d) => t + d[key], 0);
+  return {
+    groups, days,
+    totals: { trips: sum("trips"), days: days.length, distance_m: sum("distance_m"), fuel_cost_paise: sum("fuel_cost_paise") },
+    next: more ? [last.business_date, last.start_at, last.id, before.get(last.business_date)].join("|") : null,
+  };
+}
+
+/** What a paper cost, on the day it is from. */
+const PAPER_DATE = "substr(COALESCE(issue_date, created_at), 1, 10)";
+const PAPER_COSTS = `SELECT COALESCE(SUM(cost_paise), 0) AS p FROM documents WHERE bike_id = ? AND ${PAPER_DATE} >= ? AND ${PAPER_DATE} <= ?`;
 
 async function getOpenRide(env, bikeId) {
   return (await env.DB.prepare(
@@ -481,42 +662,35 @@ function computeFuelAnalytics(bike, fuelLogsDesc, latestOdoM) {
     .sort((a, b) => a.pos - b.pos || (a.filled_at || "").localeCompare(b.filled_at || ""));
   const lastFullLog = [...placed].reverse().find((l) => l.is_full_tank === 1);
 
-  if (latestOdoM !== null && latestOdoM !== undefined && lastFullLog && tankCapMl) {
-    const addedAfterMl = placed
-      .filter((l) => l.pos > lastFullLog.pos || (l.pos === lastFullLog.pos && (l.filled_at || "") > (lastFullLog.filled_at || "")))
-      .reduce((sum, l) => sum + l.qty_ml, 0);
-    const drivenM = Math.max(0, latestOdoM - lastFullLog.pos);
-    if (activeMileageKmpl && activeMileageKmpl > 0) {
-      const usedMl = Math.round(((drivenM / 1000) / activeMileageKmpl) * 1000);
-      estFuelMl = tankCapMl + addedAfterMl - usedMl;
-      estBasis = measuredMileageKmpl ? "full_tank_measured" : "full_tank_estimated_mileage";
-    } else {
-      estFuelMl = tankCapMl + addedAfterMl;
-      estBasis = "no_mileage_yet";
+  const known = (v) => v !== null && v !== undefined;
+  const kmpl = activeMileageKmpl > 0 ? activeMileageKmpl : null;
+  // From where the petrol was known: what was driven is taken off and each fill added, in that
+  // order. More than a full tank never fits, so what was over is not counted as still there.
+  const leftFrom = (startMl, startM, fills) => {
+    let ml = startMl, at = startM;
+    for (const f of fills) {
+      ml = Math.max(0, ml - (kmpl ? Math.max(0, f.pos - at) / kmpl : 0)) + f.qty_ml;
+      if (tankCapMl && ml > tankCapMl * 1.15) needsCheck = true;
+      if (tankCapMl) ml = Math.min(ml, tankCapMl);
+      at = Math.max(at, f.pos);
     }
-  } else if (latestOdoM !== null && latestOdoM !== undefined && bike.initial_fuel_ml !== null && bike.initial_fuel_ml !== undefined) {
-    const addedAfterMl = placed.reduce((sum, l) => sum + l.qty_ml, 0);
-    const drivenM = Math.max(0, latestOdoM - (bike.initial_odo_m || 0));
-    if (activeMileageKmpl && activeMileageKmpl > 0) {
-      const usedMl = Math.round(((drivenM / 1000) / activeMileageKmpl) * 1000);
-      estFuelMl = bike.initial_fuel_ml + addedAfterMl - usedMl;
-      estBasis = measuredMileageKmpl ? "initial_fuel_measured" : "initial_fuel_estimated_mileage";
-    } else {
-      estFuelMl = bike.initial_fuel_ml + addedAfterMl;
-      estBasis = "no_mileage_yet";
-    }
-  } else if (latestOdoM !== null && latestOdoM !== undefined && placed.length > 0 && activeMileageKmpl > 0) {
+    return Math.round(ml - (kmpl ? Math.max(0, latestOdoM - at) / kmpl : 0));
+  };
+  if (known(latestOdoM) && lastFullLog && tankCapMl) {
+    const after = placed.filter((l) => l.pos > lastFullLog.pos || (l.pos === lastFullLog.pos && (l.filled_at || "") > (lastFullLog.filled_at || "")));
+    estFuelMl = leftFrom(tankCapMl, lastFullLog.pos, after);
+    estBasis = !kmpl ? "no_mileage_yet" : measuredMileageKmpl ? "full_tank_measured" : "full_tank_estimated_mileage";
+  } else if (known(latestOdoM) && known(bike.initial_fuel_ml)) {
+    estFuelMl = leftFrom(bike.initial_fuel_ml, bike.initial_odo_m || 0, placed);
+    estBasis = !kmpl ? "no_mileage_yet" : measuredMileageKmpl ? "initial_fuel_measured" : "initial_fuel_estimated_mileage";
+  } else if (known(latestOdoM) && placed.length > 0 && kmpl) {
     // Only part fills so far: count from the first one, as if the tank was empty before it.
-    const addedMl = placed.reduce((sum, l) => sum + l.qty_ml, 0);
-    const drivenM = Math.max(0, latestOdoM - placed[0].pos);
-    estFuelMl = Math.max(0, addedMl - Math.round((drivenM / activeMileageKmpl)));
+    estFuelMl = Math.max(0, leftFrom(0, placed[0].pos, placed));
     estBasis = "part_fills_only";
   }
 
   if (estFuelMl !== null) {
-    if (estFuelMl < 0 || (tankCapMl && estFuelMl > tankCapMl * 1.15)) {
-      needsCheck = true;
-    }
+    if (estFuelMl < 0) needsCheck = true;
     const clampedMl = Math.max(0, tankCapMl ? Math.min(tankCapMl, estFuelMl) : estFuelMl);
     estFuelMl = clampedMl;
     if (activeMileageKmpl && activeMileageKmpl > 0) {
@@ -596,7 +770,7 @@ function computeJobEconomics(input, mileageKmpl, fuelPricePaise) {
   };
 }
 
-function haversineM(lat1, lng1, lat2, lng2) {
+export function haversineM(lat1, lng1, lat2, lng2) {
   const R = 6371000;
   const toRad = (d) => (d * Math.PI) / 180;
   const dLat = toRad(lat2 - lat1);
@@ -642,7 +816,7 @@ async function pastTrips(env) {
   const since = new Date(Date.now() - 183 * 864e5).toISOString();
   const { results } = await env.DB.prepare(`SELECT id, start_at, start_place, end_place, distance_m, elapsed_sec, moving_sec, idle_sec,
     start_lat, start_lng, end_lat, end_lng, substr(track_polyline, 1, 24) AS head
-    FROM rides WHERE status != 'open' AND end_lat IS NOT NULL AND distance_m >= 300 AND start_at >= ? ORDER BY start_at DESC LIMIT 800`).bind(since).all();
+    FROM rides WHERE status != 'open' AND rider_name IS NULL AND end_lat IS NOT NULL AND distance_m >= 300 AND start_at >= ? ORDER BY start_at DESC LIMIT 800`).bind(since).all();
   return (results || []).flatMap((r) => {
     const from = r.start_lat !== null ? { lat: r.start_lat, lng: r.start_lng } : firstPoint(r.head);
     return from ? [{ ...r, from, to: { lat: r.end_lat, lng: r.end_lng }, ...clockOf(r.start_at) }] : [];
@@ -718,19 +892,26 @@ function cleanStats(v) {
   return JSON.stringify({ max_kmh: speed(v.max_kmh), slow_kmh: speed(v.slow_kmh), stops: Math.min(999, Math.max(0, Math.round(parseNum(v.stops) || 0))), profile });
 }
 
+/** Counted in one step, so requests at the same moment cannot slip past each other. */
 export async function checkRateLimit(env, bucketKey, maxRequests, windowSeconds = 60) {
-  const now = Date.now();
-  const row = await env.DB.prepare("SELECT window_start, count FROM rate_limits WHERE bucket_key = ?").bind(bucketKey).first();
-  if (!row || (now - new Date(row.window_start).getTime()) > windowSeconds * 1000) {
-    await env.DB.prepare("INSERT OR REPLACE INTO rate_limits (bucket_key, window_start, count) VALUES (?, ?, 1)")
-      .bind(bucketKey, new Date(now).toISOString()).run();
-    return { allowed: true, remaining: maxRequests - 1 };
-  }
-  if (row.count >= maxRequests) {
-    return { allowed: false, remaining: 0 };
-  }
-  await env.DB.prepare("UPDATE rate_limits SET count = count + 1 WHERE bucket_key = ?").bind(bucketKey).run();
-  return { allowed: true, remaining: maxRequests - row.count - 1 };
+  const now = new Date().toISOString();
+  const since = new Date(Date.now() - windowSeconds * 1000).toISOString();
+  const { count } = await env.DB.prepare(`INSERT INTO rate_limits (bucket_key, window_start, count) VALUES (?1, ?2, 1)
+    ON CONFLICT (bucket_key) DO UPDATE SET count = CASE WHEN window_start < ?3 THEN 1 ELSE count + 1 END,
+      window_start = CASE WHEN window_start < ?3 THEN ?2 ELSE window_start END RETURNING count`).bind(bucketKey, now, since).first();
+  return { allowed: count <= maxRequests, remaining: Math.max(0, maxRequests - count) };
+}
+
+/** What a file really is, whatever it is called. Null when it is nothing that belongs here. */
+export function fileKind(buffer) {
+  const b = new Uint8Array(buffer.slice(0, 16));
+  const text = String.fromCharCode(...b);
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return ["image/jpeg", "jpg"];
+  if (text.startsWith("\x89PNG\r\n\x1a\n")) return ["image/png", "png"];
+  if (text.startsWith("RIFF") && text.slice(8, 12) === "WEBP") return ["image/webp", "webp"];
+  if (text.startsWith("%PDF-")) return ["application/pdf", "pdf"];
+  if (text.slice(4, 8) === "ftyp" && /^(heic|heix|hevc|heif|mif1|msf1)/.test(text.slice(8, 12))) return ["image/heic", "heic"];
+  return null;
 }
 
 function evaluateDocStatus(doc, today) {
@@ -789,6 +970,115 @@ function evaluateServiceStatus(svc, currentOdoM, today) {
 function shareLeft(pairs) {
   const known = pairs.filter(([left, every]) => left != null && every > 0).map(([left, every]) => Math.min(1, Math.max(0, left / every)));
   return known.length ? Math.min(...known) : null;
+}
+
+/**
+ * What comes due in the next thirteen months, so that the phone can remind of it by itself
+ * while My Bike is closed. A service counted in kilometres gets the day it is likely reached.
+ */
+async function buildUpcoming(env) {
+  const today = todayIst(), day = (n) => new Date(Date.parse(`${today}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10), last = day(395), out = [];
+  const { results: bikes } = await env.DB.prepare("SELECT * FROM bikes WHERE is_active = 1 ORDER BY created_at ASC").all();
+  for (const bike of bikes || []) {
+    const { results: papers } = await env.DB.prepare("SELECT id, title, expiry_date FROM documents WHERE bike_id = ? AND is_current = 1 AND expiry_status = 'known' AND expiry_date BETWEEN ? AND ?").bind(bike.id, today, last).all();
+    for (const d of papers || []) out.push({ id: d.id, kind: "document", title: d.title, bike_name: bike.name, date: d.expiry_date, about: false });
+    const { results: services } = await env.DB.prepare("SELECT * FROM service_schedules WHERE bike_id = ? AND status != 'completed'").bind(bike.id).all();
+    if (!services?.length) continue;
+    const odoM = await getCurrentOdoM(env, bike, await getLatestReading(env, bike.id));
+    const ridden = await env.DB.prepare("SELECT COALESCE(SUM(distance_m), 0) AS m, MIN(business_date) AS since FROM rides WHERE bike_id = ? AND status != 'open' AND business_date >= ?").bind(bike.id, day(-60)).first();
+    const perDay = ridden.since ? ridden.m / 1000 / Math.max(7, diffDays(ridden.since, today) + 1) : 0;
+    for (const s of services) {
+      const ev = evaluateServiceStatus(s, odoM, today);
+      const byKm = ev.km_left !== null && ev.km_left >= 0 && perDay >= 1 ? day(Math.min(9999, Math.ceil(ev.km_left / perDay))) : null;
+      const date = [s.due_date, byKm].filter(Boolean).sort()[0];
+      if (!date || date < today || date > last || (s.status === "snoozed" && s.snoozed_until > date)) continue;
+      out.push({ id: s.id, kind: "service", title: s.title, bike_name: bike.name, date, about: date === byKm && date !== s.due_date });
+    }
+  }
+  return out.sort((a, b) => a.date.localeCompare(b.date)).slice(0, 40);
+}
+
+/** A trip that nobody started. With `track`, a journey the phone followed by itself, it has its time and way too. */
+async function addRide(env, body, track = null) {
+  const bike = body.bike_id ? await env.DB.prepare("SELECT * FROM bikes WHERE id = ?").bind(body.bike_id).first() : null;
+  if (!bike) return { error: "Bike not found.", status: 404 };
+  const m = kmToM(body.distance_km);
+  if (!(m >= 50 && m <= 3000e3)) return { error: "Enter how many kilometres it was." };
+  const at = body.at ? new Date(body.at) : new Date();
+  if (Number.isNaN(at.getTime()) || at.getTime() > Date.now() + 10 * 60e3 || at.getUTCFullYear() < 2000) return { error: "Choose a day that has been." };
+  const ts = nowIso(), start = at.toISOString(), id = uid("ride");
+  const clientId = body.client_id ? String(body.client_id).trim().slice(0, 100) : null;
+  const text = (v) => String(v ?? "").trim().slice(0, 300) || null;
+  const logs = (await env.DB.prepare("SELECT * FROM fuel_logs WHERE bike_id = ? ORDER BY filled_at DESC").bind(bike.id).all()).results || [];
+  const fa = computeFuelAnalytics(bike, logs, null), rate = rateAt(logs, bike, start);
+  const fuel = computeFuelForDistance(m, fa.active_mileage_kmpl, rate);
+  const latest = await getLatestReading(env, bike.id);
+  const stmts = [env.DB.prepare(`INSERT INTO rides (
+      id, bike_id, owner_id, client_ride_id, business_date, ride_purpose, distance_mode, start_at, start_place, end_place, end_time_known,
+      distance_m, distance_source, track_state, mileage_used_kmpl, fuel_price_used_paise, mileage_basis, est_fuel_ml, est_fuel_cost_paise,
+      status, close_method, stops_json, note, version, created_at, updated_at
+    ) VALUES (?, ?, 'owner', ?, ?, ?, 'gps_only', ?, ?, ?, 0, ?, 'manual_review', 'closed', ?, ?, ?, ?, ?, 'closed', 'added_later', '[]', ?, 1, ?, ?)`).bind(
+    id, bike.id, clientId, toIstDateStr(start), ["personal", "rapido", "other_work"].includes(body.ride_purpose) ? body.ride_purpose : "personal",
+    start, text(body.start_place), text(body.end_place), m, fa.active_mileage_kmpl ?? null, rate, fa.mileage_basis, fuel.est_fuel_ml, fuel.est_fuel_cost_paise,
+    text(body.note), ts, ts)];
+  // It was ridden before the fills that came after it, so those stand that much further on.
+  if (!latest || start >= latest.reading_at) stmts.push(moveFills(env, bike.id, start, m));
+  if (track) stmts.push(env.DB.prepare(`UPDATE rides SET end_at = ?, end_time_known = 1, start_lat = ?, start_lng = ?, end_lat = ?, end_lng = ?, elapsed_sec = ?, moving_sec = ?,
+    track_polyline = ?, gps_distance_m = distance_m, distance_source = 'gps', close_method = 'by_itself' WHERE id = ?`).bind(
+    track.end_at, track.start_lat, track.start_lng, track.end_lat, track.end_lng, Math.round((Date.parse(track.end_at) - Date.parse(track.start_at)) / 1000), track.moving_sec, track.track_polyline, id));
+  await env.DB.batch(stmts);
+  const ride = await env.DB.prepare("SELECT * FROM rides WHERE id = ?").bind(id).first();
+  ride.trip_no = await getTripNo(env, ride);
+  return { ride, distance_m: m };
+}
+
+/** Takes a trip away, with everything that is only about it. */
+async function removeRide(env, ride) {
+  const rideId = ride.id;
+  const chunks = (await env.DB.prepare("SELECT object_key FROM route_traces WHERE ride_id = ?").bind(rideId).all()).results || [];
+  for (const c of chunks) await env.MEDIA.delete(c.object_key);
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM route_traces WHERE ride_id = ?").bind(rideId),
+    env.DB.prepare("DELETE FROM ride_jobs WHERE ride_id = ?").bind(rideId),
+    // Money already spent or received stays; it just no longer belongs to a trip.
+    env.DB.prepare("UPDATE ride_expenses SET ride_id = NULL WHERE ride_id = ?").bind(rideId),
+    env.DB.prepare("UPDATE income_entries SET ride_id = NULL WHERE ride_id = ?").bind(rideId),
+    env.DB.prepare("UPDATE fuel_logs SET ride_id = NULL WHERE ride_id = ?").bind(rideId),
+    ...endingOf(env.DB, rideId, nowIso()),
+    ...(["added_later", "by_itself"].includes(ride.close_method) && await countsNow(env, ride) ? [moveFills(env, ride.bike_id, ride.start_at, -(ride.distance_m || 0))] : []),
+    env.DB.prepare("DELETE FROM rides WHERE id = ?").bind(rideId),
+  ]);
+  await logAudit(env, "ride", rideId, "delete", { ...ride, track_polyline: undefined, planned_polyline: undefined }, null, "Deleted in app");
+}
+
+/** Shorter than this a tank says little about the bike. */
+const TANK_SAYS_M = 80000;
+
+/**
+ * The newest full tank against the ones before it: { now, usual } when it took clearly more
+ * petrol than usual. Two of those before are needed, and it has to be a recent one.
+ */
+export function mileageDrop(cycles, today) {
+  const good = (cycles || []).filter((c) => c.distance_m >= TANK_SAYS_M && c.mileage_kmpl > 5 && c.mileage_kmpl < 150), last = good.at(-1);
+  if (good.length < 3 || last !== cycles.at(-1) || diffDays(last.end_date, today) > 45) return null;
+  const before = good.slice(0, -1).slice(-6).map((c) => c.mileage_kmpl).sort((a, b) => a - b), mid = before.length >> 1;
+  const usual = before.length % 2 ? before[mid] : (before[mid - 1] + before[mid]) / 2;
+  return last.mileage_kmpl <= usual * 0.85 ? { now: Math.round(last.mileage_kmpl), usual: Math.round(usual), since: last.end_date } : null;
+}
+
+/**
+ * Things worth a word that are nobody's appointment. Versions of the app before 3.13 do not know
+ * them, so they are not among the alerts.
+ */
+function signsOf(bike, fuelPaise, month, cycles, today) {
+  const out = [], budget = bike.fuel_budget_paise, base = { bike_id: bike.id, bike_name: bike.name };
+  if (budget > 0 && fuelPaise >= budget * 0.8) {
+    const over = fuelPaise > budget;
+    out.push({ ...base, id: `budget_${bike.id}_${month}`, kind: "budget", severity: over ? "error" : "warning", used_paise: fuelPaise, budget_paise: budget });
+  }
+  const drop = mileageDrop(cycles, today);
+  if (drop) out.push({ ...base, id: `mileage_${bike.id}_${drop.since}`, kind: "mileage", severity: "warning", now_kmpl: drop.now, usual_kmpl: drop.usual, since: drop.since });
+  return out;
 }
 
 async function buildAlerts(env, filterBikeId = null) {
@@ -894,7 +1184,22 @@ const INTEGRATION_DEFS = {
   google_routes: { label: "Google Routes API", envFallback: "GOOGLE_ROUTES_API_KEY", defaultModel: null, requiresApkRebuild: false },
   google_places: { label: "Google Places API", envFallback: "GOOGLE_PLACES_API_KEY", defaultModel: null, requiresApkRebuild: false },
   google_geocoding: { label: "Google Geocoding API", envFallback: "GOOGLE_GEOCODING_API_KEY", defaultModel: null, requiresApkRebuild: false },
+  // Made of several parts, kept together as one secret. Only the Super Admin's pages ask for them.
+  // Live and test keys next to each other: trying something out never cuts off those who pay.
+  cashfree: { label: "Cashfree payments", parts: ["client_id", "client_secret", "mode"], mode: "live", defaultModel: null, requiresApkRebuild: false },
+  cashfree_test: { label: "Cashfree test payments", parts: ["client_id", "client_secret", "mode"], mode: "sandbox", defaultModel: null, requiresApkRebuild: false },
+  cloudflare_analytics: { label: "Cloudflare usage", parts: ["account_id", "token"], defaultModel: null, requiresApkRebuild: false },
+  anthropic_admin: { label: "Claude costs", parts: ["token", "workspace_id"], optional: ["workspace_id"], defaultModel: null, requiresApkRebuild: false },
 };
+
+/** The parts of a secret from a request: {raw, masked} or {error}. */
+function readParts(def, body) {
+  const v = Object.fromEntries(def.parts.map((k) => [k, String(body[k] ?? "").trim()]));
+  if (def.parts.some((k) => !v[k] && !def.optional?.includes(k))) return { error: "Fill in every part." };
+  if (Object.values(v).some((x) => x.length > 400 || /[\s"\\]/.test(x))) return { error: "That does not look like a key." };
+  if (def.mode && v.mode !== def.mode) return { error: "Choose test or live." };
+  return { raw: JSON.stringify(v), masked: v.mode ? `${v.mode === "live" ? "Live" : "Test"} ${maskApiKey(v.client_id)}` : maskApiKey(v.token) };
+}
 
 /** A stored model that is no longer offered falls back to the default. */
 function claudeModel(id) {
@@ -967,6 +1272,18 @@ async function decryptSecret(env, encryptedB64, ivB64) {
   }
 }
 
+/** The keys are kept with the records of the account that was here first. */
+export const withKeys = (env) => ({
+  ...env,
+  ownerKeys: async () => {
+    const owner = await env.DB.prepare("SELECT id FROM users WHERE legacy = 1").first();
+    if (!owner) return [];
+    const res = await env.USERS.get(env.USERS.idFromName(owner.id)).fetch(new Request("https://bike-api/internal/keys", { headers: { "X-Internal-User": owner.id } }));
+    if (!res.ok) throw new Error("The keys could not be read.");
+    return res.json();
+  },
+});
+
 async function getIntegrationRow(env, id) {
   // Everyone else uses the owner's keys, without ever seeing them.
   if (env.ownerKeys) return (await env.ownerKeys()).find((r) => r.id === id) ?? null;
@@ -977,16 +1294,17 @@ async function getIntegrationRow(env, id) {
   }
 }
 
-async function getIntegrationSecret(env, id) {
+/** With [evenOff] a key that is switched off is read as well. */
+export async function getIntegrationSecret(env, id, evenOff = false) {
   const def = INTEGRATION_DEFS[id];
   if (!def) return { key: null, enabled: false, row: null, source: "none" };
   const row = await getIntegrationRow(env, id);
-  if (row && row.enabled === 0) return { key: null, enabled: false, row, source: "disabled" };
+  if (row && row.enabled === 0 && !evenOff) return { key: null, enabled: false, row, source: "disabled" };
   if (row && row.encrypted_key_b64 && row.iv_b64) {
     const dec = await decryptSecret(env, row.encrypted_key_b64, row.iv_b64);
-    if (dec) return { key: dec, enabled: true, row, source: "vault" };
+    if (dec) return { key: dec, enabled: row.enabled !== 0, row, source: "vault" };
   }
-  const envKey = env[def.envFallback];
+  const envKey = def.envFallback && env[def.envFallback];
   if (envKey && String(envKey).trim().length > 0) {
     return { key: String(envKey).trim(), enabled: true, row, source: "env" };
   }
@@ -1064,6 +1382,17 @@ async function probeIntegrationKey(id, apiKey, modelId) {
       if (resp.ok) return { ok: true, status: "connected", error: null };
       return { ok: false, status: resp.status === 403 ? "invalid" : "error", error: `Places API returned HTTP ${resp.status}.` };
     }
+    if (INTEGRATION_DEFS[id]?.parts) {
+      const c = safeJsonParse(apiKey, {});
+      const [resp, name] = id.startsWith("cashfree")
+        // Asks for something that is not there: with good keys the answer is "not found".
+        ? [await fetch(`https://${c.mode === "live" ? "api" : "sandbox"}.cashfree.com/pg/subscriptions/my-bike-check`, { headers: { "x-api-version": "2026-01-01", "x-client-id": c.client_id, "x-client-secret": c.client_secret } }), "Cashfree"]
+        : id === "cloudflare_analytics"
+          ? [await fetch("https://api.cloudflare.com/client/v4/graphql", { method: "POST", headers: { Authorization: `Bearer ${c.token}`, "Content-Type": "application/json" }, body: JSON.stringify({ query: `{ viewer { accounts(filter: { accountTag: "${c.account_id.replace(/[^0-9a-f]/gi, "")}" }) { workersInvocationsAdaptive(limit: 1, filter: { date_geq: "${todayIst()}" }) { sum { requests } } } } }` }) }), "Cloudflare"]
+          : [await fetch(`https://api.anthropic.com/v1/organizations/analytics/cost?starting_at=${todayIst().slice(0, 7)}-01T00:00:00Z&limit=1`, { headers: { "x-api-key": c.token, "anthropic-version": "2026-10-21", "anthropic-beta": "analytics-usage-cost-2026-08-24" } }), "Claude"];
+      const wrong = id === "cloudflare_analytics" ? !(await resp.json().catch(() => null))?.data?.viewer?.accounts?.length : id.startsWith("cashfree") ? ![200, 400, 404].includes(resp.status) : !resp.ok;
+      return wrong ? { ok: false, status: "invalid", error: `${name} did not accept this (HTTP ${resp.status}).` } : { ok: true, status: "connected", error: null };
+    }
     return { ok: false, status: "error", error: "Unknown integration." };
   } catch (e) {
     return { ok: false, status: "error", error: `Connection test failed: ${String(e?.message || e).slice(0, 100)}` };
@@ -1086,9 +1415,10 @@ export async function getAiQuota(env) {
   const dateRow = await env.DB.prepare("SELECT value FROM app_config WHERE key = 'ai_used_date'").first();
   const usedRow = await env.DB.prepare("SELECT value FROM app_config WHERE key = 'ai_used_today'").first();
   // The owner pays, so the owner is not held back; every other person has a share per day.
-  const limit = env.ownerKeys ? GUEST_DAILY_AI : Number(limitRow?.value || 500);
+  const share = env.limits?.ai_per_user_day ?? GUEST_DAILY_AI;
+  const limit = env.ownerKeys ? share : Number(limitRow?.value || 500);
   const used = dateRow?.value === today ? Number(usedRow?.value || 0) : 0;
-  const monthlyLimit = env.ownerKeys ? GUEST_DAILY_AI * 31 : row?.monthly_limit ?? 500;
+  const monthlyLimit = env.ownerKeys ? share * 31 : row?.monthly_limit ?? 500;
   const monthlyUsed = env.ownerKeys
     ? (await env.DB.prepare("SELECT COUNT(*) AS n FROM ai_usage_logs WHERE month = ?").bind(month).first()).n
     : (row?.usage_month === month) ? (row?.used_this_month ?? 0) : 0;
@@ -1120,7 +1450,7 @@ export async function bumpAiQuota(env, today, prevUsed, feature = "ocr", modelId
   try {
     stmts.push(
       env.DB.prepare("INSERT INTO ai_usage_logs (id, month, feature, model_id, status, est_input_tokens, est_output_tokens, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-        .bind(uid("aiu"), month, feature, modelId, ok ? "ok" : "error", 450, 180, ts)
+        .bind(uid("aiu"), month, feature, modelId, ok ? "ok" : "error", ...(env.tokens ?? [0, 0]), ts)
     );
     stmts.push(
       env.DB.prepare(`UPDATE integrations SET
@@ -1142,6 +1472,9 @@ export async function askClaude(env, body) {
   const res = await postClaude(resolved.key, { model, ...body });
   const data = await res.json().catch(() => null);
   if (!res.ok || !data) throw new ClaudeError(res.status, String(data?.error?.message || "").slice(0, 180));
+  // Counted by the model that answered: a declined request may have gone to another one.
+  countClaude(env.meter, { ...data, model: data.model || model });
+  env.tokens = [Number(data.usage?.input_tokens || 0) + (env.tokens?.[0] || 0), Number(data.usage?.output_tokens || 0) + (env.tokens?.[1] || 0)];
   return { ...data, model };
 }
 
@@ -1315,6 +1648,28 @@ function parseVoiceLocally(rawText) {
 
 // ---------- Requests of one signed-in person, inside their own database ----------
 export async function handleUserRequest(request, env) {
+  const path = new URL(request.url).pathname;
+  if (!["POST", "PUT", "PATCH"].includes(request.method.toUpperCase()) || !LEDGER.test(path)) return respond(request, env);
+  try {
+    return await once(request, env, path, (again) => respond(again, env, true));
+  } catch (err) {
+    return failed(path, request.method, err);
+  }
+}
+
+function failed(path, method, err) {
+  if (err instanceof ClaudeError) {
+    logEvent("claude_error", { path, status: err.status });
+    return errRes(err.userMessage, 502);
+  }
+  if (err instanceof SyntaxError) return errRes("Invalid request.");
+  if (err instanceof RangeError && err.message === "too large") return errRes("That is too large.", 413);
+  logEvent("worker_error", { path, method, error: String(err?.message || err).slice(0, 160) });
+  return errRes("Internal server error. Please try again.", 500);
+}
+
+/** [strict]: a failure is passed on, so that nothing of the change is kept. */
+async function respond(request, env, strict = false) {
     const url = new URL(request.url);
     const path = url.pathname;
     const method = request.method.toUpperCase();
@@ -1322,14 +1677,8 @@ export async function handleUserRequest(request, env) {
     env.part ??= (_name, _deps, make) => make();
 
     try {
-      const idemKey = request.headers.get("X-Idempotency-Key");
-      if (["POST", "PUT", "PATCH"].includes(method) && idemKey) {
-        const replay = await checkIdempotency(env, idemKey);
-        if (replay) return replay;
-      }
-
       if (path === "/api/sufi" || path.startsWith("/api/sufi/")) return await handleSufi(request, env, path, method);
-      if (env.ownerKeys && (path.startsWith("/api/integrations") || path === "/api/ai/settings")) {
+      if ((env.ownerKeys || env.admin === false) && (path.startsWith("/api/integrations") || path === "/api/ai/settings")) {
         return errRes("Only the owner of My Bike can see or change API keys.", 403);
       }
 
@@ -1373,7 +1722,7 @@ export async function handleUserRequest(request, env) {
       // ---------- Private R2 Media ----------
       if (path === "/api/media/upload" && method === "POST") {
         const ct = request.headers.get("Content-Type") || "";
-        let fileBuf, mimeType = "image/jpeg", category = "other", bikeId = null;
+        let fileBuf, mimeType = "image/jpeg", category = "other", bikeId = null, uploadId = null;
         if (ct.includes("multipart/form-data")) {
           const form = await request.formData();
           const file = form.get("file");
@@ -1381,6 +1730,7 @@ export async function handleUserRequest(request, env) {
           mimeType = file.type || "image/jpeg";
           category = String(form.get("category") || "other");
           bikeId = form.get("bike_id") ? String(form.get("bike_id")) : null;
+          uploadId = form.get("upload_id");
           fileBuf = await file.arrayBuffer();
         } else {
           const body = await request.json();
@@ -1388,6 +1738,7 @@ export async function handleUserRequest(request, env) {
           mimeType = body.mime_type || "image/jpeg";
           category = body.category || "other";
           bikeId = body.bike_id || null;
+          uploadId = body.upload_id;
           const b64 = body.data_base64.includes(",") ? body.data_base64.split(",")[1] : body.data_base64;
           const bin = atob(b64);
           const arr = new Uint8Array(bin.length);
@@ -1395,12 +1746,18 @@ export async function handleUserRequest(request, env) {
           fileBuf = arr.buffer;
         }
         if (fileBuf.byteLength > MAX_MEDIA_BYTES) return errRes("File must be smaller than 10 MB.", 413);
-        const ext = mimeType.includes("pdf") ? "pdf" : mimeType.includes("png") ? "png" : mimeType.includes("webp") ? "webp" : "jpg";
+        if (!fileBuf.byteLength) return errRes("File data is empty.");
+        const kind = fileKind(fileBuf);
+        if (!kind) return errRes("Only photos and PDF files can be saved.", 415);
+        const ext = kind[1];
+        mimeType = kind[0];
         const safeCat = category.replace(/[^a-z_]/gi, "").toLowerCase() || "other";
-        const key = `${safeCat}/${crypto.randomUUID()}.${ext}`;
+        // A photo sent again after a lost answer replaces itself.
+        const id = /^[0-9a-f-]{36}$/i.test(uploadId || "") ? String(uploadId).toLowerCase() : crypto.randomUUID();
+        const key = `${safeCat}/${id}.${ext}`;
         await env.MEDIA.put(key, fileBuf, { httpMetadata: { contentType: mimeType } });
         await env.DB.prepare(
-          "INSERT INTO media_files (key, bike_id, category, mime_type, size_bytes, created_at) VALUES (?, ?, ?, ?, ?, ?)"
+          "INSERT OR REPLACE INTO media_files (key, bike_id, category, mime_type, size_bytes, created_at) VALUES (?, ?, ?, ?, ?, ?)"
         ).bind(key, bikeId, safeCat, mimeType, fileBuf.byteLength, nowIso()).run();
         return jsonRes({ ok: true, key, mime_type: mimeType, size_bytes: fileBuf.byteLength }, 201);
       }
@@ -1414,6 +1771,9 @@ export async function handleUserRequest(request, env) {
         obj.writeHttpMetadata(headers);
         headers.set("Cache-Control", "private, max-age=3600");
         headers.set("X-Content-Type-Options", "nosniff");
+        // Opened by itself it can neither run nor load anything.
+        headers.set("Content-Security-Policy", "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox");
+        headers.set("Cross-Origin-Resource-Policy", "same-origin");
         return new Response(obj.body, { headers });
       }
 
@@ -1423,6 +1783,8 @@ export async function handleUserRequest(request, env) {
         const month = todayIst().slice(0, 7);
         const out = [];
         for (const [id, def] of Object.entries(INTEGRATION_DEFS)) {
+          // Earlier app versions know only keys of one piece.
+          if (def.parts && !url.searchParams.has("all")) continue;
           const row = await getIntegrationRow(env, id);
           const envFallback = !!(env[def.envFallback] && String(env[def.envFallback]).trim().length > 0);
           const hasVaultKey = !!(row && row.encrypted_key_b64 && row.iv_b64);
@@ -1435,6 +1797,7 @@ export async function handleUserRequest(request, env) {
           out.push({
             id,
             label: def.label,
+            parts: def.parts,
             configured,
             source: hasVaultKey ? "vault" : (envFallback ? "worker_secret" : "none"),
             masked_key: row?.masked_key || (envFallback ? maskApiKey(env[def.envFallback]) : null),
@@ -1503,8 +1866,9 @@ export async function handleUserRequest(request, env) {
           }, 503);
         }
         const body = await request.json();
-        const rawKey = String(body.api_key || "").trim();
-        const fmtErr = validateKeyFormat(id, rawKey);
+        const given = def.parts ? readParts(def, body) : null;
+        const rawKey = given ? given.raw ?? "" : String(body.api_key || "").trim();
+        const fmtErr = given ? given.error : validateKeyFormat(id, rawKey);
         if (fmtErr) return errRes(fmtErr, 400);
 
         const modelId = id === "anthropic" ? claudeModel(body.model_id) : null;
@@ -1525,7 +1889,7 @@ export async function handleUserRequest(request, env) {
         }
 
         const enc = await encryptSecret(env, rawKey);
-        const masked = maskApiKey(rawKey);
+        const masked = given?.masked ?? maskApiKey(rawKey);
         const ts = nowIso();
         const existing = await getIntegrationRow(env, id);
         await env.DB.prepare(`INSERT OR REPLACE INTO integrations (
@@ -1636,6 +2000,8 @@ export async function handleUserRequest(request, env) {
         }
         const body = await request.json();
         const task = body.task || "meter"; // a key of OCR_TASKS
+        const no = env.may?.(task === "document" ? "doc_scan" : "ocr");
+        if (no) return no;
         let mediaType = body.mime_type || "image/jpeg";
         let b64 = body.data_base64 || "";
         if (b64.includes(",")) {
@@ -1677,7 +2043,7 @@ export async function handleUserRequest(request, env) {
         const transcript = String(body.transcript || "").trim();
         if (!transcript) return errRes("Voice text is empty.");
         const q = await getAiQuota(env);
-        if (q.claude_configured && q.enabled && q.used < q.limit && q.used_this_month < q.monthly_limit) {
+        if (!body.without_ai && q.claude_configured && q.enabled && q.used < q.limit && q.used_this_month < q.monthly_limit) {
           try {
             const aiResp = await callClaude(
               env,
@@ -1835,8 +2201,35 @@ export async function handleUserRequest(request, env) {
         }
         await env.DB.batch(stmts);
         const resp = { ok: true, id, bike: await env.DB.prepare("SELECT * FROM bikes WHERE id = ?").bind(id).first() };
-        await saveIdempotency(env, idemKey, resp, 201);
         return jsonRes(resp, 201);
+      }
+
+      // Where the bike was left, said by hand: the place itself, or only a word about it.
+      if (/^\/api\/bikes\/[^/]+\/parked$/.test(path) && method === "PUT") {
+        const id = path.split("/")[3], body = await request.json();
+        const bike = await env.DB.prepare("SELECT id, parked_json FROM bikes WHERE id = ?").bind(id).first();
+        if (!bike) return errRes("This bike is not in your account.", 404);
+        const lat = parseNum(body.lat), lng = parseNum(body.lng), at = new Date(body.at || Date.now());
+        if (lat === null || lng === null || Math.abs(lat) > 90 || Math.abs(lng) > 180) return errRes("Say where the bike is.");
+        if (Number.isNaN(at.getTime()) || at.getTime() > Date.now() + 6e5) return errRes("Check the time.");
+        const word = (v, n) => (typeof v === "string" && v.trim() ? v.trim().slice(0, n) : null);
+        const parked = { lat, lng, at: at.toISOString(), place: word(body.place, 160), note: word(body.note, 120) };
+        // What a phone without internet said late does not replace what is newer.
+        const was = safeJsonParse(bike.parked_json, null);
+        if (!was || was.at <= parked.at) {
+          await env.DB.prepare("UPDATE bikes SET parked_json = ?, updated_at = ? WHERE id = ?").bind(JSON.stringify(parked), nowIso(), id).run();
+        }
+        return jsonRes({ ok: true, parked: !was || was.at <= parked.at ? parked : was });
+      }
+
+      // What petrol may cost in a month; nothing takes the limit away.
+      if (/^\/api\/bikes\/[^/]+\/budget$/.test(path) && method === "PUT") {
+        const id = path.split("/")[3], { rs } = await request.json(), none = rs === null || rs === undefined || rs === "";
+        const paise = none ? null : rsToPaise(rs);
+        if (!none && !(paise >= 100 && paise <= 1e8)) return errRes("Enter an amount for a month.");
+        const r = await env.DB.prepare("UPDATE bikes SET fuel_budget_paise = ?, updated_at = ? WHERE id = ?").bind(paise, nowIso(), id).run();
+        if (!r.meta?.changes) return errRes("This bike is not in your account.", 404);
+        return jsonRes({ ok: true, fuel_budget_paise: paise });
       }
 
       if (path.startsWith("/api/bikes/") && method === "PUT") {
@@ -1892,11 +2285,14 @@ export async function handleUserRequest(request, env) {
       // ---------- Dashboard (Home / आज tab) ----------
       if (path === "/api/dashboard" && method === "GET") {
         const today = todayIst();
-        const [bikes, alerts, ai, conflicts] = await Promise.all([
+        const [bikes, alerts, ai, conflicts, upcoming, ask] = await Promise.all([
           env.part("bikes", ["*|bikes|*"], async () => (await env.DB.prepare("SELECT * FROM bikes WHERE is_active = 1 ORDER BY created_at ASC").all()).results || []),
           env.part("alerts", ALERT_DEPS, () => buildAlerts(env)),
           env.part("ai", ["-|config|*", "-|integrations|*", DAY], () => getAiQuota(env)),
           env.part("conflicts", ["-|conflicts|*"], async () => (await env.DB.prepare("SELECT COUNT(*) AS cnt FROM sync_conflicts WHERE resolved = 0").first())?.cnt || 0),
+          env.part("upcoming", ALERT_DEPS, () => buildUpcoming(env)),
+          env.part("ask", ["-|journeys|*"], () => openJourneys(env)),
+          env.part("thin", [DAY], () => thinJourneys(env, today)),
         ]);
         if (bikes.length === 0) {
           return jsonRes({ ok: true, bikes: [], selected_bike: null, alerts, alert_count: alerts.length, open_conflicts_count: conflicts, ai, today });
@@ -1914,27 +2310,29 @@ export async function handleUserRequest(request, env) {
           });
         const inMonth = (name, module, sql) => of(name, module, monthPrefix, `${sql} WHERE bike_id = ? AND ${DURING}`, { args: month });
 
-        const [place, todayRides, lastTrip, monthRides, monthFuel, monthMaint, monthJobs, todayJobs, monthIncome, todayIncome, monthOther,
+        const [place, todayRides, lastTrip, monthRides, monthFuel, monthMaint, monthJobs, todayJobs, monthIncome, todayIncome, monthOther, monthPapers,
           fuelLogs, life, recRides, recFuel, recBills] = await Promise.all([
-          env.part(`dash:place:${bike.id}`, [`${bike.id}|bikes|*`, `${bike.id}|readings|*`, `${bike.id}|rides|*`], async () => {
+          env.part(`dash:place:${bike.id}`, [`${bike.id}|bikes|*`, `${bike.id}|readings|*`, `${bike.id}|rides|*`, `${bike.id}|shares|*`], async () => {
             const latest = await getLatestReading(env, bike.id);
             const open = await getOpenRide(env, bike.id);
             return {
               latest, current: await getCurrentOdoM(env, bike, latest),
               open: open ? { ...open, trip_no: await getTripNo(env, open) } : null,
+              share: await shareOf(env.DB, bike.id),
             };
           }),
           of("today", "rides", monthPrefix, "SELECT * FROM rides WHERE bike_id = ? AND business_date = ? ORDER BY start_at DESC, id DESC", { all: true, args: [today], day: true })
             .then(tripRows),
-          of("last", "rides", "*", "SELECT id, business_date, end_place FROM rides WHERE bike_id = ? AND status != 'open' ORDER BY start_at DESC LIMIT 1"),
+          of("last", "rides", "*", "SELECT id, business_date, end_place, start_at, end_at, end_lat, end_lng FROM rides WHERE bike_id = ? AND status != 'open' ORDER BY start_at DESC LIMIT 1"),
           inMonth("m-rides", "rides", "SELECT COALESCE(SUM(CASE WHEN status != 'open' THEN distance_m END), 0) AS total_m, COUNT(CASE WHEN status != 'open' THEN 1 END) AS cnt FROM rides"),
           inMonth("m-fuel", "fuel", "SELECT COALESCE(SUM(amount_paise), 0) AS amt, COALESCE(SUM(qty_ml), 0) AS qty FROM fuel_logs"),
           inMonth("m-maint", "bills", "SELECT COALESCE(SUM(total_paise), 0) AS amt FROM maintenance_bills"),
-          inMonth("m-jobs", "jobs", "SELECT COALESCE(SUM(net_earnings_paise), 0) AS net_earn, COALESCE(SUM(net_receipts_paise), 0) AS net_rcpt FROM ride_jobs"),
+          inMonth("m-jobs", "jobs", "SELECT COALESCE(SUM(net_earnings_paise), 0) AS net_earn, COALESCE(SUM(net_receipts_paise), 0) AS net_rcpt, COALESCE(SUM(tolls_paise + parking_paise + other_cost_paise), 0) AS costs FROM ride_jobs"),
           of("t-jobs", "jobs", monthPrefix, "SELECT COALESCE(SUM(net_earnings_paise), 0) AS net_earn, COALESCE(SUM(net_receipts_paise), 0) AS net_rcpt FROM ride_jobs WHERE bike_id = ? AND business_date = ?", { args: [today], day: true }),
           inMonth("m-income", "income", "SELECT COALESCE(SUM(amount_paise), 0) AS p FROM income_entries"),
           of("t-income", "income", monthPrefix, "SELECT COALESCE(SUM(amount_paise), 0) AS p FROM income_entries WHERE bike_id = ? AND business_date = ?", { args: [today], day: true }),
           inMonth("m-other", "expenses", "SELECT COALESCE(SUM(amount_paise), 0) AS p FROM ride_expenses"),
+          of("m-papers", "documents", "*", PAPER_COSTS, { args: [`${monthPrefix}-01`, `${monthPrefix}-31`], day: true }),
           of("fuel", "fuel", "*", "SELECT * FROM fuel_logs WHERE bike_id = ? ORDER BY COALESCE(odo_m, -1) DESC, filled_at DESC", { all: true }),
           getLifetime(env, bike.id),
           of("r-rides", "rides", "*", "SELECT id, 'ride' AS kind, business_date, start_at AS ts, start_odo_m, end_odo_m, distance_m, gps_distance_m, distance_source, ride_purpose, start_place, end_place, status, close_method FROM rides WHERE bike_id = ? ORDER BY start_at DESC LIMIT 5", { all: true }),
@@ -1971,9 +2369,11 @@ export async function handleUserRequest(request, env) {
           // Whatever month is open in Trips.
           today_trips: todayRides,
           last_trip: lastTrip.id ? lastTrip : null,
+          parked: place.open ? null : parkedAt(bike, lastTrip),
           total_gps_m: totalGpsM,
           virtual_odo_m: virtualOdoM,
           open_ride: place.open,
+          share: place.share && { ...place.share, url: place.share.token && `${new URL(request.url).origin}/ride#${place.share.token}`, token: undefined },
           today_completed_m: todayCompletedM,
           today_ride_count: todayRides.length,
           today_est_fuel_paise: todayEstFuelPaise,
@@ -1986,7 +2386,7 @@ export async function handleUserRequest(request, env) {
             fuel_paise: monthFuel.amt,
             fuel_ml: monthFuel.qty,
             maint_paise: monthMaint.amt,
-            other_paise: monthOther.p,
+            other_paise: monthOther.p + monthPapers.p + monthJobs.costs,
             income_paise: monthJobs.net_rcpt + monthIncome.p,
             net_earnings_paise: monthJobs.net_earn,
             net_receipts_paise: monthJobs.net_rcpt,
@@ -1994,6 +2394,9 @@ export async function handleUserRequest(request, env) {
           fuel_analytics: fuelAnalytics,
           bike_alerts: bikeAlerts,
           alerts,
+          upcoming,
+          ask,
+          signs: signsOf(bike, monthFuel.amt, monthPrefix, fuelAnalytics.cycles, today),
           alert_count: alerts.length,
           open_conflicts_count: conflicts,
           recent_activity: activity,
@@ -2043,6 +2446,7 @@ export async function handleUserRequest(request, env) {
         const businessDate = body.business_date || toIstDateStr(ts);
         const openRide = await getOpenRide(env, bikeId);
         const mode = body.mode || "auto"; // auto | rollover | keep_open
+        if (openRide?.rider_name) return errRes(`${openRide.rider_name} has this vehicle now. End that trip first.`, 409, { shared: true });
 
         if (openRide && mode === "auto") {
           const prevDistM = (odoM !== null && openRide.start_odo_m !== null && openRide.start_odo_m !== undefined)
@@ -2085,7 +2489,6 @@ export async function handleUserRequest(request, env) {
           }
           if (stmts.length > 0) await env.DB.batch(stmts);
           const resp = { ok: true, mode: "keep_open", reading_id: readingId, ride: await env.DB.prepare("SELECT * FROM rides WHERE id = ?").bind(openRide.id).first() };
-          await saveIdempotency(env, idemKey, resp, 200);
           return jsonRes(resp);
         }
 
@@ -2146,8 +2549,21 @@ export async function handleUserRequest(request, env) {
           ride: newRide,
           unrecorded_gap_m: gapM,
         };
-        await saveIdempotency(env, idemKey, resp, 201);
         return jsonRes(resp, 201);
+      }
+
+      // A trip nobody started in the app: only how far it was. Petrol and its cost follow from that.
+      if (path === "/api/rides/add" && method === "POST") {
+        const made = await addRide(env, await request.json());
+        return made.error ? errRes(made.error, made.status) : jsonRes({ ok: true, ...made }, 201);
+      }
+
+      if (path.startsWith("/api/journeys")) {
+        const answer = await handleJourneys({
+          env, path, method, request, url, today: todayIst(),
+          tools: { json: jsonRes, error: errRes, uid, dayOf: toIstDateStr, addRide: (b, track) => addRide(env, b, track), removeRide: (r) => removeRide(env, r) },
+        });
+        if (answer) return answer;
       }
 
       if (path.match(/^\/api\/rides\/[^/]+$/) && method === "GET") {
@@ -2199,6 +2615,9 @@ export async function handleUserRequest(request, env) {
         }
         const body = await request.json();
         const bike = await env.DB.prepare("SELECT * FROM bikes WHERE id = ?").bind(ride.bike_id).first();
+        // Someone else had the vehicle: what their phone recorded counts, not this one.
+        const lent = await closingOf(env.DB, rideId, body.at || nowIso());
+        if (lent) Object.assign(body, lent.figures, body.distance_source === "manual_review" ? { distance_source: "manual_review" } : {});
         const hasOdoInput = body.odo_km !== undefined && body.odo_km !== null && String(body.odo_km).trim() !== "";
         const gpsDistM = body.gps_distance_m !== undefined && body.gps_distance_m !== null ? Math.max(0, Math.round(parseNum(body.gps_distance_m) ?? 0)) : ride.gps_distance_m;
 
@@ -2239,7 +2658,7 @@ export async function handleUserRequest(request, env) {
           distanceSource = "unknown";
         }
 
-        const fuelLogsRes = await env.DB.prepare("SELECT * FROM fuel_logs WHERE bike_id = ? ORDER BY filled_at DESC LIMIT 50").bind(ride.bike_id).all();
+        const fuelLogsRes = await env.DB.prepare("SELECT * FROM fuel_logs WHERE bike_id = ? ORDER BY filled_at DESC").bind(ride.bike_id).all();
         const fa = computeFuelAnalytics(bike || {}, fuelLogsRes.results || [], odoM);
         const rateThen = rateAt(fuelLogsRes.results || [], bike || {}, ride.start_at);
         const mileageUsed = parseNum(body.mileage_used_kmpl) ?? fa.active_mileage_kmpl;
@@ -2295,13 +2714,14 @@ export async function handleUserRequest(request, env) {
             ts, rideId
           )
         );
+        if (lent) stmts.push(...lent.after);
         await env.DB.batch(stmts);
         const updated = await env.DB.prepare("SELECT * FROM rides WHERE id = ?").bind(rideId).first();
+        await settleByTrip(env, updated);
         updated.trip_no = await getTripNo(env, updated);
         updated.stats = safeJsonParse(updated.stats_json, null);
         updated.usual = await usualFor(env, updated);
         const resp = { ok: true, ride: updated, distance_m: finalDistM, gps_distance_m: gpsDistM, odo_distance_m: odoDistM, distance_source: distanceSource };
-        await saveIdempotency(env, idemKey, resp, 200);
         return jsonRes(resp);
       }
 
@@ -2309,18 +2729,7 @@ export async function handleUserRequest(request, env) {
         const rideId = path.split("/")[3];
         const ride = await env.DB.prepare("SELECT * FROM rides WHERE id = ?").bind(rideId).first();
         if (!ride) return jsonRes({ ok: true });
-        const chunks = (await env.DB.prepare("SELECT object_key FROM route_traces WHERE ride_id = ?").bind(rideId).all()).results || [];
-        for (const c of chunks) await env.MEDIA.delete(c.object_key);
-        await env.DB.batch([
-          env.DB.prepare("DELETE FROM route_traces WHERE ride_id = ?").bind(rideId),
-          env.DB.prepare("DELETE FROM ride_jobs WHERE ride_id = ?").bind(rideId),
-          // Money already spent or received stays; it just no longer belongs to a trip.
-          env.DB.prepare("UPDATE ride_expenses SET ride_id = NULL WHERE ride_id = ?").bind(rideId),
-          env.DB.prepare("UPDATE income_entries SET ride_id = NULL WHERE ride_id = ?").bind(rideId),
-          env.DB.prepare("UPDATE fuel_logs SET ride_id = NULL WHERE ride_id = ?").bind(rideId),
-          env.DB.prepare("DELETE FROM rides WHERE id = ?").bind(rideId),
-        ]);
-        await logAudit(env, "ride", rideId, "delete", { ...ride, track_polyline: undefined, planned_polyline: undefined }, null, "Deleted in app");
+        await removeRide(env, ride);
         return jsonRes({ ok: true });
       }
 
@@ -2471,7 +2880,7 @@ export async function handleUserRequest(request, env) {
           if (dup) return jsonRes({ ok: true, id: dup.id, job: dup, idempotent_replay: true }, 200);
         }
         const bike = await env.DB.prepare("SELECT * FROM bikes WHERE id = ?").bind(ride.bike_id).first();
-        const fuelLogs = await env.DB.prepare("SELECT * FROM fuel_logs WHERE bike_id = ? ORDER BY filled_at DESC LIMIT 50").bind(ride.bike_id).all();
+        const fuelLogs = await env.DB.prepare("SELECT * FROM fuel_logs WHERE bike_id = ? ORDER BY filled_at DESC").bind(ride.bike_id).all();
         const fa = computeFuelAnalytics(bike || {}, fuelLogs.results || [], ride.end_odo_m ?? ride.start_odo_m);
 
         const mileageUsed = parseNum(body.mileage_used_kmpl) ?? ride.mileage_used_kmpl ?? fa.active_mileage_kmpl;
@@ -2541,7 +2950,6 @@ export async function handleUserRequest(request, env) {
         const created = await env.DB.prepare("SELECT * FROM ride_jobs WHERE id = ?").bind(jobId).first();
         const exceedsRide = ride.distance_m !== null && ride.distance_m !== undefined && (sumJobs?.work_m || 0) > ride.distance_m;
         const resp = { ok: true, id: jobId, job: created, economics: econ, exceeds_ride_distance: exceedsRide };
-        await saveIdempotency(env, idemKey, resp, 201);
         return jsonRes(resp, 201);
       }
 
@@ -2567,6 +2975,8 @@ export async function handleUserRequest(request, env) {
         const body = await request.json();
         const amountPaise = body.amount_paise !== undefined ? Math.round(parseNum(body.amount_paise) ?? 0) : (rsToPaise(body.amount) ?? 0);
         if (!amountPaise || amountPaise <= 0) return errRes("Expense amount must be greater than zero.");
+        const dup = body.client_id ? await env.DB.prepare("SELECT * FROM ride_expenses WHERE client_id = ?").bind(body.client_id).first() : null;
+        if (dup) return jsonRes({ ok: true, id: dup.id, expense: dup, idempotent_replay: true });
         const id = uid("exp");
         const ts = nowIso();
         await env.DB.prepare(`INSERT INTO ride_expenses (
@@ -2585,19 +2995,27 @@ export async function handleUserRequest(request, env) {
         return jsonRes({ ok: true });
       }
 
-      // ---------- History (Trips / नोंदी tab) ----------
+      // ---------- Trips of a month, a page at a time, with the figures of the whole month ----------
+      if (path === "/api/history" && method === "GET" && url.searchParams.has("page")) {
+        const bikeId = url.searchParams.get("bike_id") || "";
+        const month = url.searchParams.get("month") || todayIst().slice(0, 7);
+        return jsonRes({ ok: true, month, ...(await tripPage(env, bikeId, month, url.searchParams.get("page"), url.searchParams.get("after"))) });
+      }
+
+      // ---------- History as earlier app versions read it: everything of a month ----------
       if (path === "/api/history" && method === "GET") {
         const bikeId = url.searchParams.get("bike_id");
         const month = url.searchParams.get("month") || "";
         const where = [bikeId && "bike_id = ?", month && DURING].filter(Boolean).join(" AND ") || "1=1";
         const args = [...(bikeId ? [bikeId] : []), ...(month ? during(month) : [])];
+        const most = (n) => (month ? "" : ` LIMIT ${n}`);
         const list = (table, module, sql) => env.part(`days:${module}:${bikeId || "*"}:${month}`, [`${bikeId || "*"}|${module}|${month || "*"}`],
           async () => (await env.DB.prepare(`SELECT * FROM ${table} WHERE ${where} ORDER BY business_date DESC, ${sql}`).bind(...args).all()).results || []);
         const [rides, fuel, bills, expenses] = await Promise.all([
-          list("rides", "rides", "start_at DESC, id DESC LIMIT 600").then(tripRows),
-          list("fuel_logs", "fuel", "filled_at DESC LIMIT 200"),
-          list("maintenance_bills", "bills", "created_at DESC LIMIT 200"),
-          list("ride_expenses", "expenses", "created_at DESC LIMIT 200"),
+          list("rides", "rides", `start_at DESC, id DESC${most(600)}`).then(tripRows),
+          list("fuel_logs", "fuel", `filled_at DESC${most(200)}`),
+          list("maintenance_bills", "bills", `created_at DESC${most(200)}`),
+          list("ride_expenses", "expenses", `created_at DESC${most(200)}`),
         ]);
 
         const byDate = {};
@@ -2640,11 +3058,12 @@ export async function handleUserRequest(request, env) {
           q("maintenance_items", "bills", "SELECT * FROM maintenance_items WHERE bike_id = ? {} ORDER BY created_at ASC, rowid ASC"),
           q("ride_expenses", "expenses", "SELECT * FROM ride_expenses WHERE bike_id = ? {}"),
           // Its date is worked out from two columns, so no index helps.
-          q("documents", "documents", "SELECT * FROM documents WHERE bike_id = ? AND substr(COALESCE(issue_date, created_at), 1, 10) LIKE ? AND cost_paise > 0", { period: "*", args: [`${month}%`] }),
+          q("documents", "documents", "SELECT * FROM documents WHERE bike_id = ? AND " + PAPER_DATE + " LIKE ? AND cost_paise > 0", { period: "*", args: [`${month}%`] }),
           q("ride_jobs", "jobs", "SELECT * FROM ride_jobs WHERE bike_id = ? {}"),
           q("income_entries", "income", "SELECT * FROM income_entries WHERE bike_id = ? {}"),
         ]);
         const photos = (...keys) => keys.filter(Boolean);
+        const itemsOf = Map.groupBy(items, (i) => i.bill_id);
         const entries = [
           ...fuel.map((f) => ({
             id: f.id, kind: "fuel", direction: "out", date: f.business_date, at: f.filled_at, amount_paise: f.amount_paise,
@@ -2655,7 +3074,7 @@ export async function handleUserRequest(request, env) {
             id: b.id, kind: "maintenance", direction: "out", date: b.business_date, at: b.created_at, amount_paise: b.total_paise,
             title: b.vendor_name || "Maintenance", labour_paise: b.labour_paise, discount_paise: b.discount_paise,
             other_charges_paise: b.other_charges_paise, odo_m: b.odo_m, note: b.note, photos: photos(b.bill_photo_key),
-            items: items.filter((i) => i.bill_id === b.id).map((i) => ({
+            items: (itemsOf.get(b.id) || []).map((i) => ({
               name: i.item_name, qty: i.qty, unit_rate_paise: i.unit_rate_paise, total_paise: i.line_total_paise,
               warranty_end_date: i.warranty_end_date,
             })),
@@ -2685,6 +3104,11 @@ export async function handleUserRequest(request, env) {
         };
         totals.spent_paise = totals.fuel_paise + totals.maint_paise + totals.other_paise;
         return jsonRes({ ok: true, month, entries, totals });
+      }
+
+      // ---------- Entries that may have been saved twice. Only shown; nothing is removed. ----------
+      if (path === "/api/duplicates" && method === "GET") {
+        return jsonRes({ ok: true, groups: await lookAlikes(env, url.searchParams.get("bike_id") || "") });
       }
 
       if (path === "/api/income" && method === "POST") {
@@ -2755,7 +3179,7 @@ export async function handleUserRequest(request, env) {
         const bike = bikeId ? await env.DB.prepare("SELECT * FROM bikes WHERE id = ?").bind(bikeId).first() : null;
         const sql = bikeId
           ? `SELECT * FROM fuel_logs WHERE bike_id = ? ${month ? "AND business_date LIKE ?" : ""} ORDER BY business_date DESC, COALESCE(odo_m, -1) DESC, filled_at DESC`
-          : `SELECT * FROM fuel_logs ${month ? "WHERE business_date LIKE ?" : ""} ORDER BY business_date DESC, filled_at DESC LIMIT 200`;
+          : `SELECT * FROM fuel_logs ${month ? "WHERE business_date LIKE ?" : ""} ORDER BY business_date DESC, filled_at DESC${month ? "" : " LIMIT 200"}`;
         const args = [...(bikeId ? [bikeId] : []), ...(month ? [month + "%"] : [])];
         const logsRes = await env.DB.prepare(sql).bind(...args).all();
         const logs = logsRes.results || [];
@@ -2775,6 +3199,8 @@ export async function handleUserRequest(request, env) {
         const bike = await env.DB.prepare("SELECT * FROM bikes WHERE id = ?").bind(bikeId).first();
         if (!bike) return errRes("Bike not found.", 404);
 
+        // Someone who uses the vehicle too (people.js), when they paid.
+        const paidBy = body.paid_by ? (await env.DB.prepare("SELECT id FROM people WHERE id = ? AND bike_id = ?").bind(String(body.paid_by), bike.id).first())?.id ?? null : null;
         const clientId = body.client_id ? String(body.client_id).trim() : null;
         if (clientId) {
           const dup = await env.DB.prepare("SELECT * FROM fuel_logs WHERE client_id = ?").bind(clientId).first();
@@ -2784,7 +3210,7 @@ export async function handleUserRequest(request, env) {
         const hasOdoInput = body.odo_km !== undefined && body.odo_km !== null && String(body.odo_km).trim() !== "";
         const odoM = hasOdoInput ? kmToM(body.odo_km) : null;
         if (hasOdoInput && (odoM === null || odoM < 0)) return errRes("Enter a valid odometer reading.");
-        if (!hasOdoInput && bike.distance_mode === "odo_only") return errRes("Enter a valid odometer reading.");
+        if (!hasOdoInput && !body.paid_by && bike.distance_mode === "odo_only") return errRes("Enter a valid odometer reading.");
 
         let qtyMl = lToMl(body.qty_l);
         let ratePaise = rsToPaise(body.rate);
@@ -2837,21 +3263,20 @@ export async function handleUserRequest(request, env) {
             business_date, filled_at, pump_name, place,
             qty_ml, rate_paise, computed_amount_paise, amount_paise, amount_diff_reason,
             is_full_tank, payment_mode, meter_photo_key, pump_photo_key, receipt_photo_key,
-            note, client_id, created_at, updated_at
-          ) VALUES (?, ?, 'owner', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(
+            note, client_id, paid_by, created_at, updated_at
+          ) VALUES (?, ?, 'owner', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(
             fuelId, bikeId, rideId, readingId, odoM, positionM, distanceBasis,
             body.est_cycle_coverage || (odoM !== null ? "complete" : "unknown"),
             businessDate, ts, body.pump_name || null, body.place || null, qtyMl, ratePaise,
             computedAmountPaise, amountPaise, body.amount_diff_reason || null, body.is_full_tank ? 1 : 0,
             body.payment_mode || "UPI", body.meter_photo_key || null, body.pump_photo_key || null,
-            body.receipt_photo_key || null, body.note || null, clientId, ts, ts
+            body.receipt_photo_key || null, body.note || null, clientId, paidBy, ts, ts
           )
         );
         await env.DB.batch(stmts);
-        await repriceRides(env, bikeId, businessDate);
+        await repriceRides(env, bikeId, businessDate, ts);
         const created = await env.DB.prepare("SELECT * FROM fuel_logs WHERE id = ?").bind(fuelId).first();
         const resp = { ok: true, id: fuelId, fuel_log: created, ride_kept_open: !!openRide };
-        await saveIdempotency(env, idemKey, resp, 201);
         return jsonRes(resp, 201);
       }
 
@@ -2864,7 +3289,7 @@ export async function handleUserRequest(request, env) {
             // Its odometer reading goes with it, so a mistyped one can be corrected.
             env.DB.prepare("DELETE FROM readings WHERE id = ? AND source = 'refuel'").bind(log.reading_id || ""),
           ]);
-          await repriceRides(env, log.bike_id, log.business_date);
+          await repriceRides(env, log.bike_id, log.business_date, log.filled_at || "");
         }
         return jsonRes({ ok: true });
       }
@@ -2907,13 +3332,13 @@ export async function handleUserRequest(request, env) {
         const month = url.searchParams.get("month") || "";
         const sql = bikeId
           ? `SELECT * FROM maintenance_bills WHERE bike_id = ? ${month ? "AND business_date LIKE ?" : ""} ORDER BY business_date DESC, created_at DESC`
-          : `SELECT * FROM maintenance_bills ${month ? "WHERE business_date LIKE ?" : ""} ORDER BY business_date DESC, created_at DESC LIMIT 200`;
+          : `SELECT * FROM maintenance_bills ${month ? "WHERE business_date LIKE ?" : ""} ORDER BY business_date DESC, created_at DESC${month ? "" : " LIMIT 200"}`;
         const args = [...(bikeId ? [bikeId] : []), ...(month ? [month + "%"] : [])];
         const billsRes = await env.DB.prepare(sql).bind(...args).all();
         const bills = billsRes.results || [];
         const itemsRes = await env.DB.prepare(
-          bikeId ? "SELECT * FROM maintenance_items WHERE bike_id = ? ORDER BY business_date DESC" : "SELECT * FROM maintenance_items ORDER BY business_date DESC LIMIT 500"
-        ).bind(...(bikeId ? [bikeId] : [])).all();
+          `SELECT * FROM maintenance_items WHERE bill_id IN (SELECT id FROM (${sql})) ORDER BY business_date DESC`
+        ).bind(...args).all();
         const byBill = {};
         for (const it of (itemsRes.results || [])) (byBill[it.bill_id] ||= []).push(it);
         const full = bills.map((b) => ({ ...b, items: byBill[b.id] || [] }));
@@ -2924,7 +3349,11 @@ export async function handleUserRequest(request, env) {
         const body = await request.json();
         const bikeId = body.bike_id;
         if (!bikeId) return errRes("Please select a bike.");
+        if (!(await env.DB.prepare("SELECT 1 FROM bikes WHERE id = ?").bind(bikeId).first())) return errRes("Bike not found.", 404);
         const rawItems = Array.isArray(body.items) ? body.items.filter((i) => i && String(i.item_name || "").trim()) : [];
+        const clientId = body.client_id ? String(body.client_id).trim() : null;
+        const dup = clientId ? await env.DB.prepare("SELECT id, total_paise FROM maintenance_bills WHERE client_id = ?").bind(clientId).first() : null;
+        if (dup) return jsonRes({ ok: true, id: dup.id, total_paise: dup.total_paise, idempotent_replay: true });
         if (rawItems.length === 0 && !parseNum(body.labour) && !parseNum(body.other_charges)) {
           return errRes("Add at least one part or labour charge.");
         }
@@ -2960,13 +3389,13 @@ export async function handleUserRequest(request, env) {
           env.DB.prepare(`INSERT INTO maintenance_bills (
             id, bike_id, vendor_id, vendor_name, business_date, odo_m, bill_number, bill_photo_key,
             labour_paise, other_charges_paise, discount_paise, parts_total_paise, total_paise,
-            is_service, service_schedule_id, payment_mode, note, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(
+            is_service, service_schedule_id, payment_mode, note, client_id, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(
             billId, bikeId, vendorId, body.vendor_name ? String(body.vendor_name).trim() : null,
             businessDate, odoM, body.bill_number || null, body.bill_photo_key || null,
             labourPaise, otherPaise, discountPaise, partsTotalPaise, totalPaise,
             body.is_service ? 1 : 0, body.service_schedule_id || null,
-            body.payment_mode || "UPI", body.note || null, ts, ts
+            body.payment_mode || "UPI", body.note || null, clientId, ts, ts
           ),
         ];
 
@@ -3016,7 +3445,6 @@ export async function handleUserRequest(request, env) {
 
         await env.DB.batch(stmts);
         const resp = { ok: true, id: billId, total_paise: totalPaise };
-        await saveIdempotency(env, idemKey, resp, 201);
         return jsonRes(resp, 201);
       }
 
@@ -3053,6 +3481,10 @@ export async function handleUserRequest(request, env) {
         const docType = body.doc_type || "OTHER";
         const title = String(body.title || docType).trim();
         const ts = nowIso();
+        // A renewed paper takes the place of the old one, so it always fits.
+        const renews = body.renew_from_id && (await env.DB.prepare("SELECT 1 FROM documents WHERE id = ? AND bike_id = ? AND is_current = 1").bind(body.renew_from_id, bikeId).first());
+        const no = renews ? null : env.may?.("documents");
+        if (no) return no;
         const docId = uid("doc");
         const expiryDate = body.expiry_date || null;
         const expiryStatus = body.expiry_status || (expiryDate ? "known" : "check_date");
@@ -3161,7 +3593,7 @@ export async function handleUserRequest(request, env) {
         const near = url.searchParams.get("near");
         const here = { lat: parseNum(url.searchParams.get("lat")), lng: parseNum(url.searchParams.get("lng")) };
         const placed = here.lat !== null && here.lng !== null;
-        if (near && !(["gas_station", "car_repair", "parking", "hospital", "atm", "restaurant"].includes(near) && placed)) return errRes("Choose what to look for, with your location on.");
+        if (near && !(["gas_station", "car_repair", "parking", "hospital", "atm", "restaurant", "police"].includes(near) && placed)) return errRes("Choose what to look for, with your location on.");
         if (!q && !near) return errRes("Enter a search query.");
         const rl = await checkRateLimit(env, "places_owner", 25, 60);
         if (!rl.allowed) return errRes("Too many place searches. Please wait a minute.", 429);
@@ -3170,18 +3602,21 @@ export async function handleUserRequest(request, env) {
           return jsonRes({ ok: false, needs_places_key: true, error: "Configure Google Places API in Settings > API & Integrations." }, 503);
         }
         const circle = (radius) => ({ circle: { center: { latitude: here.lat, longitude: here.lng }, radius } });
+        // During a trip it matters whether a place is open and can be called. Google charges more for that.
+        const more = near && url.searchParams.get("more") === "1";
         const resp = await fetch(`https://places.googleapis.com/v1/places:${near ? "searchNearby" : "searchText"}`, {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
             "X-Goog-Api-Key": resolved.key,
-            "X-Goog-FieldMask": "places.id,places.displayName,places.formattedAddress,places.location",
+            "X-Goog-FieldMask": "places.id,places.displayName,places.formattedAddress,places.location" + (more ? ",places.currentOpeningHours.openNow,places.rating,places.nationalPhoneNumber" : ""),
           },
           body: JSON.stringify(near
             ? { includedTypes: [near], maxResultCount: 12, rankPreference: "DISTANCE", languageCode: "en-IN", locationRestriction: circle(15000) }
             : { textQuery: q, maxResultCount: 8, languageCode: "en-IN", ...(placed ? { locationBias: circle(40000) } : {}) }),
         });
         if (!resp.ok) return errRes(`Places search failed (HTTP ${resp.status}).`, 502);
+        env.meter?.add(more ? "google.places_more" : near ? "google.places_near" : "google.places_text");
         const data = await resp.json();
         const places = (data.places || []).map((p) => ({
           place_id: p.id,
@@ -3190,8 +3625,40 @@ export async function handleUserRequest(request, env) {
           lat: p.location?.latitude,
           lng: p.location?.longitude,
           distance_m: placed && p.location ? Math.round(haversineM(here.lat, here.lng, p.location.latitude, p.location.longitude)) : null,
+          ...(more ? { open_now: p.currentOpeningHours?.openNow ?? null, rating: p.rating ?? null, phone: p.nationalPhoneNumber ?? null } : {}),
         }));
         return jsonRes({ ok: true, places });
+      }
+
+      // While someone types: names that begin like it, the closest first. Then where the picked one is.
+      // One session is the typing and its pick, which Google counts together.
+      if ((path === "/api/places/suggest" || path === "/api/places/pick") && method === "GET") {
+        const p = url.searchParams, pick = path.endsWith("pick"), session = /^[\w-]{8,60}$/.test(p.get("session") || "") ? p.get("session") : null;
+        const q = String(p.get("q") || "").trim().slice(0, 120), id = p.get("id") || "";
+        if (pick ? !/^[\w-]{5,300}$/.test(id) : q.length < 2) return errRes("Enter a search query.");
+        const rl = await checkRateLimit(env, "places_typing", 90, 60);
+        if (!rl.allowed) return errRes("Too many place searches. Please wait a minute.", 429);
+        const { key, enabled } = await getIntegrationSecret(env, "google_places");
+        if (!key || !enabled) return jsonRes({ ok: false, needs_places_key: true, error: "Configure Google Places API in Settings > API & Integrations." }, 503);
+        const lat = parseNum(p.get("lat")), lng = parseNum(p.get("lng")), here = lat === null || lng === null ? null : { latitude: lat, longitude: lng };
+        const lang = ["mr", "hi", "ur"].includes(p.get("lang")) ? p.get("lang") : "en-IN";
+        const resp = pick
+          ? await fetch(`https://places.googleapis.com/v1/places/${id}?languageCode=${lang}${session ? `&sessionToken=${session}` : ""}`, { headers: { "X-Goog-Api-Key": key, "X-Goog-FieldMask": "id,location,formattedAddress" } })
+          : await fetch("https://places.googleapis.com/v1/places:autocomplete", {
+            method: "POST", headers: { "Content-Type": "application/json", "X-Goog-Api-Key": key },
+            body: JSON.stringify({ input: q, languageCode: lang, regionCode: "IN", ...(session ? { sessionToken: session } : {}), ...(here ? { origin: here, locationBias: { circle: { center: here, radius: 40000 } } } : {}) }),
+          });
+        if (!resp.ok) return errRes(`Places search failed (HTTP ${resp.status}).`, 502);
+        env.meter?.add(pick ? "google.places_pick" : "google.places_type");
+        const d = await resp.json();
+        if (pick) return d.location ? jsonRes({ ok: true, place: { place_id: id, lat: d.location.latitude, lng: d.location.longitude, address: d.formattedAddress || "" } }) : errRes("Location not found.", 404);
+        return jsonRes({
+          ok: true,
+          places: (d.suggestions || []).map((s) => s.placePrediction).filter((x) => x?.placeId).map((x) => ({
+            place_id: x.placeId, label: x.structuredFormat?.mainText?.text || x.text?.text || "", address: x.structuredFormat?.secondaryText?.text || "",
+            distance_m: x.distanceMeters ?? null, sort: placeSort(x.types || []),
+          })),
+        });
       }
 
       if (path === "/api/geocode" && method === "GET") {
@@ -3203,6 +3670,7 @@ export async function handleUserRequest(request, env) {
         }
         const resp = await fetch(`https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(address)}&key=${encodeURIComponent(resolved.key)}`);
         if (!resp.ok) return errRes(`Geocoding failed (HTTP ${resp.status}).`, 502);
+        env.meter?.add("google.geocode");
         const data = await resp.json();
         const first = (data.results || [])[0];
         if (!first) return jsonRes({ ok: false, error: "Location not found." }, 404);
@@ -3279,13 +3747,14 @@ export async function handleUserRequest(request, env) {
             const errTxt = await resp.text().catch(() => "");
             throw new Error(`Routes API HTTP ${resp.status}: ${errTxt.slice(0, 140)}`);
           }
+          env.meter?.add("google.routes");
           const data = await resp.json();
           return Array.isArray(data.routes) ? data.routes : [];
         };
 
         try {
           // Per specification: direct routes WITH alternatives, and via request SEPARATELY WITHOUT alternatives.
-          const directRoutes = await callRoutes(false, true, true).catch((err) => {
+          const directRoutes = await callRoutes(false, true, env.navigation !== false).catch((err) => {
             logEvent("routes_token_refused", { err: String(err?.message || err).slice(0, 160) });
             return callRoutes(false, true);
           });
@@ -3509,18 +3978,19 @@ export async function handleUserRequest(request, env) {
           async () => (await env.DB.prepare(`SELECT * FROM ${table} WHERE business_date >= ? AND business_date <= ? ${bikeFilter} ORDER BY ${order}`).bind(fromDate, toDate, ...bikeArgs).all()).results || []);
         const whole = (table, module, where, order) => env.part(`report:${table}:${bikeKey}`, [`${bikeKey}|${module}|*`],
           async () => (await env.DB.prepare(`SELECT * FROM ${table} WHERE ${where} ${bikeFilter} ORDER BY ${order}`).bind(...bikeArgs).all()).results || []);
-        const [rideRows, fuelLogs, bills, mItems, docRows, serviceRows, jobs, rideExpenses, incomeRows] = await Promise.all([
+        const [rideRows, fuelLogs, bills, mItems, allDocs, serviceRows, jobs, rideExpenses, incomeRows] = await Promise.all([
           list("rides", "rides", "business_date ASC, start_at ASC"),
           list("fuel_logs", "fuel", "business_date ASC, filled_at ASC"),
           list("maintenance_bills", "bills", "business_date ASC"),
           list("maintenance_items", "bills", "business_date ASC"),
-          whole("documents", "documents", "is_current = 1", "expiry_date ASC"),
+          whole("documents", "documents", "1 = 1", "expiry_date ASC"),
           whole("service_schedules", "services", "status != 'completed'", "due_date ASC"),
           list("ride_jobs", "jobs", "business_date ASC, created_at ASC"),
           list("ride_expenses", "expenses", "business_date ASC, created_at ASC"),
           list("income_entries", "income", "business_date ASC"),
         ]);
         const rides = rideRows.map((r) => ({ ...r, stops: safeJsonParse(r.stops_json, []) }));
+        const docRows = allDocs.filter((d) => d.is_current === 1);
 
         // Detect unrecorded gaps strictly between consecutive odometer-verified rides per bike
         let gapM = 0;
@@ -3557,9 +4027,11 @@ export async function handleUserRequest(request, env) {
         const totalFuelMl = fuelLogs.reduce((s, f) => s + f.qty_ml, 0);
         const totalFuelPaise = fuelLogs.reduce((s, f) => s + f.amount_paise, 0);
         const totalMaintPaise = bills.reduce((s, b) => s + b.total_paise, 0);
-        const totalRideExpPaise = rideExpenses.reduce((s, e) => s + (e.amount_paise || 0), 0);
+        const totalRideExpPaise = rideExpenses.reduce((s, e) => s + (e.amount_paise || 0), 0) + jobDirectCostPaise;
         const otherIncomePaise = incomeRows.reduce((s, i) => s + i.amount_paise, 0);
-        const docSpendPaise = docRows.filter((d) => d.issue_date >= fromDate && d.issue_date <= toDate).reduce((s, d) => s + (d.cost_paise || 0), 0);
+        // A replaced paper was paid for as well.
+        const paperDate = (d) => String(d.issue_date || d.created_at || "").slice(0, 10);
+        const docSpendPaise = allDocs.filter((d) => paperDate(d) >= fromDate && paperDate(d) <= toDate).reduce((s, d) => s + (d.cost_paise || 0), 0);
         const totalSpendPaise = totalFuelPaise + totalMaintPaise + docSpendPaise + totalRideExpPaise;
         const costPerKm = totalDistanceM > 0 ? Math.round((totalSpendPaise / (totalDistanceM / 1000))) / 100 : null;
 
@@ -3602,6 +4074,11 @@ export async function handleUserRequest(request, env) {
         }
         const daily = Object.values(dailyMap).sort((a, b) => a.date.localeCompare(b.date));
 
+        // Wear of the bike per kilometre, once there is enough to tell it from.
+        const life = bikeId ? (await getLifetime(env, bikeId)).lifetime : null;
+        const upkeep = life && life.distance_m >= 500000 ? life.maint_paise / (life.distance_m / 1000) : 0;
+        const work = workProfit({ rides, jobs, income: incomeRows, upkeep });
+
         let fuelAnalytics = null;
         if (bikeId) {
           const bike = await env.DB.prepare("SELECT * FROM bikes WHERE id = ?").bind(bikeId).first();
@@ -3629,7 +4106,7 @@ export async function handleUserRequest(request, env) {
             gross_receipts_paise: grossReceiptsPaise,
             deductions_paise: deductionsPaise,
             net_receipts_paise: netReceiptsPaise,
-            direct_expenses_paise: jobDirectCostPaise + totalRideExpPaise,
+            direct_expenses_paise: totalRideExpPaise,
             net_earnings_paise: netEarningsPaise,
             other_income_paise: otherIncomePaise,
             total_income_paise: netReceiptsPaise + otherIncomePaise,
@@ -3645,6 +4122,7 @@ export async function handleUserRequest(request, env) {
             total_spend_paise: totalSpendPaise,
             cost_per_km_rs: costPerKm,
           },
+          work,
           daily,
           rides,
           jobs,
@@ -3661,11 +4139,11 @@ export async function handleUserRequest(request, env) {
 
       // ---------- Full Backup JSON Export (v2) ----------
       if (path === "/api/backup/export" && method === "GET") {
-        const tables = ["bikes", "readings", "rides", "ride_jobs", "ride_expenses", "income_entries", "fuel_logs", "vendors", "items", "maintenance_bills", "maintenance_items", "documents", "service_schedules", "saved_places", "audit_logs", "media_files", "route_traces"];
         const dump = { exported_at: nowIso(), version: 2, media_bytes_included: false, data: {}, counts: {} };
-        for (const t of tables) {
+        for (const t of BACKUP_TABLES) {
           const r = await env.DB.prepare(`SELECT * FROM ${t}`).all();
-          const rows = r.results || [];
+          // A link is as good as a key, so it does not go into a file.
+          const rows = (r.results || []).map((x) => (t === "people" ? { ...x, token: null } : x));
           dump.data[t] = rows;
           dump.counts[t] = rows.length;
         }
@@ -3677,44 +4155,47 @@ export async function handleUserRequest(request, env) {
         });
       }
 
-      // ---------- Safe Non-Destructive Backup Restore (supports dry_run) ----------
+      // ---------- Which photos of a backup are not here ----------
+      if (path === "/api/media/missing" && method === "POST") {
+        const { keys } = await request.json();
+        if (!Array.isArray(keys)) return errRes("Invalid request.");
+        const here = [];
+        for (const key of keys.slice(0, 1000)) if (typeof key === "string" && !(await env.MEDIA.has(key))) here.push(key);
+        return jsonRes({ ok: true, missing: here });
+      }
+
+      // ---------- Restore: adds what is missing and never changes what is there ----------
       if (path === "/api/backup/restore" && method === "POST") {
         const body = await request.json();
         const data = body.data;
         if (!data || typeof data !== "object") return errRes("Invalid backup format.");
-        const allowedTables = ["bikes", "readings", "rides", "ride_jobs", "ride_expenses", "income_entries", "fuel_logs", "vendors", "items", "maintenance_bills", "maintenance_items", "documents", "service_schedules", "saved_places", "audit_logs", "media_files", "route_traces"];
         const summary = {};
-        for (const t of allowedTables) {
-          const rows = Array.isArray(data[t]) ? data[t] : [];
-          summary[t] = { incoming: rows.length, inserted: 0 };
-        }
-        if (body.dry_run) {
-          return jsonRes({ ok: true, dry_run: true, summary });
-        }
-        for (const t of allowedTables) {
-          const rows = Array.isArray(data[t]) ? data[t] : [];
-          if (rows.length === 0) continue;
-          const colsInfo = await env.DB.prepare(`PRAGMA table_info(${t})`).all();
-          const validCols = new Set((colsInfo.results || []).map((c) => c.name));
-          for (const row of rows) {
-            const cols = Object.keys(row).filter((k) => validCols.has(k));
-            if (cols.length === 0) continue;
-            const placeholders = cols.map(() => "?").join(",");
-            const values = cols.map((k) => row[k]);
-            const res = await env.DB.prepare(`INSERT OR IGNORE INTO ${t} (${cols.join(",")}) VALUES (${placeholders})`).bind(...values).run();
-            if (res?.meta?.changes) summary[t].inserted += res.meta.changes;
+        const add = async () => {
+          for (const t of BACKUP_TABLES) {
+            const rows = Array.isArray(data[t]) ? data[t] : [];
+            summary[t] = { incoming: rows.length, inserted: 0 };
+            if (!rows.length) continue;
+            const known = new Set(((await env.DB.prepare(`PRAGMA table_info(${t})`).all()).results || []).map((c) => c.name));
+            for (const row of rows) {
+              if (!row || typeof row !== "object") continue;
+              // Only plain values, and only in columns that exist.
+              const cols = Object.keys(row).filter((k) => known.has(k) && (row[k] === null || ["string", "number"].includes(typeof row[k])));
+              if (!cols.length) continue;
+              const res = await env.DB.prepare(`INSERT OR IGNORE INTO ${t} (${cols.join(",")}) VALUES (${cols.map(() => "?").join(",")})`)
+                .bind(...cols.map((k) => row[k])).run();
+              if (res?.meta?.changes) summary[t].inserted++;
+            }
           }
-        }
+        };
+        await add();
+        // The preview does the same work and then takes all of it back.
+        if (body.dry_run) return new Response(JSON.stringify({ ok: true, dry_run: true, summary }), { headers: { "Content-Type": "application/json", "X-Undo": "1" } });
         return jsonRes({ ok: true, dry_run: false, summary });
       }
 
       return errRes(`Unknown endpoint: ${method} ${path}`, 404);
     } catch (err) {
-      if (err instanceof ClaudeError) {
-        logEvent("claude_error", { path, status: err.status });
-        return errRes(err.userMessage, 502);
-      }
-      logEvent("worker_error", { path, method, error: String(err?.message || err).slice(0, 160) });
-      return errRes("Internal server error. Please try again.", 500);
+      if (strict) throw err;
+      return failed(path, method, err);
     }
 }

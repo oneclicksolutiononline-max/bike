@@ -1,5 +1,6 @@
 import 'package:geolocator/geolocator.dart';
 import '../api_client.dart';
+import '../l10n/tongue.dart';
 import 'gps_warmup.dart';
 import 'updater_service.dart';
 
@@ -22,6 +23,11 @@ class Place {
   final int? slowestSec;
   final int? usualMinute;
 
+  /// Asked for only during a trip; null when Google does not say.
+  final bool? openNow;
+  final double? rating;
+  final String? phone;
+
   const Place({
     required this.label,
     this.address = '',
@@ -35,6 +41,9 @@ class Place {
     this.quickestSec,
     this.slowestSec,
     this.usualMinute,
+    this.openNow,
+    this.rating,
+    this.phone,
   });
 
   static Place? of(Object? j, {String kind = 'found'}) {
@@ -53,8 +62,37 @@ class Place {
       quickestSec: n('quickest_sec'),
       slowestSec: n('slowest_sec'),
       usualMinute: n('usual_minute'),
+      openNow: j['open_now'] as bool?,
+      rating: (j['rating'] as num?)?.toDouble(),
+      phone: j['phone'] as String?,
     );
   }
+}
+
+/// A name that begins like what is being typed. Where it is, is asked for only
+/// when it is picked.
+class Suggestion {
+  final String id, label, address;
+
+  /// What it is, such as station or garage; `place` when it has no picture.
+  final String sort;
+  final int? distanceM;
+  const Suggestion(
+      {required this.id,
+      required this.label,
+      this.address = '',
+      this.sort = 'place',
+      this.distanceM});
+
+  static Suggestion? of(Object? j) =>
+      j is! Map || j['place_id'] == null || '${j['label'] ?? ''}'.isEmpty
+          ? null
+          : Suggestion(
+              id: '${j['place_id']}',
+              label: '${j['label']}',
+              address: '${j['address'] ?? ''}',
+              sort: '${j['sort'] ?? 'place'}',
+              distanceM: (j['distance_m'] as num?)?.toInt());
 }
 
 typedef PlaceResult = ({List<Place> places, String? error});
@@ -111,9 +149,49 @@ class MapsService {
     return (places: _list(r, 'found'), error: r.ok ? null : _why(r));
   }
 
+  /// Names that begin like [q], the closest first. [session] is one for the
+  /// typing and the pick that ends it, which Google counts together.
+  static Future<({List<Suggestion> found, String? error})> suggest(
+      BikeApi api, String q, Position? at, String session) async {
+    final r = await api.get(
+        '/api/places/suggest?q=${Uri.encodeQueryComponent(q.trim())}&session=$session&lang=${Tongue.code.value}${_here(at)}');
+    return (
+      found: [
+        for (final j in (r.data['places'] as List?) ?? const [])
+          if (Suggestion.of(j) case final s?) s
+      ],
+      error: r.ok ? null : _why(r)
+    );
+  }
+
+  static Future<({Place? place, String? error})> pick(
+      BikeApi api, Suggestion s, String session) async {
+    final r = await api.get(
+        '/api/places/pick?id=${Uri.encodeQueryComponent(s.id)}&session=$session&lang=${Tongue.code.value}');
+    final j = r.data['place'];
+    return (
+      place: j is Map
+          ? Place.of({
+              ...j,
+              'label': s.label,
+              if (s.address.isNotEmpty) 'address': s.address
+            })
+          : null,
+      error: r.ok ? null : _why(r)
+    );
+  }
+
   static Future<PlaceResult> nearby(
       BikeApi api, String type, Position at) async {
     final r = await api.get('/api/places/search?near=$type${_here(at)}');
+    return (places: _list(r, 'found'), error: r.ok ? null : _why(r));
+  }
+
+  /// The same with opening hours, rating and phone number, for a trip.
+  static Future<PlaceResult> onTheWay(
+      BikeApi api, String type, double lat, double lng) async {
+    final r =
+        await api.get('/api/places/search?near=$type&more=1&lat=$lat&lng=$lng');
     return (places: _list(r, 'found'), error: r.ok ? null : _why(r));
   }
 
@@ -176,6 +254,22 @@ class MapsService {
       return null;
     }
   }
+
+  /// The same search in the Google Maps app, which costs nothing.
+  static Future<void> searchInGoogleMaps(
+          String what, double? lat, double? lng) =>
+      UpdaterService.openExternalUrl(lat == null || lng == null
+          ? Uri.https('www.google.com', '/maps/search/',
+              {'api': '1', 'query': what}).toString()
+          : 'https://www.google.com/maps/search/${Uri.encodeComponent(what)}/@$lat,$lng,14z');
+
+  /// The way on foot, in the Google Maps app.
+  static Future<void> walkTo(double lat, double lng) =>
+      UpdaterService.openExternalUrl(Uri.https('www.google.com', '/maps/dir/', {
+        'api': '1',
+        'destination': '$lat,$lng',
+        'travelmode': 'walking',
+      }).toString());
 
   /// Turn-by-turn directions in the Google Maps app.
   static Future<void> openGoogleMaps(Place to) =>

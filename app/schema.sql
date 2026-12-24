@@ -29,6 +29,8 @@ CREATE TABLE IF NOT EXISTS bikes (
   default_fuel_price_paise INTEGER,
   virtual_odo_base_m INTEGER,
   owner_id TEXT NOT NULL DEFAULT 'owner',
+  parked_json TEXT,
+  fuel_budget_paise INTEGER,
   is_active INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
@@ -105,6 +107,9 @@ CREATE TABLE IF NOT EXISTS rides (
   trace_deleted_at TEXT,
   track_polyline TEXT,
   stats_json TEXT,
+  rider_name TEXT,
+  gap_m INTEGER,
+  person_id TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   FOREIGN KEY (bike_id) REFERENCES bikes(id) ON DELETE CASCADE
@@ -141,6 +146,7 @@ CREATE TABLE IF NOT EXISTS fuel_logs (
   receipt_photo_key TEXT,
   note TEXT,
   client_id TEXT,
+  paid_by TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   FOREIGN KEY (bike_id) REFERENCES bikes(id) ON DELETE CASCADE
@@ -310,12 +316,14 @@ CREATE TABLE IF NOT EXISTS maintenance_bills (
   service_schedule_id TEXT,
   payment_mode TEXT DEFAULT 'UPI',
   note TEXT,
+  client_id TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   FOREIGN KEY (bike_id) REFERENCES bikes(id) ON DELETE CASCADE
 );
 
 CREATE INDEX IF NOT EXISTS idx_bills_bike_date ON maintenance_bills(bike_id, business_date);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_bills_client_id ON maintenance_bills(client_id) WHERE client_id IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS maintenance_items (
   id TEXT PRIMARY KEY,
@@ -403,7 +411,8 @@ CREATE TABLE IF NOT EXISTS idempotency_keys (
   key TEXT PRIMARY KEY,
   response_json TEXT NOT NULL,
   status_code INTEGER NOT NULL,
-  created_at TEXT NOT NULL
+  created_at TEXT NOT NULL,
+  path TEXT
 );
 
 CREATE TABLE IF NOT EXISTS media_files (
@@ -466,3 +475,57 @@ CREATE TABLE IF NOT EXISTS income_entries (
 CREATE INDEX IF NOT EXISTS idx_income_bike_date ON income_entries(bike_id, business_date);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_income_client_id ON income_entries(client_id) WHERE client_id IS NOT NULL;
 
+-- Where someone went during the day and with what. The way itself is taken off after 60 days.
+CREATE TABLE IF NOT EXISTS journeys (
+  id TEXT PRIMARY KEY,
+  owner_id TEXT NOT NULL DEFAULT 'owner',
+  client_id TEXT,
+  bike_id TEXT,
+  ride_id TEXT,
+  business_date TEXT NOT NULL,
+  start_at TEXT NOT NULL,
+  end_at TEXT NOT NULL,
+  start_place TEXT,
+  end_place TEXT,
+  start_lat REAL,
+  start_lng REAL,
+  end_lat REAL,
+  end_lng REAL,
+  distance_m INTEGER NOT NULL,
+  moving_sec INTEGER,
+  track_polyline TEXT,
+  mode TEXT NOT NULL DEFAULT 'ask',
+  fare_paise INTEGER,
+  note TEXT,
+  thinned_at TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_journeys_date ON journeys(business_date, start_at);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_journeys_client_id ON journeys(client_id) WHERE client_id IS NOT NULL;
+
+-- ---------- People who use a vehicle again and again ----------
+CREATE TABLE IF NOT EXISTS people (
+  id TEXT PRIMARY KEY,
+  bike_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  token TEXT,
+  created_at TEXT NOT NULL,
+  gone_at TEXT,
+  FOREIGN KEY (bike_id) REFERENCES bikes(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_people_bike ON people(bike_id);
+
+CREATE TABLE IF NOT EXISTS people_money (
+  id TEXT PRIMARY KEY,
+  person_id TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  amount_paise INTEGER NOT NULL,
+  business_date TEXT NOT NULL,
+  note TEXT,
+  created_at TEXT NOT NULL,
+  FOREIGN KEY (person_id) REFERENCES people(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_people_money ON people_money(person_id, business_date);
+CREATE INDEX IF NOT EXISTS idx_rides_person ON rides(person_id) WHERE person_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_fuel_paid_by ON fuel_logs(paid_by) WHERE paid_by IS NOT NULL;

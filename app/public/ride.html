@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#08090a">
+<meta property="og:title" content="My Bike">
+<meta property="og:description" content="A vehicle was shared with you for one trip.">
+<title>My Bike</title>
+<link rel="icon" href="/mybike.webp">
+<style>
+  :root { color-scheme: dark; --bg: #08090a; --card: #17191c; --text: #f3f4f5; --muted: #a9afb7; --accent: #ff5a1f; --line: #2a2e33; --good: #4cd07d; --bad: #ff5147; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 17px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans Devanagari", "Noto Nastaliq Urdu", sans-serif; -webkit-text-size-adjust: 100%; }
+  [dir=rtl] body { line-height: 1.95; }
+  main { min-height: 100%; max-width: 480px; margin: 0 auto; padding: max(14px, env(safe-area-inset-top)) 18px max(22px, env(safe-area-inset-bottom)); display: flex; flex-direction: column; }
+  [hidden] { display: none !important; }
+  header { display: flex; align-items: center; justify-content: space-between; min-height: 44px; }
+  header b { font-size: 17px; letter-spacing: -.01em; }
+  select { font: inherit; font-size: 15px; color: var(--text); background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; min-height: 44px; }
+  .bike { width: 100%; height: auto; display: block; margin: 10px 0 4px; }
+  h1 { font-size: 30px; line-height: 1.15; letter-spacing: -.025em; margin: 0 0 6px; text-wrap: balance; }
+  [dir=rtl] h1 { line-height: 1.7; letter-spacing: 0; }
+  p { margin: 0; color: var(--muted); }
+  ul { list-style: none; margin: 18px 0; padding: 0; display: grid; gap: 13px; }
+  li { position: relative; padding-inline-start: 24px; color: var(--text); font-size: 16px; }
+  li::before { content: ""; position: absolute; inset-inline-start: 3px; top: .56em; width: 9px; height: 9px; border-radius: 50%; background: var(--accent); }
+  [dir=rtl] li::before { top: .8em; }
+  label { display: block; font-size: 15px; color: var(--muted); margin-bottom: 16px; }
+  input { display: block; width: 100%; font: inherit; font-size: 18px; color: var(--text); background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 12px 16px; margin-top: 6px; min-height: 54px; }
+  button { font: inherit; font-size: 19px; font-weight: 700; border: 0; border-radius: 32px; min-height: 64px; width: 100%; padding: 12px 20px; background: var(--accent); color: #1a0a03; cursor: pointer; }
+  button:disabled { opacity: .6; }
+  :focus-visible { outline: 3px solid var(--text); outline-offset: 3px; }
+  .end { margin-top: auto; position: sticky; bottom: 0; padding: 12px 0 max(4px, env(safe-area-inset-bottom)); background: linear-gradient(transparent, var(--bg) 14px); }
+  #why { color: var(--bad); font-weight: 600; margin: 0 0 12px; }
+  #why:empty { display: none; }
+  #riding { flex: 1; display: flex; flex-direction: column; }
+  .on { display: inline-flex; align-items: center; gap: 9px; align-self: flex-start; margin-top: 8px; font-weight: 600; font-size: 16px; }
+  .on i { width: 11px; height: 11px; border-radius: 50%; background: var(--good); animation: beat 1.8s infinite; }
+  .weak .on i { background: #ffb020; }
+  @keyframes beat { 50% { opacity: .35; } }
+  .km { margin: auto 0 0; font-size: clamp(88px, 31vw, 150px); line-height: .95; font-weight: 800; letter-spacing: -.055em; font-variant-numeric: tabular-nums; }
+  .unit { font-size: 21px; color: var(--muted); margin-bottom: 22px; }
+  .two { display: flex; gap: 34px; margin-bottom: auto; }
+  .two b { display: block; font-size: 27px; line-height: 1.2; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+  .two span { color: var(--muted); font-size: 15px; }
+  #account { margin-top: 16px; padding: 16px 18px; background: var(--card); border-radius: 22px; }
+  .three { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .three span { display: block; color: var(--muted); font-size: 14px; line-height: 1.35; }
+  .three b { display: block; font-size: 20px; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+  .open { display: flex; justify-content: space-between; gap: 12px; margin: 14px 0; padding-top: 14px; border-top: 1px solid var(--line); color: var(--text); }
+  .quiet { min-height: 50px; font-size: 16px; background: transparent; color: var(--text); border: 1px solid var(--line); }
+  #pay { margin-top: 14px; }
+  #pay input { background: var(--bg); }
+  #said:empty { display: none; }
+  #said { margin-top: 10px; color: var(--text); }
+  .note { border-top: 1px solid var(--line); padding-top: 16px; margin-top: 26px; }
+  .note b { display: block; color: var(--text); font-size: 18px; margin-bottom: 2px; }
+  .app { margin-top: 18px; padding: 16px 18px; background: var(--card); border-radius: 22px; }
+  .app b { display: block; font-size: 17px; }
+  .app span { display: block; color: var(--muted); font-size: 15px; line-height: 1.45; }
+  [dir=rtl] .app span { line-height: 1.95; }
+  .app a { display: block; min-height: 48px; padding: 12px 0; text-align: center; font-weight: 700; color: var(--text); text-decoration: none; border: 1px solid var(--line); border-radius: 26px; margin-top: 12px; }
+  .app a + a { border: 0; margin-top: 2px; font-weight: 600; font-size: 15px; color: var(--muted); text-decoration: underline; }
+  #off { position: fixed; inset: 0; background: #b3170d; color: #fff; padding: 28px 24px max(28px, env(safe-area-inset-bottom)); display: flex; flex-direction: column; justify-content: center; gap: 14px; }
+  #off h1, #off p { color: #fff; }
+  #off button { background: #fff; color: #7c0f08; margin-top: 14px; }
+  #over { margin: auto 0; }
+  @media (prefers-reduced-motion: reduce) { .on i { animation: none; } }
+  @media (max-height: 720px) { .bike { max-width: 250px; margin-inline: auto; } }
+  @media (max-height: 520px) { .bike { max-width: 200px; } .km { margin-top: 10px; font-size: 88px; } }
+</style>
+</head>
+<body>
+<main>
+  <header><b>My Bike</b><select id="lang" aria-label="Language"><option value="en">English</option><option value="hi">हिन्दी</option><option value="mr">मराठी</option><option value="ur">اردو</option></select></header>
+  <section id="ready" hidden>
+    <img class="bike" src="/w/night.webp" alt="" width="1200" height="800">
+    <h1 id="who"></h1>
+    <p id="number"></p>
+    <p id="hi" hidden></p>
+    <div id="account" hidden>
+      <div class="three"><div><span id="monthT"></span><b id="month"></b></div><div><span id="usedT"></span><b id="used"></b></div><div><span id="paidT"></span><b id="paid"></b></div></div>
+      <p class="open"><span id="balanceT"></span><b id="balance"></b></p>
+      <button id="petrol" class="quiet"></button>
+      <div id="pay" hidden><label><span id="amountT"></span><input id="amount" type="number" inputmode="decimal" min="1"></label><label><span id="litresT"></span><input id="litres" type="number" inputmode="decimal" min="0" step="any"></label><button id="save" class="quiet"></button></div>
+      <p id="said" role="status"></p>
+    </div>
+    <ul><li id="r1"></li><li id="r2"></li><li id="r3"></li></ul>
+    <label id="ask"><span id="askName"></span><input id="name" maxlength="40" autocomplete="given-name"></label>
+    <div class="end"><p id="why" role="alert"></p><button id="start"></button></div>
+    <div class="app" data-app hidden><b data-t="appT"></b><span data-t="appD"></span><a data-open href="#" data-t="appGo"></a><a data-get href="/get" data-t="appGet"></a></div>
+  </section>
+  <section id="riding" hidden>
+    <div class="on" role="status"><i></i><span id="signal"></span></div>
+    <div class="km" id="km">0.0</div><div class="unit" id="unit"></div>
+    <div class="two"><div><b id="time">0:00</b><span id="timeT"></span></div><div><b id="speed">0</b><span>km/h</span></div></div>
+    <p class="note"><b id="keep"></b><span id="keepWhy"></span></p>
+    <div class="end" hidden><button id="end"></button></div>
+    <div class="app" data-app hidden><b data-t="appT"></b><span data-t="appD"></span><a data-open href="#" data-t="appGo"></a><a data-get href="/get" data-t="appGet"></a></div>
+  </section>
+  <section id="over" hidden><h1 id="overT"></h1><p id="overD"></p></section>
+  <noscript><p>This page needs JavaScript.</p></noscript>
+</main>
+<div id="off" role="alertdialog" aria-labelledby="offT" hidden><h1 id="offT"></h1><p id="offD"></p><button id="again"></button></div>
+<script src="/ride.js"></script>
+</body>
+</html>

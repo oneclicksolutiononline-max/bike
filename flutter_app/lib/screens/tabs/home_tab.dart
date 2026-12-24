@@ -3,6 +3,7 @@ import 'package:flutter/cupertino.dart' hide Text;
 import 'package:flutter/material.dart' hide Text;
 import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
+import '../../guide/guide.dart';
 import '../../core/calc.dart';
 import '../../l10n/app_localizations.dart';
 import '../../services/gps_tracker.dart';
@@ -20,14 +21,20 @@ import '../../widgets/ride_map.dart';
 import '../../widgets/shell_actions.dart';
 import '../garage_screens.dart';
 import '../garage_sheets.dart';
+import '../journeys.dart';
+import '../lend.dart';
 import '../modals.dart';
+import '../parked.dart';
 import '../ride_actions.dart';
 import '../riding_view.dart';
 import '../route_screen.dart';
 import '../search_screen.dart';
+import '../signs.dart';
 import '../where_to_screen.dart';
 import '../../widgets/words.dart';
 import '../../l10n/tongue.dart';
+import '../../widgets/freshness.dart';
+import '../../layout.dart';
 
 /// The bike while parked; the live map while riding.
 class HomeTab extends StatefulWidget {
@@ -61,6 +68,7 @@ class _HomeTabState extends State<HomeTab> {
   bool _soFar = false;
   Position? _at;
   List<Place> _usual = const [];
+  List<Place> _saved = const [];
 
   @override
   void initState() {
@@ -123,8 +131,16 @@ class _HomeTabState extends State<HomeTab> {
       }
     } catch (_) {
     } finally {
-      final usual = await MapsService.usual(store.api, _at);
-      if (mounted) setState(() => _usual = usual);
+      final got = await Future.wait([
+        MapsService.usual(store.api, _at),
+        MapsService.saved(store.api),
+      ]);
+      if (mounted) {
+        setState(() {
+          _usual = got[0];
+          _saved = got[1];
+        });
+      }
     }
   }
 
@@ -148,39 +164,68 @@ class _HomeTabState extends State<HomeTab> {
                     child: ScaleTransition(
                         scale: Tween(begin: 1.06, end: 1.0).animate(t),
                         child: child)),
-                child: riding
-                    ? RidingView(
-                        key: const ValueKey('riding'),
+                child: riding && store.lent && !widget.actions.recordingHere
+                    ? LentView(
+                        key: ValueKey('lent ${store.openRide!['id']}'),
                         store: store,
-                        gps: widget.gps,
                         actions: widget.actions)
-                    : _page(context),
+                    : riding
+                        ? RidingView(
+                            key: const ValueKey('riding'),
+                            store: store,
+                            gps: widget.gps,
+                            actions: widget.actions,
+                            account: widget.account)
+                        : _page(context),
               ),
             ),
           );
         },
       );
 
-  Widget _page(BuildContext context) => CustomScrollView(
-        key: const ValueKey('parked'),
+  Widget _page(BuildContext context) {
+    final pad = MediaQuery.paddingOf(context);
+    return Stack(key: const ValueKey('parked'), children: [
+      CustomScrollView(
         controller: widget.scroll,
         physics: const BouncingScrollPhysics(
             parent: AlwaysScrollableScrollPhysics()),
         slivers: [
-          CupertinoSliverRefreshControl(onRefresh: store.refresh),
+          CupertinoSliverRefreshControl(
+              onRefresh: store.refresh,
+              // Under the heading, which does not move.
+              builder: (c, mode, pulled, trigger, extent) =>
+                  Transform.translate(
+                      offset: Offset(0, pad.top + BikeHero.heading),
+                      child:
+                          CupertinoSliverRefreshControl.buildRefreshIndicator(
+                              c, mode, pulled, trigger, extent))),
           SliverPadding(
-            padding: EdgeInsets.only(
-                bottom: MediaQuery.paddingOf(context).bottom + 8),
+            padding: EdgeInsets.only(bottom: pad.bottom + 8),
             sliver: SliverList.list(children: _body(context)),
           ),
         ],
-      );
+      ),
+      Positioned(
+        left: 0,
+        right: 0,
+        top: 0,
+        child: _Heading(
+            scroll: widget.scroll,
+            // The person's own picture goes up to the top of the screen.
+            onPhoto: store.dash != null &&
+                store.bike?['photo_key'] != null &&
+                !Room.of(context).two,
+            child: _header(context)),
+      ),
+    ]);
+  }
 
   Widget _header(BuildContext context) => Builder(builder: (context) {
         final p = context.palette;
         final name = store.bike?['name']?.toString() ?? 'My Bike';
         return SizedBox(
-          height: 56,
+          height: 52,
           child: Row(children: [
             Expanded(
               child: Align(
@@ -199,14 +244,16 @@ class _HomeTabState extends State<HomeTab> {
                       padding: const EdgeInsets.fromLTRB(4, 10, 0, 10),
                       child: Row(mainAxisSize: MainAxisSize.min, children: [
                         Flexible(
-                          child: Text(name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                  fontSize: 23,
-                                  letterSpacing: -0.7,
-                                  fontWeight: FontWeight.w700,
-                                  color: p.text)),
+                          child: MediaQuery.withClampedTextScaling(
+                              maxScaleFactor: 1.2,
+                              child: Text(name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                      fontSize: Type.large,
+                                      letterSpacing: -0.7,
+                                      fontWeight: FontWeight.w700,
+                                      color: p.text))),
                         ),
                         const SizedBox(width: 5),
                         Icon(CupertinoIcons.chevron_down,
@@ -217,7 +264,7 @@ class _HomeTabState extends State<HomeTab> {
                 ),
               ),
             ),
-            _LiveStatus(store: store),
+            FreshnessMark(store: store, section: DataSection.home),
             const SizedBox(width: 4),
             const SufiButton(),
             const SizedBox(width: 8),
@@ -231,19 +278,26 @@ class _HomeTabState extends State<HomeTab> {
                     account: widget.account,
                     goTo: widget.goTo)),
             const SizedBox(width: 8),
-            Badge(
-              isLabelVisible: store.alerts.isNotEmpty,
-              backgroundColor: BikeColors.danger,
-              textColor: Colors.white,
-              offset: const Offset(-1, 0),
-              label: Text('${store.alerts.length}'),
-              child: _round(
-                  context,
-                  CupertinoIcons.bell,
-                  'Alerts',
-                  () =>
-                      pushPage(context, 'Alerts', AlertsScreen(store: store))),
-            ),
+            GuideTarget(
+                id: 'home_alerts',
+                child: Badge(
+                  // Only what was not read yet.
+                  isLabelVisible: store.unreadAlerts.isNotEmpty,
+                  backgroundColor: BikeColors.danger,
+                  textColor: Colors.white,
+                  offset: const Offset(-1, 0),
+                  label: Text('${store.unreadAlerts.length}'),
+                  child: _round(
+                      context,
+                      CupertinoIcons.bell,
+                      'Alerts',
+                      () => pushPage(
+                          context, 'Alerts', AlertsScreen(store: store))),
+                )),
+            if (ShellActions.maybeOf(context) case final shell?) ...[
+              const SizedBox(width: 8),
+              shell.person,
+            ],
           ]),
         );
       });
@@ -264,11 +318,11 @@ class _HomeTabState extends State<HomeTab> {
   List<Widget> _body(BuildContext context) {
     final l = AppLocalizations.of(context);
     Widget inset(List<Widget> children) => Padding(
-          padding:
-              EdgeInsets.fromLTRB(12, MediaQuery.paddingOf(context).top, 12, 0),
+          padding: EdgeInsets.fromLTRB(
+              12, MediaQuery.paddingOf(context).top + BikeHero.heading, 12, 0),
           child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [_header(context), ...children]),
+              children: children),
         );
     if (store.dash == null) {
       return [
@@ -290,7 +344,6 @@ class _HomeTabState extends State<HomeTab> {
       return [
         BikeHero(
           api: store.api,
-          header: _header(context),
           todayM: 0,
           action: FilledButton(
             onPressed: () =>
@@ -303,7 +356,7 @@ class _HomeTabState extends State<HomeTab> {
           child: Panel(
               child: Text(l.addBikeSub,
                   style: TextStyle(
-                      fontSize: 16,
+                      fontSize: Type.body,
                       height: 1.4,
                       color: context.palette.muted))),
         ),
@@ -312,71 +365,248 @@ class _HomeTabState extends State<HomeTab> {
     final fa = store.fuelAnalytics;
     final pct = (fa['estimated_fuel_percent'] as num?)?.toDouble();
     final cards = [
+      AskCard(store: store, journeys: store.journeys),
       _whereTo(context),
+      ParkedCard(store: store, at: _at),
       _map(context),
       _next(context, l),
       _money(context),
     ];
-    return [
-      BikeHero(
-        api: store.api,
-        photoKey: bike['photo_key']?.toString(),
-        rangeKm: store.rangeKm,
-        fuelMl: fa['estimated_fuel_ml'] as num?,
-        fuelFraction: pct == null ? null : pct / 100,
-        odoM: store.currentOdoM,
-        todayM: dash['today_completed_m'] as num?,
-        header: _header(context),
-        action: Column(children: [
-          SlideAction(
-              label: 'Slide to start trip',
-              onDone: () => widget.actions.startTrip(context)),
-          const _LocationOff(),
+    final hero = BikeHero(
+      api: store.api,
+      photoKey: bike['photo_key']?.toString(),
+      rangeKm: store.rangeKm,
+      fuelMl: fa['estimated_fuel_ml'] as num?,
+      fuelFraction: pct == null ? null : pct / 100,
+      odoM: store.currentOdoM,
+      todayM: dash['today_completed_m'] as num?,
+      note: _lastUse(),
+      beside: GuideTarget(
+          id: 'home_forgot',
+          child: TextButton(
+            style: TextButton.styleFrom(
+                minimumSize: const Size(0, 40),
+                padding: EdgeInsets.zero,
+                textStyle: const TextStyle(
+                    fontFamily: BikeTheme.fontFamily,
+                    fontSize: Type.small,
+                    fontWeight: FontWeight.w600)),
+            onPressed: () => widget.actions.forgotTrip(context),
+            child: const Text('Forgot to start?'),
+          )),
+      action: Column(children: [
+        Row(children: [
+          Expanded(
+            child: SlideAction(
+                label: 'Slide to start',
+                onDone: () => widget.actions.startTrip(context)),
+          ),
+          if (store.share == null) ...[
+            const SizedBox(width: 9),
+            GuideTarget(
+                id: 'home_lend',
+                child: ShareVehicleButton(
+                    onTap: () => widget.actions.lend(context))),
+          ],
         ]),
-      ),
-      const SizedBox(height: 10),
-      for (final (i, c) in cards.indexed)
-        Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Reveal(index: i + 3, child: c)),
+        const _LocationOff(),
+        LendRow(store: store),
+      ]),
+    );
+    final room = Room.of(context);
+    final rest = [
+      for (final (i, c) in cards.indexed) Reveal(index: i + 3, child: c)
     ];
+    // Next to the bike where there is room for it, also on a phone held
+    // sideways.
+    if (room.two) {
+      return [
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(child: hero),
+          Expanded(
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(
+                  4,
+                  MediaQuery.paddingOf(context).top + BikeHero.heading + 8,
+                  12,
+                  0),
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: rest),
+            ),
+          ),
+        ]),
+      ];
+    }
+    return [
+      hero,
+      const SizedBox(height: 10),
+      for (final c in rest)
+        Padding(
+            padding: EdgeInsets.symmetric(
+                horizontal: room.wide ? room.side(Room.page) : 12),
+            child: c),
+    ];
+  }
+
+  /// What the newest trip of today took out of the tank. A short one takes so
+  /// little that the figure above hardly moves.
+  String? _lastUse() {
+    final t = store.todaysTrips.firstOrNull;
+    final ml = t?['est_fuel_ml'] as num?;
+    return ml == null || store.rangeKm == null
+        ? null
+        : 'The last trip took ${Fmt.litres(ml)} L for ${Fmt.km(t!['distance_m'] as num?)} km';
   }
 
   // ---------- Where to? ----------
   Widget _whereTo(BuildContext context) {
     final p = context.palette;
     final best = _usual.where((x) => x.usualNow).firstOrNull;
+    final line = BorderSide(color: p.separator);
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: Column(children: [
-        Pressable(
-          onTap: () => widget.actions.whereTo(context),
+        GuideTarget(
+          id: 'home_where',
           child: Panel(
             margin: EdgeInsets.zero,
-            padding: const EdgeInsets.fromLTRB(16, 15, 14, 15),
-            child: Row(children: [
-              Icon(CupertinoIcons.search, size: 22, color: p.text),
-              const SizedBox(width: 12),
-              const Expanded(
-                child: Text('Where to?',
-                    style: TextStyle(
-                        fontSize: 19,
-                        letterSpacing: -.4,
-                        fontWeight: FontWeight.w600)),
+            padding: EdgeInsets.zero,
+            child: Column(children: [
+              Row(children: [
+                Expanded(
+                  child: Pressable(
+                    onTap: () => widget.actions.whereTo(context, typing: true),
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(18, 18, 8, 18),
+                      child: Row(children: [
+                        Icon(CupertinoIcons.search, size: 23, color: p.text),
+                        const SizedBox(width: 13),
+                        const Expanded(
+                          child: Text('Where to?',
+                              style: TextStyle(
+                                  fontSize: Type.section,
+                                  letterSpacing: -.5,
+                                  fontWeight: FontWeight.w700)),
+                        ),
+                      ]),
+                    ),
+                  ),
+                ),
+                IconButton(
+                    tooltip: tr('Say the place'),
+                    constraints:
+                        const BoxConstraints.tightFor(width: 48, height: 48),
+                    onPressed: () =>
+                        widget.actions.whereTo(context, listening: true),
+                    icon: Icon(CupertinoIcons.mic, size: 22, color: p.muted)),
+                const SizedBox(width: 6),
+              ]),
+              DecoratedBox(
+                decoration: BoxDecoration(border: Border(top: line)),
+                child: IntrinsicHeight(
+                  child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(child: _shortcut('home')),
+                        VerticalDivider(
+                            width: 1, thickness: 1, color: p.separator),
+                        Expanded(child: _shortcut('work')),
+                        VerticalDivider(
+                            width: 1, thickness: 1, color: p.separator),
+                        Expanded(
+                            child: _short(
+                                Icons.local_gas_station_outlined,
+                                'Petrol',
+                                'Near me',
+                                () => widget.actions
+                                    .whereTo(context, near: 'gas_station'))),
+                      ]),
+                ),
               ),
-              Icon(CupertinoIcons.arrow_turn_up_right,
-                  size: 20, color: p.accent),
             ]),
           ),
         ),
         if (best != null) ...[
           const SizedBox(height: 10),
-          UsualCard(
-              place: best,
-              onTap: () => pushPage(context, 'Where to?',
-                  RouteScreen(actions: widget.actions, to: best, from: _at))),
+          UsualCard(place: best, onTap: () => _goTo(best)),
         ],
       ]),
+    );
+  }
+
+  void _goTo(Place to) => pushPage(context, 'Where to?',
+      RouteScreen(actions: widget.actions, to: to, from: _at));
+
+  Future<void> _set(String kind) async {
+    final saved = await pushPage<bool>(context, 'Where to?',
+        WhereToScreen(actions: widget.actions, saveAs: kind));
+    if (saved == true) await _findPhone();
+  }
+
+  /// Home or Work: how long it usually takes, or how far it is.
+  Widget _shortcut(String kind) {
+    final x = _saved.where((s) => s.kind == kind).firstOrNull;
+    final sec = _usual.where((s) => s.kind == kind).firstOrNull?.usualSec;
+    final far = x == null || _at == null
+        ? null
+        : Geolocator.distanceBetween(
+            _at!.latitude, _at!.longitude, x.lat, x.lng);
+    final note = x == null
+        ? 'Set'
+        : far != null && far < 250
+            ? 'You are here'
+            : sec != null
+                ? minutesText(sec)
+                : far == null
+                    ? 'Open the way'
+                    : '${Fmt.km(far)} km away';
+    return _short(
+        kind == 'home' ? CupertinoIcons.house : CupertinoIcons.briefcase,
+        kind == 'home' ? 'Home' : 'Work',
+        note,
+        () => x == null ? _set(kind) : _goTo(x),
+        onHold: () => _set(kind));
+  }
+
+  Widget _short(IconData icon, String name, String note, VoidCallback onTap,
+      {VoidCallback? onHold}) {
+    final p = context.palette;
+    return GestureDetector(
+      onLongPress: onHold,
+      child: Pressable(
+        label: '$name, $note',
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 11),
+          child: MediaQuery.withClampedTextScaling(
+            maxScaleFactor: 1.3,
+            child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              Icon(icon, size: 20, color: p.muted),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(name,
+                              style: const TextStyle(
+                                  fontSize: Type.label,
+                                  letterSpacing: -.3,
+                                  fontWeight: FontWeight.w600))),
+                      FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(note,
+                              style: TextStyle(
+                                  fontSize: Type.caption, color: p.muted))),
+                    ]),
+              ),
+            ]),
+          ),
+        ),
+      ),
     );
   }
 
@@ -393,7 +623,7 @@ class _HomeTabState extends State<HomeTab> {
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           CountText('${Fmt.km(m ?? 0)} km today',
               style: const TextStyle(
-                  fontSize: 18,
+                  fontSize: Type.heading,
                   letterSpacing: -.4,
                   fontWeight: FontWeight.w700)),
           const SizedBox(height: 2),
@@ -414,7 +644,7 @@ class _HomeTabState extends State<HomeTab> {
                   RegExp('^[a-z]'), (x) => x[0]!.toUpperCase()),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 13.5, color: p.muted)),
+              style: TextStyle(fontSize: Type.small, color: p.muted)),
         ]),
       ),
       const SizedBox(width: 10),
@@ -434,7 +664,8 @@ class _HomeTabState extends State<HomeTab> {
     return Panel(
       padding: EdgeInsets.zero,
       child: SizedBox(
-        height: 286,
+        // Never so high that a small or split screen shows only map.
+        height: (Room.of(context).height * .34).clamp(200, 340).toDouble(),
         child: Stack(fit: StackFit.expand, children: [
           RideMap(
               segments: shown ? _route : const [],
@@ -468,7 +699,7 @@ class _HomeTabState extends State<HomeTab> {
         header: true,
         child: const Text('Next for your bike',
             style: TextStyle(
-                fontSize: 18.5,
+                fontSize: Type.section,
                 letterSpacing: -.5,
                 fontWeight: FontWeight.w700)),
       ),
@@ -486,9 +717,9 @@ class _HomeTabState extends State<HomeTab> {
                   children: [
                     Text(l.allCaughtUp,
                         style: const TextStyle(
-                            fontSize: 16.5, fontWeight: FontWeight.w600)),
+                            fontSize: Type.body, fontWeight: FontWeight.w600)),
                     Text('No service or document is due',
-                        style: TextStyle(fontSize: 14, color: p.muted)),
+                        style: TextStyle(fontSize: Type.small, color: p.muted)),
                   ]),
             ),
           ]),
@@ -528,18 +759,27 @@ class _HomeTabState extends State<HomeTab> {
   Widget _dueCard(BuildContext context, Map a) {
     final p = context.palette;
     final doc = a['kind'] == 'document';
+    final sign = a['kind'] == 'budget' || a['kind'] == 'mileage';
     final late = a['severity'] == 'error';
     final color = late
         ? BikeColors.danger
         : doc
             ? const Color(0xFF2F6F8F)
             : const Color(0xFFE04710);
-    final life = (a['life'] as num?)?.toDouble();
+    final budget = (a['budget_paise'] as num?) ?? 0;
+    final life = budget > 0
+        ? 1 - ((a['used_paise'] as num?) ?? 0) / budget
+        : (a['life'] as num?)?.toDouble();
     return Panel(
       padding: const EdgeInsets.all(14),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
-          _tile(doc ? CupertinoIcons.doc_fill : CupertinoIcons.wrench_fill,
+          _tile(
+              sign
+                  ? signIcon(a['kind'])
+                  : doc
+                      ? CupertinoIcons.doc_fill
+                      : CupertinoIcons.wrench_fill,
               color),
           const SizedBox(width: 12),
           Expanded(
@@ -549,7 +789,7 @@ class _HomeTabState extends State<HomeTab> {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
-                      fontSize: 16,
+                      fontSize: Type.body,
                       letterSpacing: -.3,
                       fontWeight: FontWeight.w700)),
               const SizedBox(height: 1),
@@ -557,7 +797,7 @@ class _HomeTabState extends State<HomeTab> {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                      fontSize: 14,
+                      fontSize: Type.small,
                       fontWeight: late ? FontWeight.w600 : null,
                       color: late ? p.danger : p.muted)),
             ]),
@@ -575,11 +815,17 @@ class _HomeTabState extends State<HomeTab> {
         const Spacer(),
         OutlinedButton(
           style: OutlinedButton.styleFrom(minimumSize: const Size(64, 44)),
-          onPressed: () => doc
-              ? openDocumentSheet(context, store)
-              : completeService(
-                  context, store, '${a['ref_id']}', '${a['title']}'),
-          child: Text(doc ? 'Add new one' : 'Mark as done'),
+          onPressed: () => sign
+              ? openSign(context, store, a)
+              : doc
+                  ? openDocumentSheet(context, store)
+                  : completeService(
+                      context, store, '${a['ref_id']}', '${a['title']}'),
+          child: Text(sign
+              ? (budget > 0 ? 'Change the budget' : 'What to look at')
+              : doc
+                  ? 'Add new one'
+                  : 'Mark as done'),
         ),
       ]),
     );
@@ -615,14 +861,20 @@ class _HomeTabState extends State<HomeTab> {
             Row(children: [
               Expanded(
                 child: Text('Spent',
-                    style: TextStyle(fontSize: 16, color: p.muted)),
+                    style: TextStyle(fontSize: Type.body, color: p.muted)),
               ),
-              CountText(Fmt.rsWhole(spent),
-                  key: ValueKey(_soFar),
-                  style: const TextStyle(
-                      fontSize: 28,
-                      letterSpacing: -1.1,
-                      fontWeight: FontWeight.w700)),
+              Flexible(
+                flex: 2,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: CountText(Fmt.rsWhole(spent),
+                      key: ValueKey(_soFar),
+                      style: const TextStyle(
+                          fontSize: Type.title,
+                          letterSpacing: -1.1,
+                          fontWeight: FontWeight.w700)),
+                ),
+              ),
             ]),
             const SizedBox(height: 6),
             for (final (name, paise, color) in rows)
@@ -631,8 +883,12 @@ class _HomeTabState extends State<HomeTab> {
                 child: Row(children: [
                   SizedBox(
                       width: 66,
-                      child: Text(name,
-                          style: TextStyle(fontSize: 15, color: p.muted))),
+                      child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: AlignmentDirectional.centerStart,
+                          child: Text(name,
+                              style: TextStyle(
+                                  fontSize: Type.label, color: p.muted)))),
                   Expanded(
                     child: GrowBar(
                         fraction: paise / most,
@@ -642,22 +898,43 @@ class _HomeTabState extends State<HomeTab> {
                   ),
                   SizedBox(
                     width: 92,
-                    child: Text(Fmt.rsWhole(paise),
-                        textAlign: TextAlign.end,
-                        style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w600,
-                            fontFeatures: [FontFeature.tabularFigures()])),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: AlignmentDirectional.centerEnd,
+                      child: Text(Fmt.rsWhole(paise),
+                          style: const TextStyle(
+                              fontSize: Type.body,
+                              fontWeight: FontWeight.w600,
+                              fontFeatures: [FontFeature.tabularFigures()])),
+                    ),
                   ),
                 ]),
               ),
           ]),
         ),
+        if (!_soFar)
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: GuideTarget(
+                id: 'home_budget',
+                child: TextButton(
+                    style: TextButton.styleFrom(
+                        minimumSize: const Size(0, 44),
+                        padding: EdgeInsets.zero,
+                        textStyle: const TextStyle(
+                            fontFamily: BikeTheme.fontFamily,
+                            fontSize: Type.small,
+                            fontWeight: FontWeight.w600)),
+                    onPressed: () => openBudget(context, store),
+                    child: Text(store.fuelBudgetPaise == null
+                        ? 'Set a petrol budget'
+                        : 'Petrol: ${Fmt.rsWhole(store.monthFuelPaise)} of ${Fmt.rsWhole(store.fuelBudgetPaise)} used'))),
+          ),
         if (_soFar && all['since'] != null) ...[
           const SizedBox(height: 12),
           Text(
               'Since ${Fmt.date('${all['since']}')}, over ${Fmt.km(all['distance_m'] as num?)} km',
-              style: TextStyle(fontSize: 13.5, color: p.muted)),
+              style: TextStyle(fontSize: Type.small, color: p.muted)),
         ],
       ]),
     );
@@ -702,14 +979,14 @@ class _LocationOff extends StatelessWidget {
                             ? 'Location is off'
                             : 'Location is not allowed for My Bike',
                         style: TextStyle(
-                            fontSize: 15.5,
+                            fontSize: Type.label,
                             fontWeight: FontWeight.w600,
                             color: p.text)),
                   ),
                   const SizedBox(width: 8),
                   Text(off ? 'Turn on' : 'Allow',
                       style: TextStyle(
-                          fontSize: 15.5,
+                          fontSize: Type.label,
                           fontWeight: FontWeight.w700,
                           color: p.accent)),
                 ]),
@@ -720,63 +997,41 @@ class _LocationOff extends StatelessWidget {
       );
 }
 
-/// Dot and word: live, offline, syncing or needing attention. Tapping it says
-/// when the data was last read.
-class _LiveStatus extends StatelessWidget {
-  final BikeStore store;
-  const _LiveStatus({required this.store});
+/// The name and the buttons on top of Home. They stay while the page moves,
+/// and get a ground of their own once something passes under them.
+class _Heading extends StatelessWidget {
+  final ScrollController scroll;
+  final bool onPhoto;
+  final Widget child;
+  const _Heading(
+      {required this.scroll, required this.onPhoto, required this.child});
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-        listenable: Listenable.merge([store.status, store.sync]),
-        builder: (context, _) {
+        listenable: scroll,
+        builder: (context, child) {
+          final at = scroll.positions.lastOrNull;
+          final over = at != null && at.hasPixels && at.pixels > 4;
           final p = context.palette;
-          final st = store.status.value;
-          final sync = store.sync;
-          final at = st.at == null
-              ? 'Not updated yet'
-              : 'Updated ${Fmt.clock(st.at!)}';
-          final (color, text, detail) = sync.attentionCount > 0
-              ? (
-                  p.danger,
-                  'Check',
-                  '${sync.attentionCount} saved on this phone could not sync'
-                )
-              : st.updating
-                  ? (p.warning, 'Updating', 'Checking for newer figures')
-                  : !st.online
-                      ? (p.warning, 'Offline', at)
-                      : sync.pendingCount > 0
-                          ? (
-                              p.warning,
-                              'Syncing',
-                              '${sync.pendingCount} waiting to sync'
-                            )
-                          : (p.success, '', at);
-          // Only worth a word when something is not as it should be.
-          if (text.isEmpty) return const SizedBox();
-          return Semantics(
-            button: true,
-            label: '${tr(text)}. ${tr(detail)}',
-            excludeSemantics: true,
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: () => showSnack(context, detail),
-              child: Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
-                child: Row(children: [
-                  Container(
-                      width: 8,
-                      height: 8,
-                      decoration:
-                          BoxDecoration(color: color, shape: BoxShape.circle)),
-                  const SizedBox(width: 6),
-                  Text(text, style: TextStyle(fontSize: 14, color: p.muted)),
-                ]),
-              ),
+          final light = onPhoto && !over;
+          return AnnotatedRegion<SystemUiOverlayStyle>(
+            value: p.isDark || light
+                ? SystemUiOverlayStyle.light
+                : SystemUiOverlayStyle.dark,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 180),
+              padding: EdgeInsets.fromLTRB(
+                  12, MediaQuery.paddingOf(context).top, 12, 0),
+              decoration: BoxDecoration(
+                  color: p.bg.withValues(alpha: over ? 1 : 0),
+                  border: Border(
+                      bottom: BorderSide(
+                          color: p.separator.withValues(alpha: over ? 1 : 0)))),
+              child:
+                  light ? Theme(data: BikeTheme.dark(), child: child!) : child,
             ),
           );
         },
+        child: child,
       );
 }

@@ -15,6 +15,9 @@ import 'modals.dart' show showBikeSheet;
 import 'profile_fields.dart' show PickField;
 import '../widgets/words.dart';
 import '../l10n/tongue.dart';
+import '../services/sync_engine.dart';
+import '../services/ai_consent.dart';
+import '../layout.dart';
 
 Future<void> openFuelForm(BuildContext context, BikeStore store,
         {BillRead? read, File? photo, Map<String, dynamic>? voice}) =>
@@ -48,6 +51,8 @@ Future<void> openIncomeForm(BuildContext context, BikeStore store,
 
 /// Photo first: reads it, decides what kind of bill it is and opens that form.
 Future<void> scanAnyBill(BuildContext context, BikeStore store) async {
+  await AiConsent.ask(context);
+  if (!context.mounted) return;
   final photo = await takePhoto(context,
       hint: 'Petrol slip, pump display or garage bill');
   if (photo == null || !context.mounted) return;
@@ -108,11 +113,14 @@ abstract class _MoneyFormState<T extends _MoneyForm> extends State<T> {
   BikeStore get store => widget.store;
   final _clientId = _uuid.v4();
   DateTime when = DateTime.now();
-  final List<({File file, Future<String?> key})> photos = [];
+  final List<({String id, File file, Future<String?> key})> photos = [];
   final note = TextEditingController();
   String? message;
   bool reading = false;
   bool busy = false;
+
+  /// What it is called while it waits to be sent.
+  String get kind;
 
   /// Endpoint, and the photo category on the server.
   String get path;
@@ -137,11 +145,12 @@ abstract class _MoneyFormState<T extends _MoneyForm> extends State<T> {
   }
 
   void _attach(File f) {
+    final id = _uuid.v4();
     final key = store.api
-        .uploadFile(f, photoCategory, bikeId: store.bikeId)
+        .uploadFile(f, photoCategory, bikeId: store.bikeId, uploadId: id)
         .then<String?>((k) => k)
         .catchError((_) => null);
-    photos.add((file: f, key: key));
+    photos.add((id: id, file: f, key: key));
   }
 
   void _use(BillRead r) {
@@ -153,6 +162,8 @@ abstract class _MoneyFormState<T extends _MoneyForm> extends State<T> {
   }
 
   Future<void> _photo({required bool read}) async {
+    if (read) await AiConsent.ask(context);
+    if (!mounted) return;
     final f = await takePhoto(context,
         hint: read ? 'Keep the whole bill in the picture' : '');
     if (f == null || !mounted) return;
@@ -190,27 +201,28 @@ abstract class _MoneyFormState<T extends _MoneyForm> extends State<T> {
       return;
     }
     setState(() => busy = true);
-    final keys = await Future.wait(photos.map((p) => p.key));
-    final lost = keys.where((k) => k == null).length;
+    // A photo that is not up by now goes along with the entry.
+    final keys = await Future.wait(photos.map((p) => Future.any([
+          p.key,
+          Future<String?>.delayed(const Duration(seconds: 2)),
+        ])));
+    final files = [
+      for (final (i, p) in photos.indexed)
+        if (keys[i] == null)
+          PendingFile(p.id, p.file.path, photoCategory, store.bikeId)
+    ];
     final data =
-        body(keys.whereType<String>().toList()) as Map<String, dynamic>;
+        body([for (final (i, p) in photos.indexed) keys[i] ?? 'file:${p.id}'])
+            as Map<String, dynamic>;
     data.addAll({
       'bike_id': store.bikeId,
       'client_id': _clientId,
       'note': note.text.trim(),
     });
-    final r =
-        await store.api.send('POST', path, body: data, idemKey: _clientId);
+    final r = await store.sync.submit(
+        id: _clientId, type: kind, path: path, body: data, files: files);
     if (!mounted) return;
-    if (r.isOffline) {
-      await store.sync.enqueue(
-          entityType: 'money',
-          entityId: _clientId,
-          method: 'POST',
-          path: path,
-          body: data);
-      if (!mounted) return;
-    } else if (!r.ok) {
+    if (!r.ok) {
       setState(() => busy = false);
       showSnack(context, r.error, error: true);
       return;
@@ -218,9 +230,9 @@ abstract class _MoneyFormState<T extends _MoneyForm> extends State<T> {
     unawaited(HapticFeedback.mediumImpact());
     showSnack(
         context,
-        r.isOffline
+        r.kept
             ? 'Saved on this phone. It will sync when you are online.'
-            : lost > 0
+            : r.lostPhotos > 0
                 ? 'Saved, but the photo could not be uploaded'
                 : 'Saved');
     Navigator.pop(context);
@@ -317,7 +329,8 @@ abstract class _MoneyFormState<T extends _MoneyForm> extends State<T> {
       children: [
         if (canScan) ...[
           OutlinedButton.icon(
-            style: OutlinedButton.styleFrom(minimumSize: const Size(64, 58)),
+            style: OutlinedButton.styleFrom(
+                minimumSize: const Size(64, Touch.button)),
             onPressed: reading ? null : () => _photo(read: true),
             icon: reading
                 ? const CupertinoActivityIndicator()
@@ -330,8 +343,8 @@ abstract class _MoneyFormState<T extends _MoneyForm> extends State<T> {
               child: Semantics(
                 liveRegion: true,
                 child: Text(message!,
-                    style:
-                        TextStyle(fontSize: 14, height: 1.4, color: p.muted)),
+                    style: TextStyle(
+                        fontSize: Type.small, height: 1.4, color: p.muted)),
               ),
             ),
           gap(18),
@@ -340,7 +353,7 @@ abstract class _MoneyFormState<T extends _MoneyForm> extends State<T> {
         gap(),
         text(note, 'Note (optional)'),
         gap(18),
-        Text('Photos', style: TextStyle(fontSize: 14, color: p.muted)),
+        Text('Photos', style: TextStyle(fontSize: Type.small, color: p.muted)),
         gap(8),
         _photoStrip(),
         gap(22),
@@ -373,6 +386,8 @@ class _FuelFormState extends _MoneyFormState<_FuelForm> {
 
   @override
   String get path => '/api/fuel';
+  @override
+  String get kind => 'fuel';
   @override
   String get photoCategory => 'receipt';
 
@@ -478,7 +493,7 @@ class _FuelFormState extends _MoneyFormState<_FuelForm> {
             const Expanded(
                 child: Text('Full tank',
                     style: TextStyle(
-                        fontSize: 16.5, fontWeight: FontWeight.w500))),
+                        fontSize: Type.body, fontWeight: FontWeight.w500))),
             CupertinoSwitch(
                 value: full,
                 activeTrackColor: BikeColors.activeGreen,
@@ -529,6 +544,8 @@ class _MaintenanceFormState extends _MoneyFormState<_MaintenanceForm> {
 
   @override
   String get path => '/api/maintenance';
+  @override
+  String get kind => 'maintenance';
   @override
   String get photoCategory => 'bill';
 
@@ -630,10 +647,10 @@ class _MaintenanceFormState extends _MoneyFormState<_MaintenanceForm> {
           Row(children: [
             Expanded(
                 child: Text('Item ${i + 1}',
-                    style: TextStyle(fontSize: 14, color: p.muted))),
+                    style: TextStyle(fontSize: Type.small, color: p.muted))),
             Text(r.total > 0 ? Fmt.rs((r.total * 100).round()) : '',
-                style:
-                    const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                style: const TextStyle(
+                    fontSize: Type.label, fontWeight: FontWeight.w600)),
             if (rows.length > 1)
               IconButton(
                   tooltip: tr('Remove item ${i + 1}'),
@@ -690,8 +707,8 @@ class _MaintenanceFormState extends _MoneyFormState<_MaintenanceForm> {
                           trailing: m['last_rate_paise'] == null
                               ? null
                               : Text(Fmt.rsShort(m['last_rate_paise'] as num),
-                                  style:
-                                      TextStyle(fontSize: 14, color: p.muted)),
+                                  style: TextStyle(
+                                      fontSize: Type.small, color: p.muted)),
                           onTap: () => onSelected(m),
                         ),
                     ],
@@ -747,10 +764,11 @@ class _MaintenanceFormState extends _MoneyFormState<_MaintenanceForm> {
               const Expanded(
                   child: Text('Total',
                       style: TextStyle(
-                          fontSize: 19, fontWeight: FontWeight.w700))),
+                          fontSize: Type.section,
+                          fontWeight: FontWeight.w700))),
               Text(Fmt.rs((total * 100).round()),
                   style: const TextStyle(
-                      fontSize: 24,
+                      fontSize: Type.large,
                       letterSpacing: -0.8,
                       fontWeight: FontWeight.w700,
                       fontFeatures: [FontFeature.tabularFigures()])),
@@ -785,6 +803,8 @@ class _ExpenseFormState extends _MoneyFormState<_ExpenseForm> {
 
   @override
   String get path => '/api/expenses';
+  @override
+  String get kind => 'expense';
   @override
   String get photoCategory => 'receipt';
 
@@ -860,6 +880,8 @@ class _IncomeFormState extends _MoneyFormState<_IncomeForm> {
 
   @override
   String get path => '/api/income';
+  @override
+  String get kind => 'income';
   @override
   String get photoCategory => 'income';
   @override

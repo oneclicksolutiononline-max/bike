@@ -8,6 +8,7 @@ import '../widgets/ios_ui.dart';
 import '../widgets/media_image.dart';
 import '../widgets/words.dart';
 import '../l10n/tongue.dart';
+import '../layout.dart';
 
 IconData transactionIcon(Object? kind) => switch (kind) {
       'fuel' => Icons.local_gas_station_rounded,
@@ -39,7 +40,7 @@ Widget transactionTile(BuildContext context, BikeStore store, Map t) {
       ],
       Text('${isIn ? '+' : ''}${Fmt.rsShort(t['amount_paise'] as num?)}',
           style: TextStyle(
-              fontSize: 16.5,
+              fontSize: Type.body,
               letterSpacing: -0.3,
               fontWeight: FontWeight.w600,
               color: isIn ? p.success : p.text,
@@ -105,7 +106,7 @@ class TransactionScreen extends StatelessWidget {
                   },
             value: Fmt.rsShort(t['amount_paise'] as num?),
             note: Fmt.dayTitle('${t['date']}')),
-        const SizedBox(height: 26),
+        const SizedBox(height: 18),
         if (items.isNotEmpty)
           Section(header: 'Items', children: [
             for (final i in items)
@@ -137,7 +138,7 @@ class TransactionScreen extends StatelessWidget {
         if (photos.isNotEmpty) ...[
           const Text('Photos',
               style: TextStyle(
-                  fontSize: 19,
+                  fontSize: Type.section,
                   letterSpacing: -0.5,
                   fontWeight: FontWeight.w700)),
           const SizedBox(height: 12),

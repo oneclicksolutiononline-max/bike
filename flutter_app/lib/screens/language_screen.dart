@@ -3,6 +3,7 @@ import 'package:flutter/material.dart' hide Text;
 import '../l10n/tongue.dart';
 import '../theme.dart';
 import '../widgets/ios_ui.dart';
+import '../layout.dart';
 
 /// Every language under its own name. The app changes at once.
 class LanguageScreen extends StatefulWidget {
@@ -31,7 +32,9 @@ class _LanguageScreenState extends State<LanguageScreen> {
         borderRadius: BorderRadius.circular(14),
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 13),
         style: TextStyle(
-            fontFamily: BikeTheme.fontFamily, fontSize: 17, color: p.text),
+            fontFamily: BikeTheme.fontFamily,
+            fontSize: Type.heading,
+            color: p.text),
         onChanged: (v) => setState(() => _find = v),
       ),
       const SizedBox(height: 14),

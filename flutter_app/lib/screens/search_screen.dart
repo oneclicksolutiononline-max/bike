@@ -7,7 +7,9 @@ import '../state/bike_store.dart';
 import '../theme.dart';
 import '../utils.dart';
 import '../widgets/ios_ui.dart';
-import 'api_integrations_screen.dart';
+import 'journeys.dart';
+import 'parked.dart';
+import 'signs.dart';
 import 'garage_screens.dart';
 import 'language_screen.dart';
 import 'profile_screen.dart';
@@ -16,6 +18,8 @@ import 'transaction_screen.dart';
 import 'trip_detail_screen.dart';
 import '../widgets/words.dart';
 import '../l10n/tongue.dart';
+import '../layout.dart';
+import 'admin/admin_screen.dart';
 
 Future<void> openSearch(BuildContext context,
         {required BikeStore store,
@@ -72,6 +76,12 @@ class _SearchScreenState extends State<SearchScreen> {
       open: actions.startTrip
     ),
     (
+      icon: CupertinoIcons.clock_fill,
+      title: 'Forgot to start the trip?',
+      words: 'add missed manual km visarlo distance petrol trip',
+      open: actions.forgotTrip
+    ),
+    (
       icon: CupertinoIcons.doc_text_viewfinder,
       title: 'Scan any bill',
       words: 'photo camera ocr receipt slip invoice',
@@ -100,6 +110,25 @@ class _SearchScreenState extends State<SearchScreen> {
       title: 'Add expense',
       words: 'parking toll washing cost spend',
       open: actions.addExpense
+    ),
+    (
+      icon: Icons.currency_rupee_rounded,
+      title: 'Petrol budget',
+      words: 'limit month spend kharcha',
+      open: (c) => openBudget(c, store)
+    ),
+    (
+      icon: Icons.commute_rounded,
+      title: 'Travel history',
+      words: 'journey auto bus train taxi fare day pravas',
+      open: (c) => pushPage(c, 'Travel history',
+          JourneysScreen(store: store, journeys: store.journeys))
+    ),
+    (
+      icon: Icons.local_parking_rounded,
+      title: 'Take me to my bike',
+      words: 'parked parking where find kuthe',
+      open: (c) => pushPage(c, 'Your bike', ParkedScreen(store: store))
     ),
     (
       icon: CupertinoIcons.map_fill,
@@ -174,13 +203,16 @@ class _SearchScreenState extends State<SearchScreen> {
       open: (c) => pushPage(
           c, 'My details', ProfileScreen(account: widget.account, store: store))
     ),
-    if (widget.account.isOwner)
+    if (widget.account.isAdmin)
       (
-        icon: Icons.key_rounded,
-        title: 'API keys',
-        words: 'claude google maps connect',
-        open: (c) => pushPage(c, 'API keys',
-            ApiIntegrationsScreen(api: store.api, email: widget.account.email))
+        icon: CupertinoIcons.gauge,
+        title: 'Admin',
+        words: 'costs money people plans prices api keys claude google storage',
+        open: (c) => pushPage(
+            c,
+            'Admin',
+            AdminScreen(
+                api: store.api, account: widget.account, bikeId: store.bikeId))
       ),
     (
       icon: CupertinoIcons.globe,
@@ -386,7 +418,7 @@ class _SearchScreenState extends State<SearchScreen> {
                     placeholder: tr('Trips, bills, places, settings'),
                     style: TextStyle(
                         fontFamily: BikeTheme.fontFamily,
-                        fontSize: 17,
+                        fontSize: Type.heading,
                         color: p.text),
                     padding:
                         const EdgeInsets.symmetric(vertical: 11, horizontal: 6),
@@ -421,7 +453,9 @@ class _SearchScreenState extends State<SearchScreen> {
                       child: Text(
                           'Nothing is recorded with "$q" yet. You may be looking for one of these.',
                           style: TextStyle(
-                              fontSize: 16, height: 1.4, color: p.muted)),
+                              fontSize: Type.body,
+                              height: 1.4,
+                              color: p.muted)),
                     ),
                   if (_records.isNotEmpty)
                     Section(

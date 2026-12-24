@@ -3,12 +3,16 @@ import 'package:flutter/cupertino.dart' hide Text;
 import 'package:flutter/material.dart' hide Text;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'api_client.dart';
+import 'data/local_db.dart';
 import 'l10n/tongue.dart';
 import 'screens/home_shell.dart';
+import 'screens/lent_ride.dart';
 import 'screens/login_screen.dart';
 import 'screens/setup_guide.dart';
 import 'services/app_lock.dart';
+import 'services/backup_service.dart';
 import 'services/gps_tracker.dart';
+import 'services/lent_link.dart';
 import 'services/notification_service.dart';
 import 'services/sync_engine.dart';
 import 'services/updater_service.dart';
@@ -17,7 +21,11 @@ import 'services/google_auth.dart';
 import 'theme.dart';
 import 'widgets/ride_map.dart';
 import 'widgets/ios_ui.dart';
+import 'widgets/opening.dart';
 import 'widgets/words.dart';
+import 'services/crash_help.dart';
+import 'services/home_widget.dart';
+import 'services/journeys.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -42,17 +50,62 @@ class _MyBikeNativeAppState extends State<MyBikeNativeApp> {
 
   ThemeMode _themeMode = ThemeMode.dark;
   _Stage _stage = _Stage.starting;
+  final _opening = Opening();
+
+  final _pages = GlobalKey<NavigatorState>();
+  int _lents = 0;
+
+  /// Opens the page of a lent vehicle on top of whatever is there, signed in
+  /// or not: for a link, and for a trip that is running on this phone.
+  Future<void> _lent({bool resume = false}) async {
+    final link = await LentTrip.take();
+    if (link == null && (_lents > 0 || !resume)) return;
+    if (link == null && await LentTrip.state() == null) return;
+    if (link?.lang != null && await Tongue.untouched()) {
+      await Tongue.choose(link!.lang!);
+    }
+    final pages = _pages.currentState;
+    if (!mounted || pages == null) return;
+    // A second link takes the place of the first.
+    if (_lents > 0) pages.popUntil((r) => r.settings.name != 'lent');
+    _lents++;
+    await pages.push(MaterialPageRoute<void>(
+        fullscreenDialog: true,
+        settings: const RouteSettings(name: 'lent'),
+        builder: (_) => LentRide(trip: LentTrip(_api.baseUrl), link: link)));
+    _lents--;
+  }
 
   static String _setupKey(String userId) => 'mb_setup_done_$userId';
+
+  /// Goes on to [stage], and the opening with it.
+  void _to(_Stage stage) {
+    if (stage == _Stage.signedOut) {
+      _opening.signIn();
+    } else if (_gps.localRideId != null) {
+      // Whoever is riding looks for the trip, not for a picture.
+      _opening.drop();
+    } else {
+      _opening.through();
+    }
+    setState(() => _stage = stage);
+  }
 
   @override
   void initState() {
     super.initState();
-    _boot();
+    _opening.begin(
+        still: WidgetsBinding.instance.platformDispatcher.accessibilityFeatures
+            .disableAnimations);
+    LentTrip.channel.setMethodCallHandler((c) async {
+      if (c.method == 'opened') await _lent();
+    });
+    unawaited(_boot().whenComplete(() => _lent(resume: true)));
   }
 
   @override
   void dispose() {
+    _opening.dispose();
     _gps.dispose();
     _updater.dispose();
     super.dispose();
@@ -73,8 +126,6 @@ class _MyBikeNativeAppState extends State<MyBikeNativeApp> {
       MapLooks.load(),
       _updater.init()
     ]);
-    await _gps.initAndRecover();
-
     final known = _api.hasSession && await _account.restore();
     if (known) {
       // Open at once with what is on the phone; the server is asked meanwhile.
@@ -86,12 +137,12 @@ class _MyBikeNativeAppState extends State<MyBikeNativeApp> {
     if (!mounted) return;
     googleClientId = res.data['google_client_id']?.toString() ?? googleClientId;
     if (res.isOffline) {
-      setState(() => _stage = _Stage.noConnection);
+      _to(_Stage.noConnection);
     } else if (res.ok && res.data['authenticated'] == true) {
       await _signedIn(Map<String, dynamic>.from(res.data['user'] as Map),
           existing: true);
     } else {
-      setState(() => _stage = _Stage.signedOut);
+      _to(_Stage.signedOut);
     }
   }
 
@@ -101,6 +152,7 @@ class _MyBikeNativeAppState extends State<MyBikeNativeApp> {
     googleClientId = res.data['google_client_id']?.toString() ?? googleClientId;
     if (res.data['authenticated'] == true) {
       await _account.set(Map<String, dynamic>.from(res.data['user'] as Map));
+      await _api.renewSession();
     } else {
       _sessionExpired();
     }
@@ -119,9 +171,14 @@ class _MyBikeNativeAppState extends State<MyBikeNativeApp> {
 
   Future<void> _enter() async {
     final prefs = await SharedPreferences.getInstance();
+    // Their own trip and entries, now that it is known who this is.
+    await _gps.initAndRecover();
+    await GpsTracker.finishInterrupted();
     if (!mounted) return;
     _sync = SyncEngine(_api);
-    setState(() => _stage = prefs.getBool(_setupKey(_account.id)) == true
+    unawaited(LocalDb.tidyTrips());
+    unawaited(BackupService.tidy());
+    _to(prefs.getBool(_setupKey(_account.id)) == true
         ? _Stage.ready
         : _Stage.setup);
     unawaited(_sync.flush());
@@ -142,15 +199,19 @@ class _MyBikeNativeAppState extends State<MyBikeNativeApp> {
 
   void _sessionExpired() {
     if (!mounted || _gps.localRideId != null) return;
-    setState(() => _stage = _Stage.signedOut);
+    _to(_Stage.signedOut);
   }
 
   Future<void> _signOut() async {
     await _api.send('POST', '/api/auth/logout');
     await _api.clearSession();
     await _account.clear();
+    await NotificationService.forgetReminders();
+    await Journeys.forget();
+    await HomeWidget.forget();
+    await CrashHelp.forget();
     await AppLock.reset();
-    if (mounted) setState(() => _stage = _Stage.signedOut);
+    if (mounted) _to(_Stage.signedOut);
   }
 
   @override
@@ -159,6 +220,7 @@ class _MyBikeNativeAppState extends State<MyBikeNativeApp> {
         valueListenable: Tongue.code,
         builder: (_, language, __) => MaterialApp(
               title: 'My Bike',
+              navigatorKey: _pages,
               debugShowCheckedModeBanner: false,
               locale: Locale(language),
               supportedLocales: Tongue.locales,
@@ -166,9 +228,12 @@ class _MyBikeNativeAppState extends State<MyBikeNativeApp> {
               theme: BikeTheme.light(),
               darkTheme: BikeTheme.dark(),
               themeMode: _themeMode,
-              builder: (_, child) => _stage == _Stage.starting
-                  ? child!
-                  : AppLockGate(active: _stage == _Stage.ready, child: child!),
+              builder: (_, child) => OpeningLayer(
+                  clock: _opening,
+                  child: _stage == _Stage.starting
+                      ? child!
+                      : AppLockGate(
+                          active: _stage == _Stage.ready, child: child!)),
               home: switch (_stage) {
                 _Stage.starting => const Scaffold(
                     body:
@@ -176,6 +241,7 @@ class _MyBikeNativeAppState extends State<MyBikeNativeApp> {
                 _Stage.noConnection => _NoConnection(onRetry: _boot),
                 _Stage.signedOut => LoginScreen(
                     api: _api,
+                    town: _opening,
                     onSignedIn: _signedIn,
                   ),
                 _Stage.setup => SetupGuide(api: _api, onDone: _setupDone),

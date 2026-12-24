@@ -1,11 +1,14 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart' hide Text;
 import '../api_client.dart';
+import '../guide/guide.dart';
 import '../theme.dart';
 import '../utils.dart';
 import 'motion.dart';
 import 'media_image.dart';
 import 'words.dart';
 import '../l10n/tongue.dart';
+import '../layout.dart';
 
 /// The bike and how far its petrol lasts: a bright showroom in light mode, a
 /// dark studio with the headlight on in dark mode, or the owner's own photo.
@@ -19,7 +22,12 @@ class BikeHero extends StatelessWidget {
   final double? fuelFraction;
   final num? odoM;
   final num? todayM;
-  final Widget header;
+
+  /// One line under the petrol.
+  final String? note;
+
+  /// Stands at the end of that line.
+  final Widget? beside;
   final Widget action;
   final VoidCallback? onTapBike;
 
@@ -32,10 +40,14 @@ class BikeHero extends StatelessWidget {
     this.fuelFraction,
     this.odoM,
     this.todayM,
-    required this.header,
+    this.note,
+    this.beside,
     required this.action,
     this.onTapBike,
   });
+
+  /// Room for the heading, which stands above the page and does not move.
+  static const heading = 52.0;
 
   String get _figure =>
       rangeKm != null ? '${rangeKm!.round()}' : Fmt.km(todayM ?? 0);
@@ -45,8 +57,11 @@ class BikeHero extends StatelessWidget {
   Widget build(BuildContext context) {
     final dark = context.palette.isDark;
     return LayoutBuilder(builder: (context, box) {
-      // Drawn for a 390 point wide phone; tablets get the same picture.
-      final k = (box.maxWidth / 390).clamp(0.8, 1.35);
+      // Drawn for a 390 point wide phone. The picture takes about a third of
+      // the screen, so what comes under it can be seen too.
+      final k = math
+          .min(box.maxWidth / 390, (Room.of(context).height * .31 / 300))
+          .clamp(0.55, 1.25);
       return AnimatedSwitcher(
         duration: const Duration(milliseconds: 450),
         child: KeyedSubtree(
@@ -82,62 +97,85 @@ class BikeHero extends StatelessWidget {
     final p = context.palette;
     final bold = TextStyle(
         color: p.text, fontWeight: FontWeight.w700, letterSpacing: -.2);
-    final litres = fuelMl == null ? null : '${Fmt.litresShort(fuelMl)} L';
-    return Column(mainAxisSize: MainAxisSize.min, children: [
-      if (fuelFraction != null)
-        DecoratedBox(
-          decoration: BoxDecoration(boxShadow: [
-            if (p.isDark)
-              const BoxShadow(
-                  color: Color(0x66FF5A1F), blurRadius: 16, spreadRadius: -4)
-          ]),
-          child: GrowBar(
-              fraction: fuelFraction!,
-              height: 9,
-              track: p.track,
-              gradient: const LinearGradient(
-                  colors: [Color(0xFFFF9D3F), BikeColors.primary])),
-        )
-      else
-        Container(
-            height: 3,
-            decoration: BoxDecoration(
-                color: p.track, borderRadius: BorderRadius.circular(2))),
-      const SizedBox(height: 8),
-      DefaultTextStyle.merge(
-        style: TextStyle(fontSize: 14.5, color: p.muted),
-        child:
-            Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-          Flexible(
-            child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text.rich(TextSpan(children: [
-                  if (withRange && rangeKm != null) ...[
-                    TextSpan(text: '${rangeKm!.round()} km', style: bold),
-                    TextSpan(text: litres == null ? ' left' : ' left, $litres'),
-                  ] else if (withRange)
-                    TextSpan(text: _caption)
-                  else if (litres != null) ...[
-                    TextSpan(text: litres, style: bold),
-                    const TextSpan(text: ' in the tank'),
+    final litres = fuelMl == null ? null : '${Fmt.litres(fuelMl)} L';
+    return GuideTarget(
+        id: 'home_range',
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          if (fuelFraction != null)
+            DecoratedBox(
+              decoration: BoxDecoration(boxShadow: [
+                if (p.isDark)
+                  const BoxShadow(
+                      color: Color(0x66FF5A1F),
+                      blurRadius: 16,
+                      spreadRadius: -4)
+              ]),
+              child: GrowBar(
+                  fraction: fuelFraction!,
+                  height: 9,
+                  track: p.track,
+                  gradient: const LinearGradient(
+                      colors: [Color(0xFFFF9D3F), BikeColors.primary])),
+            )
+          else
+            Container(
+                height: 3,
+                decoration: BoxDecoration(
+                    color: p.track, borderRadius: BorderRadius.circular(2))),
+          const SizedBox(height: 8),
+          DefaultTextStyle.merge(
+            style: TextStyle(fontSize: Type.label, color: p.muted),
+            child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Flexible(
+                    child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text.rich(TextSpan(children: [
+                          if (withRange && rangeKm != null) ...[
+                            TextSpan(
+                                text: '${rangeKm!.round()} km', style: bold),
+                            TextSpan(
+                                text: litres == null
+                                    ? ' left'
+                                    : ' left, $litres'),
+                          ] else if (withRange)
+                            TextSpan(text: _caption)
+                          else if (litres != null) ...[
+                            TextSpan(text: litres, style: bold),
+                            const TextSpan(text: ' in the tank'),
+                          ],
+                        ]))),
+                  ),
+                  if (odoM != null) ...[
+                    const SizedBox(width: 10),
+                    Flexible(
+                        child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text.rich(TextSpan(children: [
+                              TextSpan(
+                                  text: Fmt.rsWhole(odoM! / 10)
+                                      .replaceFirst('₹', ''),
+                                  style: bold),
+                              const TextSpan(text: ' km run'),
+                            ])))),
                   ],
-                ]))),
+                ]),
           ),
-          if (odoM != null) ...[
-            const SizedBox(width: 10),
-            Flexible(
-                child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text.rich(TextSpan(children: [
-                      TextSpan(
-                          text: Fmt.rsWhole(odoM! / 10).replaceFirst('₹', ''),
-                          style: bold),
-                      const TextSpan(text: ' km run'),
-                    ])))),
-          ],
-        ]),
-      ),
-    ]);
+          if (note != null || beside != null)
+            // Beside each other, or below each other with large letters.
+            SizedBox(
+              width: double.infinity,
+              child: Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(note ?? '',
+                        style: TextStyle(fontSize: Type.small, color: p.muted)),
+                    if (beside != null) beside!,
+                  ]),
+            ),
+        ]));
   }
 
   // ---------- Light ----------
@@ -153,8 +191,9 @@ class BikeHero extends StatelessWidget {
       ),
       padding: EdgeInsets.fromLTRB(12, top, 12, 12),
       child: Column(children: [
-        header,
+        const SizedBox(height: heading),
         SizedBox(
+          width: 372 * k,
           height: 300 * k,
           child: Stack(clipBehavior: Clip.none, children: [
             Positioned(
@@ -209,8 +248,9 @@ class BikeHero extends StatelessWidget {
     return Padding(
       padding: EdgeInsets.fromLTRB(12, top, 12, 6),
       child: Column(children: [
-        header,
+        const SizedBox(height: heading),
         SizedBox(
+          width: 372 * k,
           height: 318 * k,
           child: Stack(clipBehavior: Clip.none, children: [
             Positioned(
@@ -254,7 +294,7 @@ class BikeHero extends StatelessWidget {
                       _number(84 * k, Colors.white),
                       Text(_caption,
                           style: const TextStyle(
-                              fontSize: 15, color: Color(0xFFD4D7DC))),
+                              fontSize: Type.label, color: Color(0xFFD4D7DC))),
                     ]),
               ),
             ),
@@ -276,7 +316,7 @@ class BikeHero extends StatelessWidget {
     return ClipRRect(
       borderRadius: const BorderRadius.vertical(bottom: Radius.circular(30)),
       child: SizedBox(
-        height: 488 * k + top,
+        height: 460 * k + top,
         child: Stack(fit: StackFit.expand, children: [
           TweenAnimationBuilder<double>(
             tween: Tween(begin: stillness(context) ? null : 1.1, end: 1),
@@ -314,11 +354,6 @@ class BikeHero extends StatelessWidget {
             ),
           ),
           Positioned(
-              left: 12,
-              right: 12,
-              top: top,
-              child: Theme(data: BikeTheme.dark(), child: header)),
-          Positioned(
             left: 12,
             right: 12,
             bottom: 12,
@@ -336,14 +371,15 @@ class BikeHero extends StatelessWidget {
                                 _number(80 * k, Colors.white),
                                 Text(_caption,
                                     style: const TextStyle(
-                                        fontSize: 15, color: Colors.white)),
+                                        fontSize: Type.label,
+                                        color: Colors.white)),
                               ]),
                         ),
                         if (odoM != null)
                           Text(
                               '${Fmt.rsWhole(odoM! / 10).replaceFirst('₹', '')} km run',
                               style: const TextStyle(
-                                  fontSize: 15,
+                                  fontSize: Type.label,
                                   fontWeight: FontWeight.w600,
                                   color: Colors.white)),
                       ]),

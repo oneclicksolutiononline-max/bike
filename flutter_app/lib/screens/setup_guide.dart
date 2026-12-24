@@ -8,6 +8,7 @@ import '../services/gps_tracker.dart';
 import '../theme.dart';
 import 'modals.dart';
 import '../widgets/words.dart';
+import '../layout.dart';
 
 typedef _GuideStep = ({
   IconData icon,
@@ -179,7 +180,7 @@ class _SetupGuideState extends State<SetupGuide> with WidgetsBindingObserver {
                 Row(children: [
                   Expanded(
                     child: Text('Step ${_at + 1} of ${_steps.length}',
-                        style: TextStyle(fontSize: 15, color: p.muted)),
+                        style: TextStyle(fontSize: Type.label, color: p.muted)),
                   ),
                   TextButton(
                       onPressed: widget.onDone, child: const Text('Skip all')),
@@ -214,17 +215,17 @@ class _SetupGuideState extends State<SetupGuide> with WidgetsBindingObserver {
                                     : s.icon,
                                 size: 76,
                                 color: _done ? p.success : p.text),
-                            const SizedBox(height: 28),
+                            const SizedBox(height: 20),
                             Text(s.title,
                                 style: const TextStyle(
-                                    fontSize: 32,
+                                    fontSize: Type.title,
                                     height: 1.12,
                                     letterSpacing: -1.1,
                                     fontWeight: FontWeight.w700)),
                             const SizedBox(height: 10),
                             Text(s.text,
                                 style: TextStyle(
-                                    fontSize: 17,
+                                    fontSize: Type.heading,
                                     height: 1.45,
                                     color: p.muted)),
                           ],

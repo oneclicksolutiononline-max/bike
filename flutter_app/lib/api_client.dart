@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'data/answer_cache.dart';
 import 'data/local_db.dart';
@@ -56,6 +57,14 @@ class BikeApi {
     if (n != null) cache.hear(n);
   }
 
+  /// Rise when the admin changed what this person may do, and when there are
+  /// new numbers for the admin's pages.
+  final plansChanged = ValueNotifier(0), adminNews = ValueNotifier(0);
+  void _alsoTell(News n) {
+    if (n.changed?.contains('-|plan|') ?? true) plansChanged.value++;
+    if (n.changed?.contains('-|admin|') ?? false) adminNews.value++;
+  }
+
   /// Asks which records changed since the last time, not for the records.
   /// Used when there is no live connection. Returns null when it cannot be
   /// reached, otherwise whether anything changed.
@@ -67,7 +76,9 @@ class BikeApi {
     final n = News.fromJson(r.data);
     if (n == null) return null;
     _checkedAt = DateTime.now();
-    return cache.hear(n).news;
+    final news = cache.hear(n).news;
+    if (news) _alsoTell(n);
+    return news;
   }
 
   // ---------- Live connection ----------
@@ -134,6 +145,7 @@ class BikeApi {
     _live = ws;
     _tries = 0;
     final heard = cache.hear(n);
+    if (heard.news) _alsoTell(n);
     if (heard.gap) unawaited(check().then((_) => _onChange?.call()));
     if (heard.news) _onChange?.call();
   }
@@ -151,8 +163,36 @@ class BikeApi {
         Duration(milliseconds: wait + Random().nextInt(wait ~/ 2)), _open);
   }
 
+  /// Shown in the list of signed-in phones.
+  String _device = '';
+
   Future<void> init() async {
     _cookie = await SecureSession.loadCookie();
+    try {
+      _device = (await const MethodChannel('com.mybike.my_bike/gps')
+                  .invokeMethod<String>('deviceName') ??
+              '')
+          .replaceAll(RegExp('[^ -~]'), '');
+    } catch (_) {}
+  }
+
+  /// Gives a phone in use a new token now and then. The account stays the
+  /// same, so everything that is on its way stays valid.
+  Future<void> renewSession() async {
+    final old = _cookie, session = _session;
+    if (old == null || SecureSession.isFresh(old)) return;
+    try {
+      final res = await http
+          .post(Uri.parse('$baseUrl/api/auth/refresh'),
+              headers: _headers(jsonBody: true), body: '{}')
+          .timeout(const Duration(seconds: 20));
+      final pair = res.headers['set-cookie']?.split(';').first.trim();
+      if (res.statusCode != 200 || pair == null || session != _session) return;
+      _cookie = pair;
+      await SecureSession.saveCookie(pair);
+    } catch (_) {
+      // The old one still works; tried again the next time.
+    }
   }
 
   Future<void> _saveCookie(http.Response res) async {
@@ -180,6 +220,7 @@ class BikeApi {
 
   Map<String, String> _headers({bool jsonBody = false, String? idemKey}) {
     final h = <String, String>{'X-Sync': '2'};
+    if (_device.isNotEmpty) h['X-Device'] = _device;
     if (jsonBody) h['Content-Type'] = 'application/json';
     if (_cookie != null && _cookie!.isNotEmpty) h['Cookie'] = _cookie!;
     if (idemKey != null && idemKey.isNotEmpty) h['X-Idempotency-Key'] = idemKey;
@@ -347,7 +388,7 @@ class BikeApi {
       return ApiResult(0, false, {
         'ok': false,
         'offline': true,
-        'error': 'Network unavailable. Saved safely on phone.'
+        'error': 'No internet connection. Try again.'
       });
     }
   }
@@ -392,27 +433,44 @@ class BikeApi {
       return ApiResult(0, false, {
         'ok': false,
         'offline': true,
-        'error': 'Network unavailable. Retry later.'
+        'error': 'No internet connection. Try again.'
       });
     }
   }
 
   Future<String?> uploadFile(File file, String category,
-      {String? bikeId}) async {
-    final req =
-        http.MultipartRequest('POST', Uri.parse('$baseUrl/api/media/upload'));
-    req.headers.addAll(_headers());
-    req.fields['category'] = category;
-    if (bikeId != null) req.fields['bike_id'] = bikeId;
-    req.files.add(await http.MultipartFile.fromPath('file', file.path));
-    final streamed = await req.send().timeout(const Duration(seconds: 30));
-    final res = await http.Response.fromStream(streamed);
-    final data = _decode(res.body);
-    if (res.statusCode >= 200 && res.statusCode < 300) {
-      _noteOwn(res.headers);
-      return data['key'] as String?;
+      {String? bikeId, String? uploadId}) async {
+    final r = await upload(file, category, bikeId: bikeId, uploadId: uploadId);
+    if (r.ok) return r.data['key'] as String?;
+    throw Exception(r.data['error'] ?? 'Upload failed');
+  }
+
+  /// With an [uploadId] a photo sent twice is still one photo.
+  Future<ApiResult> upload(File file, String category,
+      {String? bikeId, String? uploadId}) async {
+    final session = _session;
+    try {
+      final req =
+          http.MultipartRequest('POST', Uri.parse('$baseUrl/api/media/upload'));
+      req.headers.addAll(_headers());
+      req.fields['category'] = category;
+      if (bikeId != null) req.fields['bike_id'] = bikeId;
+      if (uploadId != null) req.fields['upload_id'] = uploadId;
+      req.files.add(await http.MultipartFile.fromPath('file', file.path));
+      final streamed = await req.send().timeout(const Duration(seconds: 30));
+      final res = await http.Response.fromStream(streamed)
+          .timeout(const Duration(seconds: 15));
+      if (session != _session) return ApiResult.dropped();
+      final ok = res.statusCode >= 200 && res.statusCode < 300;
+      if (ok) _noteOwn(res.headers);
+      return ApiResult(res.statusCode, ok, _decode(res.body));
+    } catch (_) {
+      return ApiResult(0, false, {
+        'ok': false,
+        'offline': true,
+        'error': 'No internet connection. Try again.'
+      });
     }
-    throw Exception(data['error'] ?? 'Upload failed');
   }
 
   Future<ApiResult> runCloudOcr(File file, String task) async {

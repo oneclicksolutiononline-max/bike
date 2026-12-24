@@ -9,6 +9,8 @@ import '../widgets/motion.dart';
 import '../widgets/shell_actions.dart';
 import '../widgets/words.dart';
 import '../l10n/tongue.dart';
+import '../services/ai_consent.dart';
+import '../layout.dart';
 
 /// Sufi's own page. A blank talk offers a few questions; they go away as soon
 /// as the talk begins.
@@ -74,8 +76,17 @@ class _SufiScreenState extends State<SufiScreen> {
                 curve: Curves.easeOutCubic);
       });
 
-  void _ask(String q) {
+  Future<void> _ask(String q) async {
     if (q.trim().isEmpty || chat.thinking) return;
+    if (!await AiConsent.ask(context)) {
+      if (mounted) {
+        showSnack(context,
+            'Sufi works with Claude AI. Switch it on in Profile to talk to her.',
+            error: true);
+      }
+      return;
+    }
+    if (!mounted) return;
     if (_listening) unawaited(_mic());
     _text.clear();
     unawaited(chat.ask(q));
@@ -185,7 +196,7 @@ class _SufiScreenState extends State<SufiScreen> {
             child: Text('Sufi',
                 textAlign: TextAlign.center,
                 style: TextStyle(
-                    fontSize: 19,
+                    fontSize: Type.section,
                     letterSpacing: -.5,
                     fontWeight: FontWeight.w700)),
           ),
@@ -223,19 +234,20 @@ class _SufiScreenState extends State<SufiScreen> {
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
         child: Column(children: [
           const Reveal(child: SufiOrb(size: 104)),
-          const SizedBox(height: 26),
+          const SizedBox(height: 18),
           Text(name == null ? 'I am Sufi' : 'Hello $name, I am Sufi',
               textAlign: TextAlign.center,
               style: const TextStyle(
-                  fontSize: 28,
+                  fontSize: Type.title,
                   height: 1.15,
                   letterSpacing: -1.1,
                   fontWeight: FontWeight.w800)),
           const SizedBox(height: 8),
           Text('I know your bike, trips, money and papers. Ask me anything.',
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 15.5, height: 1.4, color: p.muted)),
-          const SizedBox(height: 26),
+              style:
+                  TextStyle(fontSize: Type.label, height: 1.4, color: p.muted)),
+          const SizedBox(height: 18),
           for (final (i, (icon, q)) in _questions.indexed)
             Reveal(
               index: i + 1,
@@ -255,7 +267,7 @@ class _SufiScreenState extends State<SufiScreen> {
                       Expanded(
                         child: Text(q,
                             style: const TextStyle(
-                                fontSize: 15.5,
+                                fontSize: Type.label,
                                 letterSpacing: -.2,
                                 fontWeight: FontWeight.w500)),
                       ),
@@ -301,7 +313,7 @@ class _SufiScreenState extends State<SufiScreen> {
               bottomRight: Radius.circular(6)),
         ),
         child: SelectableText(m.text,
-            style: TextStyle(fontSize: 15.5, height: 1.4, color: p.bg)),
+            style: TextStyle(fontSize: Type.label, height: 1.4, color: p.bg)),
       ),
       if (m.problem != null)
         Padding(
@@ -310,7 +322,7 @@ class _SufiScreenState extends State<SufiScreen> {
             Flexible(
                 child: Text(m.problem!,
                     textAlign: TextAlign.end,
-                    style: TextStyle(fontSize: 13.5, color: p.danger))),
+                    style: TextStyle(fontSize: Type.small, color: p.danger))),
             TextButton(
                 onPressed: () => _ask(m.text), child: const Text('Ask again')),
           ]),
@@ -328,7 +340,7 @@ class _SufiScreenState extends State<SufiScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 4),
             child: SelectableText(m.text,
                 style: TextStyle(
-                    fontSize: 16,
+                    fontSize: Type.body,
                     height: 1.5,
                     letterSpacing: -.15,
                     color: p.text)),
@@ -361,7 +373,8 @@ class _SufiScreenState extends State<SufiScreen> {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
-                                fontSize: 14.5, fontWeight: FontWeight.w600)),
+                                fontSize: Type.label,
+                                fontWeight: FontWeight.w600)),
                       ),
                     ]),
                   ),
@@ -376,7 +389,7 @@ class _SufiScreenState extends State<SufiScreen> {
               const SizedBox(width: 7),
               Expanded(
                   child: Text('Remembered: $r',
-                      style: TextStyle(fontSize: 13.5, color: p.muted))),
+                      style: TextStyle(fontSize: Type.small, color: p.muted))),
             ]),
           ),
       ]),
@@ -399,7 +412,7 @@ class _SufiScreenState extends State<SufiScreen> {
               padding: const EdgeInsets.symmetric(vertical: 6),
               child: Text(title,
                   style: const TextStyle(
-                      fontSize: 16.5,
+                      fontSize: Type.body,
                       letterSpacing: -.4,
                       fontWeight: FontWeight.w700)),
             ),
@@ -411,7 +424,8 @@ class _SufiScreenState extends State<SufiScreen> {
                 Expanded(
                     child: Text(r.label,
                         style: TextStyle(
-                            fontSize: 15, color: context.palette.muted))),
+                            fontSize: Type.label,
+                            color: context.palette.muted))),
                 const SizedBox(width: 14),
                 ConstrainedBox(
                   constraints: BoxConstraints(
@@ -419,7 +433,7 @@ class _SufiScreenState extends State<SufiScreen> {
                   child: Text(r.value,
                       textAlign: TextAlign.end,
                       style: const TextStyle(
-                          fontSize: 15.5, fontWeight: FontWeight.w600)),
+                          fontSize: Type.label, fontWeight: FontWeight.w600)),
                 ),
               ]),
             ),
@@ -440,7 +454,7 @@ class _SufiScreenState extends State<SufiScreen> {
                   const SizedBox(width: 7),
                   Text('Saved',
                       style: TextStyle(
-                          fontSize: 16,
+                          fontSize: Type.body,
                           fontWeight: FontWeight.w600,
                           color: context.palette.success)),
                 ])
@@ -478,7 +492,7 @@ class _SufiScreenState extends State<SufiScreen> {
               maxLines: 5,
               maxLength: 2000,
               textCapitalization: TextCapitalization.sentences,
-              style: const TextStyle(fontSize: 16),
+              style: const TextStyle(fontSize: Type.body),
               decoration: InputDecoration(
                 hintText: tr(_listening ? 'Listening' : 'Ask Sufi anything'),
                 counterText: '',
@@ -527,7 +541,8 @@ class _Thinking extends StatelessWidget {
           const SufiOrb(size: 26),
           const SizedBox(width: 11),
           Text('Sufi is looking',
-              style: TextStyle(fontSize: 15, color: context.palette.muted)),
+              style: TextStyle(
+                  fontSize: Type.label, color: context.palette.muted)),
           const SizedBox(width: 10),
           const CupertinoActivityIndicator(radius: 8),
         ]),

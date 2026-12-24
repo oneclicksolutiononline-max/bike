@@ -10,6 +10,11 @@ import 'camera_screen.dart';
 import 'modals.dart';
 import '../widgets/words.dart';
 import '../l10n/tongue.dart';
+import '../services/sync_engine.dart';
+import 'package:uuid/uuid.dart';
+import '../services/ai_consent.dart';
+import '../layout.dart';
+import 'plan_screens.dart' show allow;
 
 const _docTypes = {
   'RC': 'Registration (RC)',
@@ -38,6 +43,9 @@ Future<void> openDocumentSheet(BuildContext context, BikeStore store,
     {Map<String, dynamic>? renew}) async {
   final bike = store.bike;
   if (bike == null) return;
+  if (!await allow(context, store.plans, 'documents') || !context.mounted) {
+    return;
+  }
   final l = AppLocalizations.of(context);
   var type = _docTypes.containsKey(renew?['doc_type'])
       ? renew!['doc_type'].toString()
@@ -47,7 +55,9 @@ Future<void> openDocumentSheet(BuildContext context, BikeStore store,
       TextEditingController(text: renew?['doc_number']?.toString() ?? '');
   final expiry = TextEditingController();
   final cost = TextEditingController();
+  final entry = const Uuid().v4();
   String? fileKey;
+  PendingFile? waiting;
   String? scanMsg;
   var busy = false;
 
@@ -56,16 +66,17 @@ Future<void> openDocumentSheet(BuildContext context, BikeStore store,
     renew == null ? 'Add document' : 'Renew ${renew['title']}',
     StatefulBuilder(builder: (ctx, setS) {
       Future<void> scan() async {
+        await AiConsent.ask(ctx);
+        if (!ctx.mounted) return;
         final f = await takePhoto(ctx, hint: 'Keep the whole paper in view');
         if (f == null || !ctx.mounted) return;
         setS(() => scanMsg = l.checkingDots);
-        var uploaded = true;
-        try {
-          fileKey = await store.api
-              .uploadFile(f, 'doc', bikeId: bike['id']?.toString());
-        } catch (_) {
-          uploaded = false;
-        }
+        final paper = PendingFile(
+            const Uuid().v4(), f.path, 'doc', bike['id']?.toString());
+        final up = await store.api
+            .upload(f, 'doc', bikeId: paper.bikeId, uploadId: paper.id);
+        fileKey = up.ok ? '${up.data['key']}' : paper.token;
+        waiting = up.ok ? null : paper;
         final res = await OcrService.scanDocument(f, store.api);
         if (_docTypes.containsKey(res.docType)) type = res.docType!;
         if (res.title != null) title.text = res.title!;
@@ -73,31 +84,41 @@ Future<void> openDocumentSheet(BuildContext context, BikeStore store,
         if (res.expiryDate != null) expiry.text = res.expiryDate!;
         if (res.amount != null) cost.text = res.amount!.toString();
         if (!ctx.mounted) return;
-        setS(() => scanMsg = uploaded
-            ? res.message
-            : 'The photo could not be uploaded. ${res.message}');
+        setS(() => scanMsg = res.message);
       }
 
       Future<void> save() async {
         setS(() => busy = true);
-        final r = await store.api.send('POST', '/api/documents', body: {
-          'bike_id': bike['id'],
-          'doc_type': type,
-          'title':
-              title.text.trim().isEmpty ? _docTypes[type] : title.text.trim(),
-          'doc_number': number.text.trim(),
-          'expiry_date': expiry.text.isEmpty ? null : expiry.text,
-          'cost': cost.text.trim().isEmpty
-              ? '0'
-              : AppStrings.normalizeDigits(cost.text.trim()),
-          'file_key': fileKey,
-          'renew_from_id': renew?['id'],
-        });
+        final r = await store.sync.submit(
+            id: entry,
+            type: 'document',
+            path: '/api/documents',
+            files: [
+              if (waiting != null) waiting!
+            ],
+            body: {
+              'bike_id': bike['id'],
+              'doc_type': type,
+              'title': title.text.trim().isEmpty
+                  ? _docTypes[type]
+                  : title.text.trim(),
+              'doc_number': number.text.trim(),
+              'expiry_date': expiry.text.isEmpty ? null : expiry.text,
+              'cost': cost.text.trim().isEmpty
+                  ? '0'
+                  : AppStrings.normalizeDigits(cost.text.trim()),
+              'file_key': fileKey,
+              'renew_from_id': renew?['id'],
+            });
         if (!ctx.mounted) return;
         if (r.ok) {
           Navigator.pop(ctx);
           store.refreshGarage();
-          showSnack(context, l.savedMsg);
+          showSnack(
+              context,
+              r.kept
+                  ? 'Saved on this phone. It will sync when you are online.'
+                  : l.savedMsg);
         } else {
           setS(() => busy = false);
           showSnack(ctx, r.error, error: true);
@@ -114,7 +135,8 @@ Future<void> openDocumentSheet(BuildContext context, BikeStore store,
           if (scanMsg != null) ...[
             const SizedBox(height: 8),
             Text(scanMsg!,
-                style: TextStyle(fontSize: 13, color: ctx.palette.muted)),
+                style: TextStyle(
+                    fontSize: Type.caption, color: ctx.palette.muted)),
           ],
           const SizedBox(height: 12),
           DropdownButtonFormField<String>(
@@ -154,7 +176,7 @@ Future<void> openDocumentSheet(BuildContext context, BikeStore store,
                   decoration: InputDecoration(labelText: tr('Cost (₹)'))),
             ),
           ]),
-          const SizedBox(height: 18),
+          const SizedBox(height: 14),
           FilledButton(
               onPressed: busy ? null : save,
               child: Text(busy ? l.savingDots : l.saveDocument)),
@@ -166,8 +188,12 @@ Future<void> openDocumentSheet(BuildContext context, BikeStore store,
 
 /// Adds a service reminder by date, by distance, or both.
 Future<void> openServiceSheet(BuildContext context, BikeStore store) async {
+  final entry = const Uuid().v4();
   final bike = store.bike;
   if (bike == null) return;
+  if (!await allow(context, store.plans, 'reminders') || !context.mounted) {
+    return;
+  }
   final l = AppLocalizations.of(context);
   final title = TextEditingController();
   final date = TextEditingController();
@@ -188,7 +214,8 @@ Future<void> openServiceSheet(BuildContext context, BikeStore store) async {
           return;
         }
         setS(() => busy = true);
-        final r = await store.api.send('POST', '/api/services', body: {
+        final r = await store.sync
+            .submit(id: entry, type: 'service', path: '/api/services', body: {
           'bike_id': bike['id'],
           'title': title.text.trim(),
           'due_date': date.text.isEmpty ? null : date.text,
@@ -200,7 +227,11 @@ Future<void> openServiceSheet(BuildContext context, BikeStore store) async {
         if (r.ok) {
           Navigator.pop(ctx);
           store.refreshGarage();
-          showSnack(context, l.savedMsg);
+          showSnack(
+              context,
+              r.kept
+                  ? 'Saved on this phone. It will sync when you are online.'
+                  : l.savedMsg);
         } else {
           setS(() => busy = false);
           showSnack(ctx, r.error, error: true);
@@ -241,7 +272,7 @@ Future<void> openServiceSheet(BuildContext context, BikeStore store) async {
             const SizedBox(width: 10),
             number(everyKm, 'Repeat (km)'),
           ]),
-          const SizedBox(height: 18),
+          const SizedBox(height: 14),
           FilledButton(
               onPressed: busy ? null : save,
               child: Text(busy ? l.savingDots : l.saveReminder)),

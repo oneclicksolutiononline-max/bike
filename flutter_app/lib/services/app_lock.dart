@@ -4,6 +4,7 @@ import 'package:local_auth/local_auth.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../theme.dart';
 import '../widgets/words.dart';
+import '../layout.dart';
 
 /// Optional lock that uses whatever the phone uses: fingerprint, face, or its
 /// own PIN or pattern.
@@ -15,6 +16,9 @@ class AppLock {
   static final enabled = ValueNotifier(false);
   static final after = ValueNotifier(1);
   static DateTime? _excused;
+
+  /// The app is covered until its owner confirms.
+  static bool covered = false;
 
   /// Call before the app itself opens something outside, such as the photo
   /// gallery: coming back from there does not ask again.
@@ -148,6 +152,7 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
+    AppLock.covered = _locked;
     return Stack(
       children: [
         // Kept in place, so nothing being filled in is lost.
@@ -169,7 +174,7 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
                         const SizedBox(height: 18),
                         const Text('My Bike is locked',
                             style: TextStyle(
-                                fontSize: 24,
+                                fontSize: Type.large,
                                 letterSpacing: -0.7,
                                 fontWeight: FontWeight.w700)),
                         const Spacer(),

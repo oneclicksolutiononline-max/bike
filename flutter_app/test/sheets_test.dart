@@ -24,9 +24,9 @@ void main() {
     'maintenance': openMaintenanceForm,
     'income': openIncomeForm,
     'expense': openExpenseForm,
-    'job': (c, s) => openJobSheet(c, api,
+    'job': (c, s) => openJobSheet(c, sync,
         rideId: 'r9', mileageKmpl: 55, fuelPricePaise: 10540, onSaved: () {}),
-    'stop': (c, s) => openAddStopSheet(c, api,
+    'stop': (c, s) => openAddStopSheet(c, sync,
         rideId: 'r9', lat: 18.5, lng: 73.8, onSaved: () {}),
     'offer calculator': (c, s) =>
         openOfferCalculatorSheet(c, mileageKmpl: 55, fuelPricePaise: 10540),

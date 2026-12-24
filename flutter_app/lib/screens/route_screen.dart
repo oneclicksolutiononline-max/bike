@@ -12,6 +12,7 @@ import '../widgets/ride_map.dart';
 import 'ride_actions.dart';
 import 'where_to_screen.dart' show minutesText;
 import '../widgets/words.dart';
+import '../layout.dart';
 
 /// Ways to one place, with their time, distance and petrol.
 class RouteScreen extends StatefulWidget {
@@ -83,7 +84,8 @@ class _RouteScreenState extends State<RouteScreen> {
       children: [
         if (to.address.isNotEmpty) ...[
           Text(to.address,
-              style: TextStyle(fontSize: 15, height: 1.35, color: p.muted)),
+              style: TextStyle(
+                  fontSize: Type.label, height: 1.35, color: p.muted)),
           const SizedBox(height: 12),
         ],
         if (hasGoogleMap && way != null) ...[
@@ -94,7 +96,8 @@ class _RouteScreenState extends State<RouteScreen> {
           Panel(
             child:
                 Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(_error!, style: const TextStyle(fontSize: 16, height: 1.4)),
+              Text(_error!,
+                  style: const TextStyle(fontSize: Type.body, height: 1.4)),
               TextButton(onPressed: _load, child: const Text('Try again')),
             ]),
           ),
@@ -112,7 +115,8 @@ class _RouteScreenState extends State<RouteScreen> {
         const SizedBox(height: 10),
         OutlinedButton.icon(
             style: OutlinedButton.styleFrom(
-                minimumSize: const Size(64, 56), backgroundColor: p.surface),
+                minimumSize: const Size(64, Touch.button),
+                backgroundColor: p.surface),
             onPressed: () => MapsService.openGoogleMaps(to),
             icon: const Icon(CupertinoIcons.arrow_turn_up_right, size: 19),
             label: const Text('Directions in Google Maps')),
@@ -155,30 +159,32 @@ class _RouteScreenState extends State<RouteScreen> {
                     children: [
                       Text(minutesText(w.durationSec),
                           style: const TextStyle(
-                              fontSize: 28,
+                              fontSize: Type.title,
                               letterSpacing: -1.1,
                               fontWeight: FontWeight.w700)),
                       if (w.description.isNotEmpty)
                         Text('By ${w.description}',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontSize: 14.5, color: p.muted)),
+                            style: TextStyle(
+                                fontSize: Type.label, color: p.muted)),
                       if (slow >= 120)
                         Text('${minutesText(slow)} more because of traffic',
-                            style: TextStyle(fontSize: 14.5, color: p.warning)),
+                            style: TextStyle(
+                                fontSize: Type.label, color: p.warning)),
                     ]),
               ),
               Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
                 Text('${Fmt.km(w.distanceM)} km',
                     style: const TextStyle(
-                        fontSize: 17, fontWeight: FontWeight.w600)),
+                        fontSize: Type.heading, fontWeight: FontWeight.w600)),
                 if (fuel.fuelCostPaise != null)
                   Text('${Fmt.rsWhole(fuel.fuelCostPaise)} petrol',
-                      style: TextStyle(fontSize: 14.5, color: p.muted)),
+                      style: TextStyle(fontSize: Type.label, color: p.muted)),
                 if (tag != null)
                   Text(tag,
                       style: TextStyle(
-                          fontSize: 14.5,
+                          fontSize: Type.label,
                           fontWeight: FontWeight.w600,
                           color: p.success)),
               ]),
@@ -204,7 +210,7 @@ class _RouteScreenState extends State<RouteScreen> {
         Expanded(
           child: Text(
               'You usually need ${minutesText(usual)}$range.${gap > 240 ? ' Today looks slower.' : gap < -240 ? ' Today looks quicker.' : ''}',
-              style: const TextStyle(fontSize: 15.5, height: 1.4)),
+              style: const TextStyle(fontSize: Type.label, height: 1.4)),
         ),
       ]),
     );

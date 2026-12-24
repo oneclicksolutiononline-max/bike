@@ -1,20 +1,27 @@
+import 'riding_view.dart';
 import 'dart:math' as math;
 import 'dart:async';
 import 'package:flutter/cupertino.dart' hide Text;
 import 'package:flutter/material.dart' hide Text;
 import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../api_client.dart';
+import '../guide/guide.dart';
+import '../guide/whats_new.dart';
 import '../l10n/app_localizations.dart';
 import '../services/gps_tracker.dart';
+import '../services/app_lock.dart';
 import '../services/gps_warmup.dart';
+import '../services/home_widget.dart';
+import '../services/journeys.dart';
 import '../services/maps_service.dart';
+import '../services/notification_service.dart';
 import '../services/sync_engine.dart';
 import '../services/updater_service.dart';
 import '../state/account.dart';
 import '../state/bike_store.dart';
 import '../theme.dart';
 import '../widgets/motion.dart';
-import '../widgets/update_banner.dart';
 import 'ride_actions.dart';
 import 'tabs/transactions_tab.dart';
 import 'tabs/home_tab.dart';
@@ -35,6 +42,7 @@ import 'sufi_screen.dart';
 import 'updates_screen.dart';
 import '../widgets/words.dart';
 import '../l10n/tongue.dart';
+import '../layout.dart';
 
 /// Five tabs, each with its own navigation stack.
 ///
@@ -74,6 +82,10 @@ class _HomeShellState extends State<HomeShell>
   late final _arrive = AnimationController(
       vsync: this, duration: const Duration(milliseconds: 280), value: 1);
   static const _count = 5;
+
+  /// The person's page: opened by their photo, not by the bar of tabs.
+  static const _person = 4;
+  int _before = 0;
   static const _updateCheckEvery = Duration(minutes: 30);
 
   late final BikeStore _store = BikeStore(
@@ -169,13 +181,60 @@ class _HomeShellState extends State<HomeShell>
   // ---------- Updates ----------
   bool _offering = false;
 
-  /// Once each time the app is opened, never during a trip.
+  /// Once each time the app is opened, never during a trip. Again only when
+  /// the download is there and the popup was closed meanwhile.
   Future<void> _offerUpdate() async {
-    if (_offering || !widget.updater.canOffer || _actions.recordingHere) return;
+    final u = widget.updater;
+    if (_offering ||
+        u.popupOpen ||
+        _actions.recordingHere ||
+        !(u.canOffer || u.wantsToInstall)) {
+      return;
+    }
     _offering = true;
     await WidgetsBinding.instance.endOfFrame;
-    if (mounted) await showUpdateSheet(context, widget.updater);
+    if (mounted && (u.canOffer || u.wantsToInstall)) {
+      await showUpdateSheet(context, u);
+    }
     _offering = false;
+  }
+
+  // ---------- What is new ----------
+  bool _guiding = false;
+
+  /// After an update, once, as soon as Home shows something. Someone new has
+  /// nothing to compare with and is not asked.
+  Future<void> _welcome() async {
+    final prefs = await SharedPreferences.getInstance();
+    final seen = prefs.getInt(WhatsNew.seenKey) ?? 0;
+    if (seen >= WhatsNew.version) return;
+    if (widget.updater.previousVersionCode != null) {
+      for (var i = 0; i < 40 && mounted && _store.dash == null; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+      }
+      // Later, when the trip is over, it is asked with the next start.
+      if (!mounted || _away || _actions.recordingHere) return;
+      await prefs.setInt(WhatsNew.seenKey, WhatsNew.version);
+      _offering = true;
+      if (mounted &&
+          await askForGuide(context,
+              version: widget.updater.installedVersionName,
+              admin: widget.account.isAdmin)) {
+        await _showNews();
+      }
+      _offering = false;
+      unawaited(_offerUpdate());
+      return;
+    }
+    await prefs.setInt(WhatsNew.seenKey, WhatsNew.version);
+  }
+
+  Future<void> _showNews() async {
+    if (_guiding || !mounted) return;
+    _guiding = true;
+    await showGuide(context, WhatsNew.steps(admin: widget.account.isAdmin),
+        goTo: _goTo, page: () => _navKeys[_tab].currentContext);
+    _guiding = false;
   }
 
   void _beginTo(Place to, RouteOption? way) {
@@ -199,15 +258,31 @@ class _HomeShellState extends State<HomeShell>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    unawaited(_store.init());
+    unawaited(_store.init().then((_) {
+      unawaited(HomeWidget.takeStart().then((yes) {
+        if (yes) _startFromWidget();
+      }));
+      return _journeys();
+    }));
+    HomeWidget.listen();
+    HomeWidget.start.addListener(_startFromWidget);
+    for (final x in _onWidget) {
+      x.addListener(_tellWidget);
+    }
+    Journeys.listen();
+    Journeys.opened.addListener(_showJourney);
     _startUpdateTimer();
     _warmUp();
     widget.gps.addListener(_warmUp);
+    widget.updater.isRiding = () => _actions.recordingHere;
     widget.updater.addListener(_offerUpdate);
     unawaited(_offerUpdate());
     widget.gps.endRequested.addListener(_endFromNotification);
+    NotificationService.tapped.addListener(_openAlerts);
     WidgetsBinding.instance
         .addPostFrameCallback((_) => widget.gps.checkEndRequest());
+    if (NotificationService.tapped.value > 0) _openAlerts();
+    unawaited(_welcome());
   }
 
   @override
@@ -221,6 +296,8 @@ class _HomeShellState extends State<HomeShell>
   void _warmUp() {
     final want = !_actions.recordingHere && !_away;
     if (want == _warm) return;
+    // A trip has ended: an update that waited for it goes on.
+    if (want) unawaited(widget.updater.goOn());
     _warm = want;
     want ? unawaited(GpsWarmup.start()) : GpsWarmup.stop();
   }
@@ -230,7 +307,9 @@ class _HomeShellState extends State<HomeShell>
   void _startUpdateTimer() {
     _updateTimer?.cancel();
     _updateTimer = Timer.periodic(
-        _updateCheckEvery, (_) => widget.updater.checkForUpdate());
+        _updateCheckEvery,
+        (_) =>
+            widget.updater.checkForUpdate().then((_) => widget.updater.goOn()));
   }
 
   @override
@@ -238,6 +317,12 @@ class _HomeShellState extends State<HomeShell>
     WidgetsBinding.instance.removeObserver(this);
     _updateTimer?.cancel();
     widget.gps.endRequested.removeListener(_endFromNotification);
+    NotificationService.tapped.removeListener(_openAlerts);
+    Journeys.opened.removeListener(_showJourney);
+    HomeWidget.start.removeListener(_startFromWidget);
+    for (final x in _onWidget) {
+      x.removeListener(_tellWidget);
+    }
     widget.gps.removeListener(_warmUp);
     widget.updater.removeListener(_offerUpdate);
     _sufi.dispose();
@@ -255,22 +340,68 @@ class _HomeShellState extends State<HomeShell>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _store.startLive();
-      widget.updater.backInApp();
+      widget.updater.setAway(false);
       _away = _warm = false;
       _warmUp();
       _startUpdateTimer();
       unawaited(widget.sync.flush().then((_) => _store.pollNow()));
       unawaited(widget.updater.checkForUpdate());
       unawaited(widget.gps.catchUp());
+      unawaited(_journeys());
       unawaited(widget.gps.checkEndRequest());
     } else if (state == AppLifecycleState.paused) {
       _store.stopLive();
-      unawaited(widget.updater
-          .installWhileAway(isRideActive: _actions.recordingHere));
+      widget.updater.setAway(true);
       _away = true;
       _warmUp();
       _updateTimer?.cancel();
     }
+  }
+
+  /// What the phone followed while My Bike was closed.
+  Future<void> _journeys() async {
+    if (!mounted) return;
+    await _store.journeys.load();
+    if (mounted) await _store.journeys.bring(_store);
+  }
+
+  /// What the widget on the phone's home screen depends on.
+  late final List<Listenable> _onWidget = [
+    _store,
+    AppLock.enabled,
+    Tongue.code
+  ];
+  void _tellWidget() => unawaited(HomeWidget.tell(_store));
+
+  /// Its button: the same as the slider on Home, with the same questions.
+  Future<void> _startFromWidget() async {
+    unawaited(HomeWidget.takeStart());
+    if (!mounted) return;
+    _goTo(0);
+    if (_actions.recordingHere) return;
+    // Behind the app lock nothing begins. It closes a moment after coming back.
+    if (AppLock.enabled.value) {
+      do {
+        await Future<void>.delayed(const Duration(milliseconds: 600));
+        if (!mounted) return;
+      } while (AppLock.covered);
+    }
+    final home = _navKeys[0].currentContext;
+    if (home != null && home.mounted) await _actions.startTrip(home);
+  }
+
+  /// The question stands on Home.
+  void _showJourney() {
+    if (mounted && !_actions.recordingHere) _goTo(0);
+  }
+
+  static const _alertsPage = (label: '', page: 'alerts', place: null);
+
+  /// The notification about alerts was tapped.
+  void _openAlerts() {
+    if (NotificationService.tapped.value == 0) return;
+    NotificationService.tapped.value = 0;
+    if (!_actions.recordingHere) _follow(_alertsPage);
   }
 
   void _endFromNotification() {
@@ -305,6 +436,7 @@ class _HomeShellState extends State<HomeShell>
     }
     if (!stillness(context)) _arrive.forward(from: 0);
     setState(() {
+      _before = _tab;
       _tab = i;
       _built.add(i);
     });
@@ -321,7 +453,8 @@ class _HomeShellState extends State<HomeShell>
     if (nav != null && nav.canPop()) {
       await nav.maybePop();
     } else if (_tab != 0) {
-      _select(0);
+      // The person's page is opened from another one, and goes back to it.
+      _select(_tab == _person ? _before : 0);
     } else {
       await SystemNavigator.pop();
     }
@@ -346,6 +479,7 @@ class _HomeShellState extends State<HomeShell>
             goTo: _goTo,
             gps: widget.gps,
             updater: widget.updater,
+            onGuide: _showNews,
             themeMode: _theme,
             onThemeChanged: widget.onThemeChanged,
             onLogout: widget.onLogout,
@@ -369,6 +503,13 @@ class _HomeShellState extends State<HomeShell>
       },
       child: ShellActions(
         askSufi: _askSufi,
+        person: _PersonButton(
+            account: widget.account,
+            updater: widget.updater,
+            onTap: () {
+              HapticFeedback.selectionClick();
+              _goTo(_person);
+            }),
         search: (c) => openSearch(c,
             store: _store,
             actions: _actions,
@@ -408,21 +549,16 @@ class _HomeShellState extends State<HomeShell>
             mainAxisSize: MainAxisSize.min,
             children: [
               ListenableBuilder(
-                listenable: widget.gps,
-                builder: (_, __) => UpdateBanner(
-                    updater: widget.updater,
-                    isRideActive: _actions.recordingHere),
-              ),
-              ListenableBuilder(
-                listenable: Listenable.merge([widget.updater, widget.account]),
-                builder: (_, __) => _TabBar(
-                  account: widget.account,
-                  index: _tab,
-                  labels: titles,
-                  badgeOnLast: widget.updater.availableUpdate != null,
-                  onTap: _select,
-                  onAdd: _add,
-                ),
+                listenable: RidingView.clear,
+                // A trip has the screen; its line, pulled up, brings the tabs.
+                builder: (_, __) => _tab == 0 && RidingView.clear.value
+                    ? const SizedBox(width: double.infinity)
+                    : _TabBar(
+                        index: _tab,
+                        labels: titles.sublist(0, _person),
+                        onTap: _select,
+                        onAdd: _add,
+                      ),
               ),
             ],
           ),
@@ -432,6 +568,35 @@ class _HomeShellState extends State<HomeShell>
   }
 }
 
+/// The person's photo at the end of every heading. A dot says that an update
+/// waits on their page.
+class _PersonButton extends StatelessWidget {
+  final Account account;
+  final UpdaterService updater;
+  final VoidCallback onTap;
+  const _PersonButton(
+      {required this.account, required this.updater, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) => GuideTarget(
+        id: 'tab_profile',
+        child: Pressable(
+          key: const ValueKey('person'),
+          label: 'Profile',
+          onTap: onTap,
+          child: ListenableBuilder(
+            listenable: Listenable.merge([account, updater]),
+            builder: (_, __) => Badge(
+              isLabelVisible: updater.availableUpdate != null,
+              smallSize: 11,
+              backgroundColor: BikeColors.primary,
+              child: Avatar(account: account, size: 44),
+            ),
+          ),
+        ),
+      );
+}
+
 /// Floating capsule of tabs with a separate button for adding things.
 class _TabBar extends StatelessWidget {
   static const _icons = [
@@ -439,20 +604,16 @@ class _TabBar extends StatelessWidget {
     CupertinoIcons.map_fill,
     CupertinoIcons.arrow_right_arrow_left,
     CupertinoIcons.chart_bar_fill,
-    CupertinoIcons.person_fill,
   ];
 
-  final Account account;
+  /// Past the last label when the person's page is open.
   final int index;
   final List<String> labels;
-  final bool badgeOnLast;
   final ValueChanged<int> onTap;
   final VoidCallback onAdd;
   const _TabBar(
-      {required this.account,
-      required this.index,
+      {required this.index,
       required this.labels,
-      required this.badgeOnLast,
       required this.onTap,
       required this.onAdd});
 
@@ -473,27 +634,29 @@ class _TabBar extends StatelessWidget {
         top: false,
         minimum: const EdgeInsets.only(bottom: 10),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(14, 14, 14, 0),
-          child: Row(
-            children: [
-              Expanded(child: _capsule(context.palette)),
-              const SizedBox(width: 10),
-              Pressable(
-                label: 'Add',
-                onTap: () {
-                  HapticFeedback.lightImpact();
-                  onAdd();
-                },
-                child: Container(
-                    width: 64,
-                    height: 64,
-                    decoration: const BoxDecoration(
-                        color: BikeColors.primary, shape: BoxShape.circle),
-                    child: const Icon(CupertinoIcons.add,
-                        size: 29, color: Colors.white)),
-              ),
-            ],
-          ),
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
+          child: Centred(
+              most: 480,
+              child: Row(
+                children: [
+                  Expanded(child: _capsule(context.palette)),
+                  const SizedBox(width: 10),
+                  Pressable(
+                    label: 'Add',
+                    onTap: () {
+                      HapticFeedback.lightImpact();
+                      onAdd();
+                    },
+                    child: Container(
+                        width: Touch.bar,
+                        height: Touch.bar,
+                        decoration: const BoxDecoration(
+                            color: BikeColors.primary, shape: BoxShape.circle),
+                        child: const Icon(CupertinoIcons.add,
+                            size: 29, color: Colors.white)),
+                  ),
+                ],
+              )),
         ),
       ),
     );
@@ -501,7 +664,7 @@ class _TabBar extends StatelessWidget {
 
   static const _labelStyle = TextStyle(
       fontFamily: BikeTheme.fontFamily,
-      fontSize: 10.5,
+      fontSize: Type.tiny,
       letterSpacing: -0.15,
       fontWeight: FontWeight.w600);
 
@@ -523,8 +686,8 @@ class _TabBar extends StatelessWidget {
   }
 
   Widget _capsule(BikePalette p) => Container(
-        height: 64,
-        padding: const EdgeInsets.all(5),
+        height: Touch.bar,
+        padding: const EdgeInsets.all(4),
         decoration: BoxDecoration(
           color: p.isDark ? BikeColors.capsule : BikeColors.capsuleLight,
           borderRadius: BorderRadius.circular(32),
@@ -543,18 +706,19 @@ class _TabBar extends StatelessWidget {
           final before = share.take(index).fold<double>(0, (a, b) => a + b);
           return Stack(
             children: [
-              AnimatedPositionedDirectional(
-                duration: const Duration(milliseconds: 320),
-                curve: Curves.easeOutCubic,
-                start: before,
-                top: 0,
-                bottom: 0,
-                width: share[index],
-                child: DecoratedBox(
-                    decoration: BoxDecoration(
-                        color: p.isDark ? Colors.white : BikeColors.lightText,
-                        borderRadius: BorderRadius.circular(27))),
-              ),
+              if (index < labels.length)
+                AnimatedPositionedDirectional(
+                  duration: const Duration(milliseconds: 320),
+                  curve: Curves.easeOutCubic,
+                  start: before,
+                  top: 0,
+                  bottom: 0,
+                  width: share[index],
+                  child: DecoratedBox(
+                      decoration: BoxDecoration(
+                          color: p.isDark ? Colors.white : BikeColors.lightText,
+                          borderRadius: BorderRadius.circular(27))),
+                ),
               Row(children: [
                 for (int i = 0; i < labels.length; i++)
                   SizedBox(width: share[i], child: _item(i, p)),
@@ -578,19 +742,7 @@ class _TabBar extends StatelessWidget {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Badge(
-              isLabelVisible: badgeOnLast && i == labels.length - 1,
-              smallSize: 8,
-              backgroundColor: BikeColors.primary,
-              // The last tab is the person: their own photo, once there is one.
-              child: i == labels.length - 1 && account['photo_key'] != null
-                  ? Container(
-                      padding: const EdgeInsets.all(1.5),
-                      decoration:
-                          BoxDecoration(color: c, shape: BoxShape.circle),
-                      child: Avatar(account: account, size: 20))
-                  : Icon(_icons[i], size: 21, color: c),
-            ),
+            Icon(_icons[i], size: 21, color: c),
             const SizedBox(height: 3),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 4),

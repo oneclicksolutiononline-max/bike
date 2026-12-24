@@ -15,8 +15,11 @@ import 'camera_screen.dart';
 import '../widgets/media_image.dart';
 import '../widgets/words.dart';
 import '../l10n/tongue.dart';
+import '../services/sync_engine.dart';
+import '../services/ai_consent.dart';
 
 export '../widgets/ios_ui.dart' show showSnack;
+import '../layout.dart';
 
 const _uuid = Uuid();
 
@@ -27,46 +30,49 @@ Future<T?> showBikeSheet<T>(BuildContext context, String title, Widget child) {
     CupertinoPageRoute(
       fullscreenDialog: true,
       title: title,
-      builder: (ctx) => Scaffold(
-        backgroundColor: ctx.palette.bg,
-        body: SafeArea(
-          bottom: false,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: IconButton(
-                    tooltip: tr('Close'),
-                    padding: const EdgeInsets.all(14),
-                    onPressed: () => Navigator.pop(ctx),
-                    icon: Icon(CupertinoIcons.xmark,
-                        size: 22, color: ctx.palette.accent)),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 2, 20, 10),
-                child: Semantics(
-                  header: true,
-                  child: Text(title,
-                      style: const TextStyle(
-                          fontSize: 30,
-                          letterSpacing: -1,
-                          fontWeight: FontWeight.w700)),
+      builder: (ctx) {
+        final side = Room.of(ctx).side(Room.form);
+        return Scaffold(
+          backgroundColor: ctx.palette.bg,
+          body: SafeArea(
+            bottom: false,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: IconButton(
+                      tooltip: tr('Close'),
+                      padding: const EdgeInsets.all(14),
+                      onPressed: () => Navigator.pop(ctx),
+                      icon: Icon(CupertinoIcons.xmark,
+                          size: 22, color: ctx.palette.accent)),
                 ),
-              ),
-              Expanded(
-                child: SingleChildScrollView(
-                  keyboardDismissBehavior:
-                      ScrollViewKeyboardDismissBehavior.onDrag,
-                  padding: EdgeInsets.fromLTRB(
-                      20, 8, 20, 24 + MediaQuery.paddingOf(ctx).bottom),
-                  child: child,
+                Padding(
+                  padding: EdgeInsets.fromLTRB(side, 0, side, 8),
+                  child: Semantics(
+                    header: true,
+                    child: Text(title,
+                        style: const TextStyle(
+                            fontSize: Type.title,
+                            letterSpacing: -1,
+                            fontWeight: FontWeight.w700)),
+                  ),
                 ),
-              ),
-            ],
+                Expanded(
+                  child: SingleChildScrollView(
+                    keyboardDismissBehavior:
+                        ScrollViewKeyboardDismissBehavior.onDrag,
+                    padding: EdgeInsets.fromLTRB(
+                        side, 6, side, 20 + MediaQuery.paddingOf(ctx).bottom),
+                    child: child,
+                  ),
+                ),
+              ],
+            ),
           ),
-        ),
-      ),
+        );
+      },
     ),
   );
 }
@@ -124,8 +130,8 @@ Future<void> openBikeSheet(
               decoration: InputDecoration(labelText: tr(l.bikeNameLabel))),
           const SizedBox(height: 10),
           Text(l.distanceModeLabel,
-              style:
-                  const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+              style: const TextStyle(
+                  fontSize: Type.caption, fontWeight: FontWeight.w700)),
           const SizedBox(height: 6),
           AppSegmented<String>(
             options: {
@@ -141,7 +147,7 @@ Future<void> openBikeSheet(
               padding: const EdgeInsets.only(top: 6),
               child: Text(l.gpsOnlyHint,
                   style: TextStyle(
-                      fontSize: 12,
+                      fontSize: Type.caption,
                       color: ctx.palette.accent,
                       fontWeight: FontWeight.w600)),
             ),
@@ -253,12 +259,13 @@ Future<void> openBikeSheet(
 // ---------- Paid Ride Job Modal (Rapido / other work) ----------
 Future<void> openJobSheet(
   BuildContext context,
-  BikeApi api, {
+  SyncEngine sync, {
   required String rideId,
   required double? mileageKmpl,
   required int? fuelPricePaise,
   required VoidCallback onSaved,
 }) async {
+  final entry = _uuid.v4();
   final fareCtrl = TextEditingController();
   final dedCtrl = TextEditingController(text: '0');
   final tipsCtrl = TextEditingController(text: '0');
@@ -301,7 +308,7 @@ Future<void> openJobSheet(
             contentPadding: EdgeInsets.zero,
             title: Text(l.netPayoutToggle,
                 style: const TextStyle(
-                    fontSize: 13.5, fontWeight: FontWeight.w700)),
+                    fontSize: Type.small, fontWeight: FontWeight.w700)),
             value: isNetPayout,
             onChanged: (v) => setS(() => isNetPayout = v),
           ),
@@ -394,11 +401,11 @@ Future<void> openJobSheet(
               children: [
                 Text(
                     '${l.liveKm}: ${Fmt.km(econ.workM)} km · ${l.estPetrol}: ${econ.estFuelCostPaise != null ? Fmt.rs(econ.estFuelCostPaise) : l.setMileage}',
-                    style: const TextStyle(fontSize: 12.5)),
+                    style: const TextStyle(fontSize: Type.caption)),
                 Text(
                     '${l.netEarnings}: ${Fmt.rs(econ.netEarningsPaise)}  (${econ.earnPerWorkKmPaise != null ? '${Fmt.rs(econ.earnPerWorkKmPaise)}/km' : '—'})',
                     style: TextStyle(
-                        fontSize: 15,
+                        fontSize: Type.label,
                         fontWeight: FontWeight.w700,
                         color: ctx.palette.success)),
               ],
@@ -410,35 +417,44 @@ Future<void> openJobSheet(
                 ? null
                 : () async {
                     setS(() => busy = true);
-                    final res = await api
-                        .send('POST', '/api/rides/$rideId/jobs', body: {
-                      'client_id': 'job_${_uuid.v4()}',
-                      'platform': 'rapido',
-                      'gross_fare':
-                          AppStrings.normalizeDigits(fareCtrl.text.trim()),
-                      'is_net_payout': isNetPayout,
-                      'tips': AppStrings.normalizeDigits(tipsCtrl.text.trim()),
-                      'deductions': isNetPayout
-                          ? '0'
-                          : AppStrings.normalizeDigits(dedCtrl.text.trim()),
-                      'parking':
-                          AppStrings.normalizeDigits(parkCtrl.text.trim()),
-                      'tolls': AppStrings.normalizeDigits(tollCtrl.text.trim()),
-                      'pickup_km':
-                          AppStrings.normalizeDigits(pickupCtrl.text.trim()),
-                      'paid_km':
-                          AppStrings.normalizeDigits(paidCtrl.text.trim()),
-                      'empty_return_km':
-                          AppStrings.normalizeDigits(returnCtrl.text.trim()),
-                      'duration_sec':
-                          ((AppStrings.parseNum(durMinCtrl.text) ?? 0) * 60)
-                              .round(),
-                    });
+                    final res = await sync.submit(
+                        id: entry,
+                        type: 'job',
+                        path: '/api/rides/$rideId/jobs',
+                        body: {
+                          'client_id': entry,
+                          'platform': 'rapido',
+                          'gross_fare':
+                              AppStrings.normalizeDigits(fareCtrl.text.trim()),
+                          'is_net_payout': isNetPayout,
+                          'tips':
+                              AppStrings.normalizeDigits(tipsCtrl.text.trim()),
+                          'deductions': isNetPayout
+                              ? '0'
+                              : AppStrings.normalizeDigits(dedCtrl.text.trim()),
+                          'parking':
+                              AppStrings.normalizeDigits(parkCtrl.text.trim()),
+                          'tolls':
+                              AppStrings.normalizeDigits(tollCtrl.text.trim()),
+                          'pickup_km': AppStrings.normalizeDigits(
+                              pickupCtrl.text.trim()),
+                          'paid_km':
+                              AppStrings.normalizeDigits(paidCtrl.text.trim()),
+                          'empty_return_km': AppStrings.normalizeDigits(
+                              returnCtrl.text.trim()),
+                          'duration_sec':
+                              ((AppStrings.parseNum(durMinCtrl.text) ?? 0) * 60)
+                                  .round(),
+                        });
                     if (!ctx.mounted) return;
                     if (res.ok) {
                       Navigator.pop(ctx);
                       onSaved();
-                      showSnack(context, l.jobSaved);
+                      showSnack(
+                          context,
+                          res.kept
+                              ? 'Saved on this phone. It will sync when you are online.'
+                              : l.jobSaved);
                     } else {
                       setS(() => busy = false);
                       showSnack(ctx, res.error, error: true);
@@ -574,12 +590,12 @@ Future<void> openOfferCalculatorSheet(
               children: [
                 Text(
                     '${l.liveKm}: ${Fmt.km(econ.workM)} km · ${l.estPetrol}: ${Fmt.litres(econ.estFuelMl)} L (${Fmt.rs(econ.estFuelCostPaise)})',
-                    style: const TextStyle(fontSize: 13)),
+                    style: const TextStyle(fontSize: Type.caption)),
                 const SizedBox(height: 4),
                 Text(
                   '${l.netEarnings}: ${Fmt.rs(econ.netEarningsPaise)}',
                   style: TextStyle(
-                      fontSize: 22,
+                      fontSize: Type.large,
                       fontWeight: FontWeight.w700,
                       color:
                           negative ? ctx.palette.danger : ctx.palette.success),
@@ -587,7 +603,7 @@ Future<void> openOfferCalculatorSheet(
                 Text(
                   '${econ.earnPerWorkKmPaise != null ? '${Fmt.rs(econ.earnPerWorkKmPaise)}/km' : '—'} · ${econ.earnPerPaidKmPaise != null ? 'Paid km: ${Fmt.rs(econ.earnPerPaidKmPaise)}/km' : '—'}',
                   style: const TextStyle(
-                      fontSize: 12.5, fontWeight: FontWeight.w700),
+                      fontSize: Type.caption, fontWeight: FontWeight.w700),
                 ),
               ],
             ),
@@ -653,7 +669,7 @@ Future<void> openVoiceSheet(BuildContext context, BikeApi api,
           const SizedBox(height: 10),
           Text(listening ? l.listeningTapStop : l.voiceHint,
               textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 13)),
+              style: const TextStyle(fontSize: Type.caption)),
           const SizedBox(height: 12),
           TextField(
               controller: textCtrl,
@@ -667,8 +683,11 @@ Future<void> openVoiceSheet(BuildContext context, BikeApi api,
                     final txt = textCtrl.text.trim();
                     if (txt.isEmpty) return;
                     setS(() => parsing = true);
-                    final res = await api.send('POST', '/api/ai/parse-voice',
-                        body: {'transcript': txt});
+                    final res =
+                        await api.send('POST', '/api/ai/parse-voice', body: {
+                      'transcript': txt,
+                      'without_ai': await AiConsent.get() != true,
+                    });
                     if (!ctx.mounted) return;
                     Navigator.pop(ctx);
                     if (res.ok && res.data['data'] is Map) {
@@ -690,12 +709,13 @@ Future<void> openVoiceSheet(BuildContext context, BikeApi api,
 // ---------- Add Stop Modal ----------
 Future<void> openAddStopSheet(
   BuildContext context,
-  BikeApi api, {
+  SyncEngine sync, {
   required String rideId,
   double? lat,
   double? lng,
   required VoidCallback onSaved,
 }) async {
+  final entry = _uuid.v4();
   final nameCtrl = TextEditingController();
   final noteCtrl = TextEditingController();
   bool busy = false;
@@ -725,19 +745,27 @@ Future<void> openAddStopSheet(
                       return;
                     }
                     setS(() => busy = true);
-                    final res = await api
-                        .send('POST', '/api/rides/$rideId/stop', body: {
-                      'name': nameCtrl.text.trim(),
-                      'note': noteCtrl.text.trim(),
-                      if (lat != null) 'lat': lat,
-                      if (lng != null) 'lng': lng,
-                    });
+                    final res = await sync.submit(
+                        id: entry,
+                        type: 'stop',
+                        path: '/api/rides/$rideId/stop',
+                        body: {
+                          'time': DateTime.now().toUtc().toIso8601String(),
+                          'name': nameCtrl.text.trim(),
+                          'note': noteCtrl.text.trim(),
+                          if (lat != null) 'lat': lat,
+                          if (lng != null) 'lng': lng,
+                        });
                     if (!ctx.mounted) return;
                     if (res.ok) {
                       HapticFeedback.mediumImpact();
                       Navigator.pop(ctx);
                       onSaved();
-                      showSnack(context, l.stopAdded);
+                      showSnack(
+                          context,
+                          res.kept
+                              ? 'Saved on this phone. It will sync when you are online.'
+                              : l.stopAdded);
                     } else {
                       setS(() => busy = false);
                       showSnack(ctx, res.error, error: true);

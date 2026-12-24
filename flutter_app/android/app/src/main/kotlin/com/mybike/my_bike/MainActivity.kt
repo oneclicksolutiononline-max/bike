@@ -14,18 +14,29 @@ import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
 import java.util.Locale
 
 class MainActivity : FlutterFragmentActivity() {
 
     companion object {
         const val ACTION_END_RIDE = "com.mybike.my_bike.action.END_RIDE"
+        const val ACTION_LENT = "com.mybike.my_bike.action.LENT"
+        const val ACTION_START = "com.mybike.my_bike.action.START_TRIP"
+        const val ACTION_JOURNEY = "com.mybike.my_bike.action.JOURNEY"
     }
 
     private var endRideRequested = false
+    private var lentChannel: MethodChannel? = null
+    private var journeyChannel: MethodChannel? = null
+    private var widgetChannel: MethodChannel? = null
+
+    /** The button of the widget was tapped, and nobody has asked for it yet. */
+    private var startWanted = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        UpdatedReceiver.opened(this)
         noteIntent(intent)
     }
 
@@ -35,9 +46,23 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     private fun noteIntent(intent: Intent?) {
+        if (intent?.action == ACTION_LENT) lentChannel?.invokeMethod("opened", null)
+        if (intent?.action == ACTION_START) {
+            startWanted = true
+            widgetChannel?.invokeMethod("start", null)
+        }
+        if (intent?.action == ACTION_JOURNEY) journeyChannel?.invokeMethod("opened", null)
         if (intent?.action != ACTION_END_RIDE) return
         endRideRequested = true
         RideLocationService.eventListener?.invoke(mapOf("type" to "end_requested"))
+    }
+
+    /** Work with a large file, away from the thread that draws. */
+    private fun apart(result: MethodChannel.Result, work: () -> Map<String, Any?>) {
+        Thread {
+            val answer = try { work() } catch (e: Exception) { mapOf("started" to false, "valid" to false, "error" to (e.message ?: "")) }
+            runOnUiThread { result.success(answer) }
+        }.start()
     }
 
     /** Short name of a place, from Android's own geocoder: no key needed. */
@@ -170,6 +195,10 @@ class MainActivity : FlutterFragmentActivity() {
                     result.success(endRideRequested)
                     endRideRequested = false
                 }
+                "deviceName" -> {
+                    val maker = Build.MANUFACTURER.replaceFirstChar { it.uppercase() }
+                    result.success(if (Build.MODEL.startsWith(maker, ignoreCase = true)) Build.MODEL else "$maker ${Build.MODEL}")
+                }
                 "placeName" -> {
                     val lat = (call.argument<Number>("lat") ?: 0).toDouble()
                     val lng = (call.argument<Number>("lng") ?: 0).toDouble()
@@ -191,6 +220,162 @@ class MainActivity : FlutterFragmentActivity() {
                     }
                 }
                 else -> result.notImplemented()
+            }
+        }
+
+        // A vehicle that someone lent to the person with this phone.
+        lentChannel = MethodChannel(messenger, "com.mybike.my_bike/lent").apply {
+            setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "take" -> {
+                        result.success(LinkActivity.pending)
+                        LinkActivity.pending = null
+                    }
+                    "state" -> result.success(LentService.state(this@MainActivity))
+                    "start" -> {
+                        val given = call.arguments as? Map<*, *> ?: emptyMap<Any, Any>()
+                        if (!LentQueue.isToken(given["token"] as? String) || !LentQueue.isKey(given["key"] as? String)) return@setMethodCallHandler result.success(false)
+                        val edit = LentService.prefs(this@MainActivity).edit()
+                        // What is left of an earlier trip must not go to this one.
+                        if (LentService.prefs(this@MainActivity).getString("token", null) != given["token"]) LentService.forget(this@MainActivity)
+                        for (k in listOf("token", "key", "base", "owner", "vehicle", "person")) edit.putString(k, given[k] as? String)
+                        for ((k, v) in given["words"] as? Map<*, *> ?: emptyMap<Any, Any>()) edit.putString("w_$k", v as? String)
+                        edit.putLong("started_at", (given["started_at"] as? Number ?: System.currentTimeMillis()).toLong())
+                        edit.remove("over").apply()
+                        val go = Intent(this@MainActivity, LentService::class.java)
+                        result.success(try {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(go) else startService(go)
+                            true
+                        } catch (_: Exception) {
+                            false
+                        })
+                    }
+                    "ended" -> {
+                        if (LentService.running) {
+                            try { startService(Intent(this@MainActivity, LentService::class.java).setAction(LentService.ACTION_ENDED)) } catch (_: Exception) { }
+                        } else {
+                            LentService.forget(this@MainActivity)
+                        }
+                        result.success(true)
+                    }
+                    "forget" -> {
+                        if (!LentService.running) LentService.forget(this@MainActivity)
+                        result.success(true)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+        }
+
+        // Help after a crash.
+        MethodChannel(messenger, "com.mybike.my_bike/help").setMethodCallHandler { call, result ->
+            when (call.method) {
+                "set" -> {
+                    CrashHelp.set(applicationContext, call.arguments as? Map<*, *>)
+                    if (RideLocationService.isRunning && !RideLocationService.isPaused) CrashHelp.watch(applicationContext)
+                    result.success(true)
+                }
+                "state" -> result.success(CrashHelp.state(applicationContext))
+                "try" -> {
+                    CrashHelp.begin(this, true)
+                    result.success(true)
+                }
+                "fine" -> {
+                    CrashHelp.fine(applicationContext)
+                    result.success(true)
+                }
+                "allowScreen" -> {
+                    if (Build.VERSION.SDK_INT >= 34) {
+                        try {
+                            startActivity(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.fromParts("package", packageName, null)))
+                        } catch (_: Exception) {
+                        }
+                    }
+                    result.success(true)
+                }
+                else -> result.notImplemented()
+            }
+        }
+
+        // The widget on the phone's home screen.
+        widgetChannel = MethodChannel(messenger, "com.mybike.my_bike/widget").apply {
+            setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "tell" -> {
+                        BikeWidget.tell(applicationContext, call.arguments as? Map<*, *>)
+                        result.success(true)
+                    }
+                    // Whether Android would draw it: a home screen allows only some kinds of parts.
+                    "draws" -> result.success(try { BikeWidget.view(applicationContext, true).apply(applicationContext, null) != null } catch (_: Exception) { false })
+                    "there" -> result.success(BikeWidget.there(applicationContext))
+                    "offer" -> result.success(try { BikeWidget.offer(applicationContext) } catch (_: Exception) { false })
+                    "takeStart" -> {
+                        result.success(startWanted)
+                        startWanted = false
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+        }
+
+        // The travel history.
+        journeyChannel = MethodChannel(messenger, "com.mybike.my_bike/journeys").apply {
+            setMethodCallHandler { call, result ->
+                val c = applicationContext
+                when (call.method) {
+                    "state" -> result.success(mapOf(
+                        "on" to JourneyLog.on(c), "may" to JourneyReceiver.mayRun(c), "running" to (JourneyService.running != 0L),
+                        "paused_until" to JourneyLog.prefs(c).getLong("paused_until", 0), "refused_at" to JourneyLog.prefs(c).getLong("refused_at", 0),
+                    ))
+                    "on" -> {
+                        val edit = JourneyLog.prefs(c).edit().putBoolean("on", true).remove("paused_until").remove("refused_at")
+                        for ((k, v) in call.arguments as? Map<*, *> ?: emptyMap<Any, Any>()) edit.putString("w_$k", v as? String)
+                        edit.apply()
+                        var said = false
+                        JourneyReceiver.listen(c) { ok ->
+                            if (!said) {
+                                said = true
+                                if (!ok) JourneyLog.prefs(c).edit().putBoolean("on", false).apply()
+                                result.success(ok)
+                            }
+                        }
+                    }
+                    "off" -> {
+                        JourneyReceiver.stop(c)
+                        JourneyLog.prefs(c).edit().putBoolean("on", false).remove("places").apply()
+                        stopService(Intent(c, JourneyService::class.java))
+                        result.success(true)
+                    }
+                    "pause" -> {
+                        JourneyLog.prefs(c).edit().putLong("paused_until", if (call.arguments == true) JourneyService.midnight() else 0).apply()
+                        result.success(true)
+                    }
+                    "finished" -> Thread {
+                        val all = try { JourneyLog.finished(c) } catch (_: Exception) { emptyList() }
+                        runOnUiThread { result.success(all) }
+                    }.start()
+                    // What the phone does by itself when it notices a vehicle, and when one is there.
+                    "begin" -> {
+                        JourneyService.begin(c)
+                        result.success(true)
+                    }
+                    "end" -> {
+                        if (JourneyService.running != 0L) startService(JourneyService.ending(c))
+                        result.success(true)
+                    }
+                    "taken" -> {
+                        JourneyLog.taken(c, (call.arguments as? Number ?: 0).toLong())
+                        (getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager).cancel(JourneyService.NOTE_ASK)
+                        result.success(true)
+                    }
+                    "forget" -> {
+                        JourneyReceiver.stop(c)
+                        stopService(Intent(c, JourneyService::class.java))
+                        JourneyLog.forget(c)
+                        result.success(true)
+                    }
+                    else -> result.notImplemented()
+                }
             }
         }
 
@@ -227,16 +412,36 @@ class MainActivity : FlutterFragmentActivity() {
                     val appId = call.argument<String>("expectedAppId") ?: packageName
                     val vc = (call.argument<Number>("expectedVersionCode") ?: 0).toLong()
                     val signer = call.argument<String>("expectedSignerSha256")
-                    result.success(AppUpdaterBridge.verifyApkFile(this, path, appId, vc, signer))
+                    apart(result) { AppUpdaterBridge.verifyApkFile(this, path, appId, vc, signer) }
                 }
                 "installApk" -> {
                     val path = call.argument<String>("path") ?: ""
-                    result.success(AppUpdaterBridge.installViaPackageInstaller(this, path))
+                    val quiet = call.argument<Boolean>("quiet") ?: false
+                    // My Bike is closed by its own update. What it then says is kept ready here.
+                    UpdatedReceiver.expect(this, call.argument<String>("doneTitle"), call.argument<String>("doneText"))
+                    apart(result) { AppUpdaterBridge.installViaPackageInstaller(this, path, quiet) }
                 }
+                // The small update: what is on this phone, and the new file made from it.
+                "ownSha256" -> apart(result) { mapOf("sha256" to PatchFile.sha256(File(applicationInfo.sourceDir))) }
+                "applyPatch" -> {
+                    val patch = File(call.argument<String>("patch") ?: "")
+                    val out = File(call.argument<String>("out") ?: "")
+                    apart(result) { mapOf("sha256" to PatchFile.apply(File(applicationInfo.sourceDir), patch, out)) }
+                }
+                "ownFile" -> apart(result) { AppUpdaterBridge.ownFile(this) }
+                "freeBytes" -> result.success(AppUpdaterBridge.freeBytes(this))
                 "openExternalUrl" -> {
                     val url = call.argument<String>("url") ?: ""
                     try {
-                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                        val uri = Uri.parse(url)
+                        // The dialler and the message app open with it filled in; nothing is called or sent.
+                        val action = when (uri.scheme) {
+                            "tel" -> Intent.ACTION_DIAL
+                            "smsto" -> Intent.ACTION_SENDTO
+                            else -> Intent.ACTION_VIEW
+                        }
+                        val intent = Intent(action, uri).apply {
+                            call.argument<String>("text")?.let { putExtra("sms_body", it) }
                             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         }
                         startActivity(intent)

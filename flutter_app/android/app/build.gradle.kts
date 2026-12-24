@@ -34,8 +34,11 @@ android {
     ndkVersion = flutter.ndkVersion
 
     lint {
-        checkReleaseBuilds = false
-        abortOnError = false
+        // Texts of plugins are not ours to translate.
+        disable += listOf("MissingTranslation", "ExtraTranslation")
+        checkReleaseBuilds = true
+        abortOnError = true
+        checkDependencies = false
     }
 
     compileOptions {
@@ -54,6 +57,23 @@ android {
         manifestPlaceholders["MAPS_API_KEY"] = System.getenv("MAPS_API_KEY") ?: ""
     }
 
+    // Not compressed, so that an update can send only what changed in the code (scripts/make_patches.py).
+    packaging {
+        dex {
+            useLegacyPackaging = false
+        }
+    }
+
+    // Libraries bring their own code for every processor. A file made for ARM64 phones
+    // alone leaves out the rest.
+    if (project.findProperty("target-platform") == "android-arm64") {
+        packaging {
+            jniLibs {
+                excludes += listOf("lib/x86/**", "lib/x86_64/**", "lib/armeabi-v7a/**")
+            }
+        }
+    }
+
     signingConfigs {
         if (hasReleaseSigning) {
             create("release") {
@@ -67,8 +87,8 @@ android {
 
     buildTypes {
         getByName("release") {
-            isMinifyEnabled = false
-            isShrinkResources = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
@@ -107,4 +127,7 @@ flutter {
 dependencies {
     // The Navigation SDK needs the nio edition.
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
+    // The phone's motion sensing, for the travel history. The version the location plugin brings.
+    implementation("com.google.android.gms:play-services-location:21.2.0")
+    testImplementation("junit:junit:4.13.2")
 }

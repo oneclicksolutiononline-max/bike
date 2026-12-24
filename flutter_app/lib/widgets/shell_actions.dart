@@ -2,14 +2,18 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'motion.dart';
 
-/// What every page of the tabs can reach: Sufi and search.
+/// What every page of the tabs can reach: Sufi, search and the person.
 class ShellActions extends InheritedWidget {
   final VoidCallback askSufi;
   final void Function(BuildContext) search;
+
+  /// The person's photo, which opens their page.
+  final Widget person;
   const ShellActions(
       {super.key,
       required this.askSufi,
       required this.search,
+      required this.person,
       required super.child});
 
   static ShellActions? maybeOf(BuildContext context) =>

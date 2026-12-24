@@ -1,22 +1,16 @@
-import 'dart:convert';
-import 'dart:io';
 import 'package:flutter/cupertino.dart' hide Text;
 import 'package:flutter/material.dart' hide Text;
 import 'package:flutter/services.dart';
-import 'package:path_provider/path_provider.dart';
-import 'package:share_plus/share_plus.dart';
 import '../../services/app_lock.dart';
 import '../../services/gps_tracker.dart';
+import '../../services/share_app.dart';
 import '../../services/updater_service.dart';
 import '../../state/account.dart';
 import '../../state/bike_store.dart';
 import '../../theme.dart';
-import '../../utils.dart';
 import '../../widgets/ios_ui.dart';
 import '../../widgets/motion.dart';
 import '../../widgets/profile_header.dart';
-import '../ai_assistant_screen.dart';
-import '../api_integrations_screen.dart';
 import '../app_lock_screen.dart';
 import '../garage_screens.dart';
 import '../language_screen.dart';
@@ -24,8 +18,18 @@ import '../profile_screen.dart';
 import '../ride_actions.dart';
 import '../search_screen.dart';
 import '../updates_screen.dart';
+import '../../guide/guide.dart';
 import '../../widgets/words.dart';
 import '../../l10n/tongue.dart';
+import '../records_check_screens.dart';
+import '../account_screens.dart';
+import '../../services/ai_consent.dart';
+import '../../layout.dart';
+import '../admin/admin_screen.dart';
+import '../plan_screens.dart';
+import '../../services/home_widget.dart';
+import '../crash_help.dart';
+import '../people.dart';
 
 /// The person first, then their bike and papers, then the app's settings.
 class ProfileTab extends StatefulWidget {
@@ -35,6 +39,9 @@ class ProfileTab extends StatefulWidget {
   final ValueChanged<int> goTo;
   final GpsTracker gps;
   final UpdaterService updater;
+
+  /// Shows what is new, place by place.
+  final VoidCallback onGuide;
   final ValueNotifier<ThemeMode> themeMode;
   final ValueChanged<ThemeMode> onThemeChanged;
   final VoidCallback onLogout;
@@ -48,6 +55,7 @@ class ProfileTab extends StatefulWidget {
     required this.goTo,
     required this.gps,
     required this.updater,
+    required this.onGuide,
     required this.themeMode,
     required this.onThemeChanged,
     required this.onLogout,
@@ -93,27 +101,12 @@ class _ProfileTabState extends State<ProfileTab> {
     ThemeMode.system: 'Same as phone',
   };
 
-  Future<void> _backup(BuildContext context) async {
-    final res = await store.api.get('/api/backup/export');
-    if (!context.mounted) return;
-    if (!res.ok) {
-      showSnack(context, res.error, error: true);
-      return;
-    }
-    final dir = await getTemporaryDirectory();
-    final f = File('${dir.path}/my-bike-backup-${Fmt.todayYmd()}.json');
-    await f.writeAsString(const JsonEncoder.withIndent('  ').convert(res.data),
-        flush: true);
-    AppLock.excuseOnce();
-    await Share.shareXFiles([XFile(f.path)], text: tr('My Bike backup'));
-  }
-
   Future<void> _syncNow(BuildContext context) async {
     await store.sync.flush(force: true);
     await store.refresh();
     if (!context.mounted) return;
     final left = store.sync.pendingCount;
-    final offline = !store.status.value.online;
+    final offline = !store.online;
     showSnack(
         context,
         offline
@@ -131,7 +124,7 @@ class _ProfileTabState extends State<ProfileTab> {
     if (await confirmDialog(context,
         title: 'Sign out?',
         message: waiting > 0
-            ? '$waiting entries on this phone have not synced and will be lost.'
+            ? '$waiting entries on this phone have not synced. They stay locked on this phone and are sent when you sign in here again.'
             : 'Your data stays in your account. You can sign in again any time.',
         action: 'Sign out',
         destructive: true)) {
@@ -167,6 +160,7 @@ class _ProfileTabState extends State<ProfileTab> {
           widget.gps,
           AppLock.enabled,
           AppLock.after,
+          store.plans,
         ]),
         builder: (context, _) {
           final p = context.palette;
@@ -184,32 +178,33 @@ class _ProfileTabState extends State<ProfileTab> {
                   slivers: [
                     CupertinoSliverRefreshControl(onRefresh: store.refresh),
                     SliverToBoxAdapter(
-                      child: ProfileHeader(
-                        account: account,
-                        store: store,
-                        photo: (size) => Avatar(account: account, size: size),
-                        busy: _uploading,
-                        onPhoto: () => changePhoto(
-                            context,
-                            account,
-                            (busy) => mounted
-                                ? setState(() => _uploading = busy)
-                                : null),
-                        onDetails: _details,
-                        onSearch: () => openSearch(context,
-                            store: store,
-                            actions: actions,
+                      child: _beside(
+                          ProfileHeader(
                             account: account,
-                            goTo: widget.goTo),
-                      ),
+                            store: store,
+                            photo: (size) =>
+                                Avatar(account: account, size: size),
+                            busy: _uploading,
+                            onPhoto: () => changePhoto(
+                                context,
+                                account,
+                                (busy) => mounted
+                                    ? setState(() => _uploading = busy)
+                                    : null),
+                            onDetails: _details,
+                            onSearch: () => openSearch(context,
+                                store: store,
+                                actions: actions,
+                                account: account,
+                                goTo: widget.goTo),
+                          ),
+                          [
+                            for (final (i, c) in _body(context).indexed)
+                              Reveal(index: i + 2, child: c)
+                          ]),
                     ),
-                    SliverPadding(
-                      padding: EdgeInsets.fromLTRB(16, 11, 16, pad.bottom + 24),
-                      sliver: SliverList.list(children: [
-                        for (final (i, c) in _body(context).indexed)
-                          Reveal(index: i + 2, child: c)
-                      ]),
-                    ),
+                    SliverToBoxAdapter(
+                        child: SizedBox(height: pad.bottom + 20)),
                   ],
                 ),
                 // Keeps the clock readable over the lists.
@@ -231,6 +226,28 @@ class _ProfileTabState extends State<ProfileTab> {
           );
         },
       );
+
+  /// Under the photo, or next to it where there is room.
+  Widget _beside(Widget header, List<Widget> rows) {
+    final room = Room.of(context);
+    final list =
+        Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: rows);
+    if (!room.two) {
+      final side = room.side(Room.page);
+      return Column(children: [
+        header,
+        Padding(padding: EdgeInsets.fromLTRB(side, 10, side, 0), child: list),
+      ]);
+    }
+    return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Expanded(child: header),
+      Expanded(
+          child: Padding(
+              padding: EdgeInsets.fromLTRB(
+                  4, MediaQuery.paddingOf(context).top + 12, 16, 0),
+              child: list)),
+    ]);
+  }
 
   List<Widget> _body(BuildContext context) {
     final p = context.palette;
@@ -283,6 +300,41 @@ class _ProfileTabState extends State<ProfileTab> {
         ],
       ]),
       const SizedBox(height: 14),
+      if (store.bike != null)
+        Section(children: [
+          GuideTarget(
+              id: 'row_people',
+              child: RowTile(
+                  icon: CupertinoIcons.person_2,
+                  title: 'People',
+                  subtitle: 'Who else uses it, each with their own account',
+                  chevron: true,
+                  onTap: () =>
+                      pushPage(context, 'People', PeopleScreen(store: store)))),
+          GuideTarget(
+              id: 'row_help',
+              child: RowTile(
+                  icon: CupertinoIcons.heart,
+                  title: 'Help after a crash',
+                  subtitle: 'Your family is called and gets the place',
+                  chevron: true,
+                  onTap: () => pushPage(context, 'Help after a crash',
+                      CrashHelpScreen(api: store.api)))),
+        ]),
+      if (store.plans.worthShowing)
+        Section(children: [
+          RowTile(
+              icon: CupertinoIcons.star,
+              title: 'My plan',
+              value: store.plans.current == null
+                  ? store.plans.trial != null
+                      ? 'Try it free'
+                      : 'None'
+                  : own('${store.plans.current!['name']}'),
+              chevron: true,
+              onTap: () => pushPage(
+                  context, 'My plan', MyPlanScreen(plans: store.plans))),
+        ]),
       Section(children: [
         RowTile(
             icon: CupertinoIcons.moon,
@@ -304,61 +356,126 @@ class _ProfileTabState extends State<ProfileTab> {
             chevron: true,
             onTap: () => pushPage(context, 'Language', const LanguageScreen())),
         RowTile(
+            icon: CupertinoIcons.square_grid_2x2,
+            title: 'Widget for the home screen',
+            chevron: true,
+            onTap: () async {
+              if (!await HomeWidget.offer() && context.mounted) {
+                showSnack(context,
+                    'Hold an empty place on your home screen, choose Widgets, then My Bike.');
+              }
+            }),
+        RowTile(
             icon: CupertinoIcons.lock,
             title: 'App lock',
             value: AppLockScreen.summary,
             chevron: true,
             onTap: () => pushPage(context, 'App lock', const AppLockScreen())),
+        GuideTarget(
+            id: 'row_phones',
+            child: RowTile(
+                icon: CupertinoIcons.device_phone_portrait,
+                title: 'Signed-in phones',
+                chevron: true,
+                onTap: () => pushPage(
+                    context,
+                    'Signed-in phones',
+                    DevicesScreen(
+                        api: store.api, onSignedOut: widget.onLogout)))),
+        RowTile(
+            icon: CupertinoIcons.sparkles,
+            title: 'Use Claude AI',
+            subtitle: 'Reads bills and papers, answers as Sufi',
+            trailing: FutureBuilder(
+                future: AiConsent.get(),
+                builder: (context, ok) => CupertinoSwitch(
+                    value: ok.data == true,
+                    activeTrackColor: BikeColors.activeGreen,
+                    onChanged: (v) async {
+                      await AiConsent.set(v);
+                      if (mounted) setState(() {});
+                    }))),
       ]),
       Section(children: [
-        RowTile(
-            icon: CupertinoIcons.arrow_down_circle,
-            title: 'App updates',
-            value: update?.versionName,
-            badge: update != null,
-            chevron: true,
-            onTap: () => pushPage(context, 'Updates',
-                UpdatesScreen(updater: updater, actions: actions))),
+        GuideTarget(
+            id: 'row_updates',
+            child: RowTile(
+                icon: CupertinoIcons.arrow_down_circle,
+                title: 'App updates',
+                value: updater.state == UpdaterState.downloading
+                    ? '${(updater.downloadProgress * 100).round()}%'
+                    : update?.versionName,
+                badge: update != null,
+                chevron: true,
+                onTap: () => pushPage(context, 'Updates',
+                    UpdatesScreen(updater: updater, actions: actions)))),
+        GuideTarget(
+            id: 'row_share',
+            child: RowTile(
+                icon: CupertinoIcons.share,
+                title: 'Share My Bike',
+                chevron: true,
+                onTap: () => shareMyBike(context, store.api.baseUrl))),
+        GuideTarget(
+            id: 'row_guide',
+            child: RowTile(
+                icon: CupertinoIcons.sparkles,
+                title: 'What is new',
+                chevron: true,
+                onTap: widget.onGuide)),
         RowTile(
             icon: CupertinoIcons.arrow_2_circlepath,
             title: 'Sync now',
             value: waiting > 0
                 ? '$waiting waiting'
-                : store.status.value.online
+                : store.online
                     ? 'Synced'
                     : 'Offline',
             onTap: () => _syncNow(context)),
-        RowTile(
-            icon: CupertinoIcons.square_arrow_up,
-            title: 'Export backup',
-            chevron: true,
-            onTap: () => _backup(context)),
+        if (waiting > 0)
+          RowTile(
+              icon: CupertinoIcons.tray,
+              title: 'Waiting to sync',
+              value: '$waiting',
+              badge: store.sync.attentionCount > 0,
+              chevron: true,
+              onTap: () => pushPage(
+                  context, 'Waiting to sync', WaitingScreen(store: store))),
+        GuideTarget(
+            id: 'row_double',
+            child: RowTile(
+                icon: CupertinoIcons.doc_on_doc,
+                title: 'Find double entries',
+                chevron: true,
+                onTap: () => pushPage(context, 'Find double entries',
+                    DoubleEntriesScreen(store: store)))),
+        GuideTarget(
+            id: 'row_backup',
+            child: RowTile(
+                icon: CupertinoIcons.square_arrow_up,
+                title: 'Backup and restore',
+                chevron: true,
+                onTap: () => pushPage(context, 'Backup and restore',
+                    BackupScreen(store: store)))),
       ]),
-      if (account.isOwner)
+      if (account.isAdmin)
         Section(
-          footer:
-              'Only you see this. Everyone who uses My Bike uses these keys.',
+          footer: 'Only you see this.',
           children: [
-            RowTile(
-                icon: Icons.key_outlined,
-                title: 'API keys',
-                chevron: true,
-                onTap: () => pushPage(
-                    context,
-                    'API keys',
-                    ApiIntegrationsScreen(
-                        api: store.api, email: account.email))),
-            RowTile(
-                icon: CupertinoIcons.sparkles,
-                title: 'Sufi: model and limit',
-                chevron: true,
-                onTap: () => pushPage(
-                    context,
-                    'Sufi settings',
-                    AiAssistantScreen(
-                        api: store.api,
-                        email: account.email,
-                        bikeId: store.bikeId))),
+            GuideTarget(
+                id: 'row_admin',
+                child: RowTile(
+                    icon: CupertinoIcons.gauge,
+                    title: 'Admin',
+                    subtitle: 'Costs, plans, people and keys',
+                    chevron: true,
+                    onTap: () => pushPage(
+                        context,
+                        'Admin',
+                        AdminScreen(
+                            api: store.api,
+                            account: account,
+                            bikeId: store.bikeId)))),
           ],
         ),
       Section(
@@ -373,7 +490,7 @@ class _ProfileTabState extends State<ProfileTab> {
       Text(
           'My Bike ${updater.installedVersionName} (${updater.installedVersionCode})',
           textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 13, color: p.muted)),
+          style: TextStyle(fontSize: Type.caption, color: p.muted)),
     ];
   }
 }

@@ -1,3 +1,5 @@
+import 'dart:convert';
+import 'dart:io';
 import 'package:intl/intl.dart';
 import 'package:my_bike/api_client.dart';
 import 'package:my_bike/data/answer_cache.dart';
@@ -19,12 +21,47 @@ class FakeApi extends BikeApi {
   final List<String> requests = [];
   final List<String> writes = [];
   num latestOdoM = 24863400;
+
+  /// Everyone with a link of their own, and whom to tell after a crash.
+  final List<Map<String, dynamic>> people = [];
+  Map<String, dynamic> help = {'people': [], 'key': null};
+  static Map<String, dynamic> _person(
+          String id, String name, int m, int cost, int balance) =>
+      {
+        'id': id,
+        'name': name,
+        'url': 'https://bike.example/ride#$id',
+        'month_m': m,
+        'month_cost_paise': cost,
+        'month_petrol_paise': 20000,
+        'balance_paise': balance,
+      };
+  void withPeople() => people.addAll([
+        _person('p1', 'Ravi', 86200, 18400, 6600),
+        _person('p2', 'Asha', 31000, 6500, -6500),
+      ]);
+
+  /// Where the server says the bike stands.
+  Map<String, dynamic>? parked;
+  List<Map<String, dynamic>> signs = const [], ask = const [];
   Map<String, dynamic>? openRide;
+
+  /// A lent vehicle, as Home and as the live page of it get it.
+  Map<String, dynamic>? share, lentNow, lentDone;
   bool hasBike = true;
   bool failGets = false;
   bool offline = false;
   final Map<String, Map<String, dynamic>> bodies = {};
   final Map<String, ApiResult> replies = {};
+
+  /// Answers of the real server about made-up people (make-app-samples.mjs).
+  static final Map<String, dynamic> business =
+      jsonDecode(File('test/support/business.json').readAsStringSync())
+          as Map<String, dynamic>;
+
+  /// Which of the sample plans this person has: 'plan paid', 'plan trial',
+  /// 'plan none', or nothing.
+  String plan = '';
 
   Map<String, dynamic> _reply(String path, Map<String, dynamic> body) {
     if (path == '/api/rides/start') {
@@ -56,6 +93,50 @@ class FakeApi extends BikeApi {
           },
         ],
       };
+    }
+    if (path == '/api/shares') {
+      share = {
+        'id': 'share_1',
+        'status': 'waiting',
+        'rider_name':
+            '${body['rider_name']}'.isEmpty ? null : body['rider_name'],
+        'url': 'https://bike.example/ride#abc',
+        'expires_at': isoAt(1, 14, 30),
+      };
+      return {'ok': true, 'share': share};
+    }
+    if (path == '/api/people') {
+      people.add(_person('p${people.length + 1}', '${body['name']}', 0, 0, 0));
+      return {'ok': true, 'person': people.last};
+    }
+    if (path.startsWith('/api/people/')) {
+      final p = people.firstWhere((x) => x['id'] == path.split('/')[3]);
+      if (writes.last == 'DELETE $path' && path.split('/').length == 4) {
+        people.remove(p);
+      }
+      if (path.endsWith('/money')) {
+        final n = (num.parse('${body['amount']}') * 100).round();
+        p['balance_paise'] =
+            (p['balance_paise'] as int) + (body['kind'] == 'gave' ? n : -n);
+      }
+      return {'ok': true, 'person': p, 'url': 'https://bike.example/ride#new'};
+    }
+    if (path == '/api/help') {
+      help = {'people': body['people'], 'key': 'K' * 22};
+      return {'ok': true, ...help};
+    }
+    if (path.endsWith('/cancel')) share = null;
+    if (path.endsWith('/close') && openRide?['rider_name'] != null) {
+      final ride = {
+        ..._ride('srv_9', 'personal', '${body['start_place']}',
+            '${body['place']}', 5400, 9, 0),
+        'trip_no': 3,
+        'rider_name': openRide!['rider_name'],
+        'gap_m': 900,
+      };
+      openRide = share = lentNow = null;
+      lentDone = ride;
+      return {'ok': true, 'ride': ride};
     }
     if (path.endsWith('/close')) {
       return {
@@ -158,12 +239,27 @@ class FakeApi extends BikeApi {
     return ApiResult(200, true, _body(path));
   }
 
+  final uploads = <String>[];
+  @override
+  Future<ApiResult> upload(File file, String category,
+      {String? bikeId, String? uploadId}) async {
+    if (offline) {
+      return ApiResult(0, false, {'offline': true, 'error': 'Offline'});
+    }
+    uploads.add('$category/$uploadId');
+    return replies['/api/media/upload'] ??
+        ApiResult(201, true, {'ok': true, 'key': '$category/$uploadId.jpg'});
+  }
+
+  /// The ids each change was sent under.
+  final keys = <String?>[];
   @override
   Future<ApiResult> send(String method, String path,
       {Map<String, dynamic>? body,
       String? idemKey,
       Duration timeout = const Duration(seconds: 25)}) async {
     writes.add('$method $path');
+    keys.add(idemKey);
     bodies[path] = body ?? const {};
     if (offline) {
       return ApiResult(0, false, {'offline': true, 'error': 'Offline'});
@@ -171,7 +267,28 @@ class FakeApi extends BikeApi {
     return replies[path] ?? ApiResult(200, true, _reply(path, body ?? {}));
   }
 
+  /// With which proof each change was sent.
+  final proofs = <String>[];
+  @override
+  Future<ApiResult> sendWithExtraHeaders(String method, String path,
+      {Map<String, dynamic>? body,
+      required Map<String, String> extraHeaders,
+      String? idemKey}) async {
+    proofs.add('$method $path ${extraHeaders['X-Step-Up-Token']}');
+    bodies[path] = body ?? const {};
+    return replies[path] ?? ApiResult(200, true, const {'ok': true});
+  }
+
   Map<String, dynamic> _body(String path) {
+    if (path == '/api/plan') return business[plan] ?? const {'ok': true};
+    if (path.startsWith('/api/admin/') ||
+        path.startsWith('/api/integrations')) {
+      final p = path.split('?').first;
+      return (business[p.startsWith('/api/admin/users/')
+              ? '/api/admin/person'
+              : p] as Map<String, dynamic>?) ??
+          const {'ok': false};
+    }
     if (path.startsWith('/api/search')) {
       final q = Uri.parse(path).queryParameters['q']!.toLowerCase();
       return {
@@ -236,6 +353,99 @@ class FakeApi extends BikeApi {
             'usual_sec': 900,
           },
         ],
+      };
+    }
+    if (path.contains('near=restaurant')) {
+      return {
+        'places': [
+          {
+            'label': 'Hotel Shreyas',
+            'address': 'Baner Road',
+            'lat': 18.506,
+            'lng': 73.8,
+            'open_now': true,
+            'rating': 4.3,
+            'phone': '020 1234 5678',
+          },
+          {
+            'label': 'Vaishali',
+            'address': 'FC Road',
+            'lat': 18.49,
+            'lng': 73.81,
+            'open_now': false,
+          },
+        ],
+      };
+    }
+    if (path.startsWith('/api/journeys?')) {
+      return {
+        'list': [
+          {
+            'kind': 'journey',
+            'id': 'jrn_1',
+            'client_id': 'j1',
+            'mode': 'auto',
+            'business_date': ymd(0),
+            'start_at': '2026-12-23T04:45:00.000Z',
+            'end_at': '2026-12-23T05:10:00.000Z',
+            'start_place': 'Baner',
+            'end_place': 'Shivajinagar',
+            'distance_m': 6200,
+            'fare_paise': 8000,
+          },
+          {
+            'kind': 'ride',
+            'id': 'ride_1',
+            'bike_id': 'bike_1',
+            'bike_name': 'Shine 125',
+            'mode': 'bike',
+            'business_date': ymd(0),
+            'start_at': '2026-12-23T03:10:00.000Z',
+            'end_at': '2026-12-23T03:50:00.000Z',
+            'start_place': 'Home',
+            'end_place': 'Baner',
+            'distance_m': 9100,
+            'est_fuel_cost_paise': 1700,
+          },
+          {
+            'kind': 'journey',
+            'id': 'jrn_2',
+            'mode': 'bus',
+            'business_date': ymd(-1),
+            'start_at': '2026-12-22T13:00:00.000Z',
+            'end_at': '2026-12-22T13:40:00.000Z',
+            'distance_m': 11000,
+            'fare_paise': 2000,
+            'note': 'With Ravi',
+          },
+        ],
+        'totals': {
+          'auto': {'n': 1, 'distance_m': 6200, 'paid_paise': 8000},
+          'bus': {'n': 1, 'distance_m': 11000, 'paid_paise': 2000},
+          'bike': {'n': 1, 'distance_m': 9100, 'paid_paise': 1700},
+        },
+        'keep_days': 60,
+      };
+    }
+    if (path.startsWith('/api/places/suggest')) {
+      return {
+        'places': path.contains('q=zz')
+            ? []
+            : [
+                {
+                  'place_id': 'g1',
+                  'label': 'Thane Railway Station',
+                  'address': 'Thane West',
+                  'distance_m': 6200,
+                  'sort': 'station',
+                },
+                {'place_id': 'g2', 'label': 'Thane West', 'sort': 'area'},
+              ],
+      };
+    }
+    if (path.startsWith('/api/places/pick')) {
+      return {
+        'place': {'place_id': 'g1', 'lat': 18.56, 'lng': 73.78},
       };
     }
     if (path.startsWith('/api/places')) {
@@ -319,6 +529,48 @@ class FakeApi extends BikeApi {
         ],
       };
     }
+    if (path == '/api/rides/srv_9' && lentDone != null) {
+      return {'ok': true, 'ride': lentDone};
+    }
+    if (path == '/api/help') return {'ok': true, ...help};
+    if (path.startsWith('/api/people?')) {
+      return {
+        'ok': true,
+        'me': {'month_m': 214000, 'month_cost_paise': 45200},
+        'people': people,
+      };
+    }
+    if (path.startsWith('/api/people/')) {
+      return {
+        'ok': true,
+        'person': people.firstWhere((x) => x['id'] == path.split('/')[3]),
+        'entries': [
+          {
+            'id': 't1',
+            'kind': 'trip',
+            'business_date': isoAt(0, 9, 0).substring(0, 10),
+            'distance_m': 12400,
+            'amount_paise': 2640
+          },
+          {
+            'id': 'f1',
+            'kind': 'petrol',
+            'business_date': isoAt(1, 9, 0).substring(0, 10),
+            'amount_paise': 20000
+          },
+          {
+            'id': 'm1',
+            'kind': 'gave',
+            'business_date': isoAt(3, 9, 0).substring(0, 10),
+            'amount_paise': 5000,
+            'note': 'cash'
+          },
+        ],
+      };
+    }
+    if (path.startsWith('/api/shares/live')) {
+      return lentNow ?? {'ok': true, 'share': null};
+    }
     if (path.startsWith('/api/dashboard')) {
       if (!hasBike) {
         return {'ok': true, 'bikes': [], 'selected_bike': null, 'alerts': []};
@@ -330,9 +582,13 @@ class FakeApi extends BikeApi {
         'latest_reading': {'reading_at': isoAt(0, 9, 12)},
         'latest_odo_m': latestOdoM,
         'open_ride': openRide,
+        'share': share,
         'today': indiaToday(),
         'today_trips': todayTrips,
         'last_trip': todayTrips.first,
+        'parked': parked,
+        'signs': signs,
+        'ask': ask,
         'today_income_paise': 61400,
         'lifetime': {
           'since': ymd(-90),
@@ -370,9 +626,20 @@ class FakeApi extends BikeApi {
     }
     if (path.startsWith('/api/history')) {
       return {
+        'days': [
+          {'date': ymd(0), 'trips': 2, 'distance_m': 42600},
+          {'date': ymd(-1), 'trips': 1, 'distance_m': 31800},
+        ],
+        'totals': {
+          'trips': 3,
+          'days': 2,
+          'distance_m': 74400,
+          'fuel_cost_paise': 14136,
+        },
         'groups': [
           {
             'date': ymd(0),
+            'trips': 2,
             'total_distance_m': 42600,
             'items': [
               ...todayTrips,
@@ -380,6 +647,7 @@ class FakeApi extends BikeApi {
           },
           {
             'date': ymd(-1),
+            'trips': 1,
             'total_distance_m': 31800,
             'items': [
               _ride('r3', 'other_work', 'Kothrud', 'Wakad', 31800, 10, 15),
@@ -439,6 +707,22 @@ class FakeApi extends BikeApi {
       return {
         'from': '$month-01',
         'to': '$month-28',
+        'work': {
+          'received_paise': 1188000,
+          'costs_paise': 4000,
+          'petrol_paise': 116100,
+          'wear_paise': 43800,
+          'real_paise': 1024100,
+          'per_km_paise': 1684,
+          'per_hour_paise': 14600,
+          'slots': [
+            {'slot': 'morning', 'trips': 9, 'per_hour_paise': 12800},
+            {'slot': 'afternoon', 'trips': 2, 'per_hour_paise': null},
+            {'slot': 'evening', 'trips': 14, 'per_hour_paise': 18900},
+          ],
+          'best_slot': 'evening',
+          'days_without_trip': 2,
+        },
         'summary': {
           'total_distance_m': 912400,
           'personal_distance_m': 304100,
@@ -631,34 +915,21 @@ class FakeApi extends BikeApi {
         'status': 'closed',
         'trip_no': no,
         'est_fuel_cost_paise': (m * 0.19).round(),
+        'est_fuel_ml': (m / 55.2).round(),
         'end_at': isoAt(0, hour, minute + 40),
         'start_at': isoAt(0, hour, minute),
         'business_date': ymd(0),
       };
 }
 
-/// Sync engine without the SQLite outbox.
+/// The real queue on a database in memory; says what is still waiting in it.
 class FakeSync extends SyncEngine {
   FakeSync(super.api);
   int flushes = 0;
-  final queued = <Map<String, dynamic>>[];
 
   @override
-  Future<String> enqueue({
-    required String entityType,
-    String? entityId,
-    required String method,
-    required String path,
-    Map<String, dynamic>? body,
-    String? dependsOn,
-  }) async {
-    queued.add({'type': entityType, 'path': path, 'body': body});
-    return 'q${queued.length}';
+  Future<void> flush({bool force = false}) {
+    flushes++;
+    return super.flush(force: force);
   }
-
-  @override
-  Future<void> refreshCounts() async {}
-
-  @override
-  Future<void> flush({bool force = false}) async => flushes++;
 }

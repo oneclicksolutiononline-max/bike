@@ -56,6 +56,10 @@ class Tongue {
     }
   }
 
+  /// Nobody has chosen a language on this phone yet.
+  static Future<bool> untouched() async =>
+      (await SharedPreferences.getInstance()).getString(_key) == null;
+
   static Future<void> choose(String to) async {
     await _use(to);
     await (await SharedPreferences.getInstance()).setString(_key, to);

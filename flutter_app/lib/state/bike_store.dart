@@ -1,16 +1,64 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../api_client.dart';
 import '../data/answer_cache.dart';
+import '../services/journeys.dart';
 import '../services/notification_service.dart';
+import '../services/reminders.dart';
 import '../services/sync_engine.dart';
+import '../services/vault.dart';
 import '../utils.dart';
+import 'plans.dart';
 
-/// Connection state shown on Home. [at] has minute precision.
-/// [updating] while saved figures are shown and the server is still asked.
-typedef LiveStatus = ({bool online, DateTime? at, bool updating});
+/// How far what a page shows can be trusted.
+enum Freshness {
+  /// The server has confirmed it.
+  live,
+
+  /// A copy on this phone, while the server is asked.
+  updating,
+
+  /// A copy on this phone, because the server cannot be reached.
+  offline,
+
+  /// The server answered with an error.
+  failed,
+}
+
+/// [at] is when the server last confirmed the page, to the minute.
+typedef LiveStatus = ({Freshness state, DateTime? at});
+
+/// Where the bike was left.
+class Parked {
+  final double lat, lng;
+
+  /// When, in UTC.
+  final String at;
+  final String? place, note;
+  const Parked(
+      {required this.lat,
+      required this.lng,
+      required this.at,
+      this.place,
+      this.note});
+
+  static Parked? of(Object? j) {
+    if (j is! Map || j['lat'] is! num || j['lng'] is! num) return null;
+    String? word(Object? v) => '${v ?? ''}'.trim().isEmpty ? null : '$v'.trim();
+    return Parked(
+        lat: (j['lat'] as num).toDouble(),
+        lng: (j['lng'] as num).toDouble(),
+        at: '${j['at'] ?? ''}',
+        place: word(j['place']),
+        note: word(j['note']));
+  }
+
+  Map<String, dynamic> toJson() =>
+      {'lat': lat, 'lng': lng, 'at': at, 'place': place, 'note': note};
+}
 
 /// Groups of server data. Each tab shows one of them.
 enum DataSection { home, trips, money, reports, garage }
@@ -36,11 +84,21 @@ class BikeStore extends ChangeNotifier {
 
   BikeStore({required this.api, required this.sync, this.onSessionExpired});
 
+  /// What this person's plan opens.
+  late final plans = Plans(api);
+
   String? bikeId;
   String lastPurpose = 'personal';
 
   Map<String, dynamic>? dash;
   List history = [];
+
+  /// Figures of the whole month, however many of its trips are loaded.
+  Map<String, dynamic> tripTotals = const {};
+  List tripDays = const [];
+  String? _moreTrips;
+  bool loadingTrips = false;
+  bool get hasMoreTrips => _moreTrips != null;
   List transactions = [];
   Map<String, dynamic> totals = const {};
   List docs = [];
@@ -56,11 +114,19 @@ class BikeStore extends ChangeNotifier {
   DateTimeRange? reportRange;
 
   DataSection active = DataSection.home;
-  final status =
-      ValueNotifier<LiveStatus>((online: true, at: null, updating: false));
+
+  /// Of every page by itself.
+  final status = ValueNotifier<Map<DataSection, LiveStatus>>(const {});
+  LiveStatus statusOf(DataSection s) =>
+      status.value[s] ?? (state: Freshness.updating, at: null);
+  bool get online => statusOf(active).state != Freshness.offline;
+
   final Set<DataSection> _loaded = {};
   final Set<DataSection> _failed = {};
-  final Map<String, Map<String, dynamic>> _seen = {};
+
+  /// What each part of a page was last made from. A part has one place here,
+  /// whatever bike or month it shows, so this cannot grow.
+  final Map<String, (String, Map<String, dynamic>)> _seen = {};
   Timer? _timer;
   Timer? _midnight;
   Duration _wait = liveInterval;
@@ -89,8 +155,93 @@ class BikeStore extends ChangeNotifier {
   Map get lifetime => (dash?['lifetime'] as Map?) ?? const {};
   Map<String, dynamic>? get openRide =>
       dash?['open_ride'] as Map<String, dynamic>?;
-  List get alerts => (dash?['alerts'] as List?) ?? [];
-  List get bikeAlerts => (dash?['bike_alerts'] as List?) ?? [];
+  List get alerts => [...?dash?['alerts'] as List?, ...signs];
+  List get bikeAlerts => [...?dash?['bike_alerts'] as List?, ...signs];
+
+  /// The petrol budget and the mileage of this bike, when they say something.
+  List<Map<String, dynamic>> get signs => [
+        for (final j in (dash?['signs'] as List?) ?? const [])
+          if (j is Map)
+            if (_signText(j) case (final title, final text)?)
+              {...j, 'title': title, 'subtitle': text}
+      ];
+
+  /// Null for a kind this version does not know.
+  static (String, String)? _signText(Map j) {
+    num n(String k) => (j[k] as num?) ?? 0;
+    final used = n('used_paise'), budget = n('budget_paise');
+    return switch (j['kind']) {
+      'budget' => (
+          'Petrol budget',
+          used > budget
+              ? '${Fmt.rsWhole(used - budget)} over ${Fmt.rsWhole(budget)}'
+              : '${Fmt.rsWhole(used)} of ${Fmt.rsWhole(budget)} used'
+        ),
+      'mileage' => (
+          'Mileage is down',
+          '${n('now_kmpl')} km/L instead of ${n('usual_kmpl')}'
+        ),
+      _ => null
+    };
+  }
+
+  int? get fuelBudgetPaise => (bike?['fuel_budget_paise'] as num?)?.toInt();
+  num get monthFuelPaise =>
+      ((dash?['month_summary'] as Map?)?['fuel_paise'] as num?) ?? 0;
+
+  // ---------- Which alerts were read ----------
+  /// The same alert counts as new again only when it gets more serious.
+  static String _alertKey(Map a) => '${a['id']}:${a['severity']}';
+  static const _kRead = 'mb_alerts_read', _kTold = 'mb_alerts_told';
+  Set<String> _read = {}, _told = {};
+  bool _readKnown = false;
+
+  Future<void> _loadRead() async {
+    if (_readKnown) return;
+    final prefs = await SharedPreferences.getInstance();
+    _read = {...?prefs.getStringList(_kRead)};
+    _told = {...?prefs.getStringList(_kTold)};
+    _readKnown = true;
+  }
+
+  List<Map> get unreadAlerts => !_readKnown
+      ? const []
+      : [
+          for (final a in alerts.cast<Map>())
+            if (!_read.contains(_alertKey(a))) a
+        ];
+
+  /// The person has seen the list: the number, the notification and the dot
+  /// on the app's icon go away.
+  Future<void> readAlerts() async {
+    await _loadRead();
+    final now = {for (final a in alerts.cast<Map>()) _alertKey(a)};
+    await NotificationService.clearAlerts();
+    if (_read.containsAll(now)) return;
+    // Those that are over are forgotten, so the list stays short.
+    _read = now;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(_kRead, _read.toList());
+    _notify();
+  }
+
+  /// Tells about each alert once, not every time My Bike is opened.
+  Future<void> _tellAlerts() async {
+    if (dash == null) return;
+    await _loadRead();
+    final unread = unreadAlerts, keys = {for (final a in unread) _alertKey(a)};
+    if (keys.isEmpty) {
+      await NotificationService.clearAlerts();
+    } else if (!_told.containsAll(keys)) {
+      await NotificationService.syncAlertSummary(unread);
+    }
+    if (!setEquals(_told, keys)) {
+      _told = keys;
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(_kTold, keys.toList());
+    }
+    _notify();
+  }
 
   /// Newest first, whatever month is open in Trips.
   List<Map<String, dynamic>> get todaysTrips => [
@@ -102,12 +253,76 @@ class BikeStore extends ChangeNotifier {
   Map<String, dynamic>? get lastTrip =>
       todaysTrips.firstOrNull ?? dash?['last_trip'] as Map<String, dynamic>?;
 
+  /// What the phone followed by itself.
+  final journeys = Journeys();
+
+  // ---------- Where the bike stands ----------
+  static const _kParked = 'mb_parked';
+
+  /// What this phone knows itself, which also works without internet.
+  Map<String, Parked> _parkedHere = {};
+
+  Future<void> _loadParked() async {
+    try {
+      final kept = (await SharedPreferences.getInstance()).getString(_kParked);
+      final text = kept == null ? null : await Vault.open(kept);
+      if (text == null) return;
+      _parkedHere = {
+        for (final e in (jsonDecode(text) as Map).entries)
+          if (Parked.of(e.value) case final spot?) '${e.key}': spot
+      };
+      _notify();
+    } catch (_) {}
+  }
+
+  Future<void> keepParked(Parked spot, {String? of}) async {
+    final id = of ?? bikeId;
+    if (id == null) return;
+    _parkedHere = {..._parkedHere, id: spot};
+    _notify();
+    await (await SharedPreferences.getInstance()).setString(
+        _kParked,
+        await Vault.seal(jsonEncode(
+            {for (final e in _parkedHere.entries) e.key: e.value.toJson()})));
+  }
+
+  /// Null during a trip, and when it has moved without anyone saying where to.
+  Parked? get parked {
+    if (openRide != null) return null;
+    final sent = Parked.of(dash?['parked']), mine = _parkedHere[bikeId];
+    if (mine == null) return sent;
+    if (sent != null) return sent.at.compareTo(mine.at) >= 0 ? sent : mine;
+    final last = lastTrip;
+    final moved = '${last?['end_at'] ?? last?['start_at'] ?? ''}';
+    return mine.at.compareTo(moved) >= 0 ? mine : null;
+  }
+
   /// How far the petrol left in the tank should last.
   double? get rangeKm {
     final ml = fuelAnalytics['estimated_fuel_ml'] as num?;
     final kmpl = mileageKmpl;
     return ml == null || kmpl == null ? null : ml / 1000 * kmpl;
   }
+
+  /// The same after [metres] more.
+  double? rangeAfter(num metres) {
+    final now = rangeKm;
+    return now == null ? null : (now - metres / 1000).clamp(0, now).toDouble();
+  }
+
+  /// A link to the vehicle that is out, or null.
+  Map<String, dynamic>? get share {
+    final s = dash?['share'] as Map<String, dynamic>?;
+    final until = DateTime.tryParse('${s?['expires_at']}');
+    return s?['status'] == 'waiting' &&
+            until != null &&
+            until.isBefore(DateTime.now())
+        ? null
+        : s;
+  }
+
+  /// Someone else has the vehicle now.
+  bool get lent => openRide?['rider_name'] != null;
 
   Map<String, dynamic> get fuelAnalytics =>
       (dash?['fuel_analytics'] as Map<String, dynamic>?) ?? {};
@@ -121,8 +336,10 @@ class BikeStore extends ChangeNotifier {
     bikeId = prefs.getString('mb_selected_bike');
     lastPurpose = prefs.getString('mb_last_purpose') ?? 'personal';
     await sync.refreshCounts();
+    unawaited(_loadParked());
     await refresh();
     startLive();
+    unawaited(plans.load());
   }
 
   void startLive() {
@@ -236,7 +453,7 @@ class BikeStore extends ChangeNotifier {
     for (final s in DataSection.values) {
       _bump(s);
     }
-    history = [];
+    _noTrips();
     transactions = [];
     totals = const {};
     docs = [];
@@ -272,8 +489,56 @@ class BikeStore extends ChangeNotifier {
 
   void setTripsMonth(String month) {
     tripsMonth = month;
-    history = [];
+    _noTrips();
     _reload(DataSection.trips);
+  }
+
+  static const tripsPage = 100;
+
+  void _showTrips(Map<String, dynamic> d) {
+    history = (d['groups'] as List?) ?? [];
+    tripTotals = Map<String, dynamic>.from((d['totals'] as Map?) ?? {});
+    tripDays = (d['days'] as List?) ?? const [];
+    _moreTrips = d['next']?.toString();
+  }
+
+  /// The next trips of the month, when the list has been scrolled near its end.
+  Future<void> loadMoreTrips() async {
+    final after = _moreTrips, id = bikeId, gen = _generation[DataSection.trips];
+    if (after == null || loadingTrips || id == null) return;
+    loadingTrips = true;
+    _notify();
+    final shown = history;
+    final r = await api.get('/api/history?bike_id=${Uri.encodeComponent(id)}'
+        '&month=$tripsMonth&page=$tripsPage&after=${Uri.encodeComponent(after)}');
+    loadingTrips = false;
+    if (_disposed || gen != _generation[DataSection.trips]) return;
+    // Something changed and the list began anew meanwhile.
+    if (r.ok && identical(shown, history)) {
+      final next = ((r.data['groups'] as List?) ?? const []).cast<Map>();
+      final list = [...history];
+      for (final g in next) {
+        final last = list.lastOrNull as Map?;
+        if (last != null && last['date'] == g['date']) {
+          list.last = {
+            ...last,
+            'items': [...last['items'] as List, ...g['items'] as List]
+          };
+        } else {
+          list.add(g);
+        }
+      }
+      history = list;
+      _moreTrips = r.data['next']?.toString();
+    }
+    _notify();
+  }
+
+  void _noTrips() {
+    history = [];
+    tripTotals = const {};
+    tripDays = const [];
+    _moreTrips = null;
   }
 
   void setMoneyMonth(String month) {
@@ -332,6 +597,7 @@ class BikeStore extends ChangeNotifier {
     final gen = _generation[section];
     var changed = !_loaded.contains(section);
     var failed = false;
+    Freshness? worst;
 
     // Applies a response unless the bike or period changed while it was on
     // its way.
@@ -348,8 +614,7 @@ class BikeStore extends ChangeNotifier {
                 return;
               }
               apply(old.data);
-              final st = status.value;
-              status.value = (online: st.online, at: st.at, updating: true);
+              _setStatus(section, Freshness.updating);
               _notify();
             });
       final ApiResult r;
@@ -363,21 +628,27 @@ class BikeStore extends ChangeNotifier {
         onSessionExpired?.call();
         return;
       }
-      _setStatus(
-          fresh: r.ok && !r.fromCache, online: !r.isOffline && !r.fromCache);
+      final state = r.isOffline || r.fromCache
+          ? Freshness.offline
+          : r.ok
+              ? Freshness.live
+              : Freshness.failed;
+      if (worst == null || state.index > worst!.index) worst = state;
       if (!r.ok) {
         failed = true;
         return;
       }
       // An answer that did not change is the same object.
-      final before = _seen[cacheKey];
+      final part = Uri.parse(path).path;
+      final (key, before) = _seen[part] ?? ('', null);
       if (!changed &&
+          key == cacheKey &&
           before != null &&
           (identical(before, r.data) ||
               jsonEncode(before) == jsonEncode(r.data))) {
         return;
       }
-      _seen[cacheKey] = r.data;
+      _seen[part] = (cacheKey, r.data);
       apply(r.data);
       changed = true;
     }
@@ -396,8 +667,8 @@ class BikeStore extends ChangeNotifier {
           break;
         case DataSection.trips:
           final m = tripsMonth;
-          await fetch('/api/history$q&month=$m', 'history_${id}_$m',
-              (d) => history = (d['groups'] as List?) ?? []);
+          await fetch('/api/history$q&month=$m&page=$tripsPage',
+              'history_${id}_$m', _showTrips);
         case DataSection.money:
           final m = moneyMonth;
           await fetch('/api/transactions$q&month=$m', 'money_${id}_$m', (d) {
@@ -424,6 +695,7 @@ class BikeStore extends ChangeNotifier {
       failed = true;
     }
     if (_disposed || gen != _generation[section]) return;
+    if (worst != null) _setStatus(section, worst!);
     failed = failed && !_loaded.contains(section);
     if (failed != _failed.contains(section)) {
       failed ? _failed.add(section) : _failed.remove(section);
@@ -439,23 +711,29 @@ class BikeStore extends ChangeNotifier {
       bikeId = sel['id']?.toString();
       await _rememberBike();
     }
-    // Only touch the system notification when the alerts themselves change.
-    final sig = jsonEncode(alerts);
+    final sig = jsonEncode([
+      for (final a in alerts.cast<Map>()) _alertKey(a),
+    ]);
     if (dash != null && sig != _alertSignature) {
       _alertSignature = sig;
-      await NotificationService.syncAlertSummary(alerts);
+      await _tellAlerts();
+    }
+    if (dash?['upcoming'] case final List all) {
+      unawaited(NotificationService.remind(remindersFrom(all, DateTime.now())));
     }
   }
 
-  void _setStatus({required bool fresh, required bool online}) {
+  void _setStatus(DataSection s, Freshness state) {
     final n = DateTime.now();
-    status.value = (
-      online: online,
-      updating: false,
-      at: fresh
-          ? DateTime(n.year, n.month, n.day, n.hour, n.minute)
-          : status.value.at,
-    );
+    status.value = {
+      ...status.value,
+      s: (
+        state: state,
+        at: state == Freshness.live
+            ? DateTime(n.year, n.month, n.day, n.hour, n.minute)
+            : statusOf(s).at,
+      ),
+    };
   }
 
   void _notify() {
@@ -465,6 +743,7 @@ class BikeStore extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    plans.dispose();
     stopLive();
     status.dispose();
     super.dispose();

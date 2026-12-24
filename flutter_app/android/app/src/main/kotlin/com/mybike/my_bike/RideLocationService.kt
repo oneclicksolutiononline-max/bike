@@ -202,6 +202,7 @@ class RideLocationService : Service(), LocationListener {
     }
 
     private fun beginUpdates() {
+        CrashHelp.watch(this)
         val lm = locationManager ?: return
         val hasFine = ActivityCompat.checkSelfPermission(
             this, Manifest.permission.ACCESS_FINE_LOCATION
@@ -259,6 +260,7 @@ class RideLocationService : Service(), LocationListener {
     }
 
     private fun stopUpdates() {
+        CrashHelp.unwatch()
         try {
             locationManager?.removeUpdates(this)
         } catch (_: Exception) {
@@ -306,6 +308,7 @@ class RideLocationService : Service(), LocationListener {
             "provider" to location.provider,
         )
         saveFix(location, monoMs)
+        CrashHelp.moved(location)
         val listener = eventListener
         if (listener != null) listener.invoke(payload) else showOwnDistance(location)
 

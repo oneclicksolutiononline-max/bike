@@ -10,15 +10,22 @@ import '../widgets/cockpit.dart';
 import '../widgets/ios_ui.dart';
 import 'garage_sheets.dart';
 import 'modals.dart';
+import 'signs.dart';
 import '../widgets/words.dart';
 import '../l10n/tongue.dart';
+import 'plan_screens.dart' show allow;
 
 /// List row for one alert; opens the page where it can be dealt with.
 Widget alertTile(BuildContext context, BikeStore store, Map a) {
   final isDoc = a['kind'] == 'document';
+  final sign = a['kind'] == 'budget' || a['kind'] == 'mileage';
   final sev = '${a['severity']}';
   return RowTile(
-    icon: isDoc ? CupertinoIcons.doc_fill : CupertinoIcons.wrench_fill,
+    icon: sign
+        ? signIcon(a['kind'])
+        : isDoc
+            ? CupertinoIcons.doc_fill
+            : CupertinoIcons.wrench_fill,
     color: switch (sev) {
       'error' => BikeColors.red,
       'warning' => BikeColors.orange,
@@ -28,9 +35,11 @@ Widget alertTile(BuildContext context, BikeStore store, Map a) {
     subtitle: '${a['subtitle']}',
     subtitleColor: sev == 'info' ? null : severityColor(context, sev),
     chevron: true,
-    onTap: () => isDoc
-        ? pushPage(context, 'Documents', DocumentsScreen(store: store))
-        : pushPage(context, 'Service', ServicesScreen(store: store)),
+    onTap: () => sign
+        ? openSign(context, store, a)
+        : isDoc
+            ? pushPage(context, 'Documents', DocumentsScreen(store: store))
+            : pushPage(context, 'Service', ServicesScreen(store: store)),
   );
 }
 
@@ -45,19 +54,56 @@ Future<void> completeService(
     return;
   }
   final odo = store.latestOdoM;
-  final res = await store.api.send('POST', '/api/services/$id/complete', body: {
-    'completed_date': Fmt.todayYmd(),
-    if (odo != null) 'completed_odo_km': (odo / 1000).toStringAsFixed(1),
-  });
+  final res = await store.sync.submit(
+      // Tapped twice, or sent twice, it is still done once.
+      id: 'done_$id',
+      type: 'service_done',
+      path: '/api/services/$id/complete',
+      body: {
+        'completed_date': Fmt.todayYmd(),
+        if (odo != null) 'completed_odo_km': (odo / 1000).toStringAsFixed(1),
+      });
   if (context.mounted) {
-    showSnack(context, res.ok ? 'Marked as done' : res.error, error: !res.ok);
+    showSnack(
+        context,
+        res.kept
+            ? 'Saved on this phone. It will sync when you are online.'
+            : res.ok
+                ? 'Marked as done'
+                : res.error,
+        error: !res.ok);
   }
   if (res.ok) await store.refreshGarage();
 }
 
-class AlertsScreen extends StatelessWidget {
+class AlertsScreen extends StatefulWidget {
   final BikeStore store;
   const AlertsScreen({super.key, required this.store});
+
+  @override
+  State<AlertsScreen> createState() => _AlertsScreenState();
+}
+
+class _AlertsScreenState extends State<AlertsScreen> {
+  BikeStore get store => widget.store;
+
+  @override
+  void initState() {
+    super.initState();
+    store.addListener(_read);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _read());
+  }
+
+  @override
+  void dispose() {
+    store.removeListener(_read);
+    super.dispose();
+  }
+
+  /// Whatever is on this page has been read, also what arrives meanwhile.
+  void _read() {
+    if (store.unreadAlerts.isNotEmpty) unawaited(store.readAlerts());
+  }
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -112,8 +158,12 @@ class VehiclesScreen extends StatelessWidget {
         title: 'Vehicles',
         trailing: _AddButton(
             tooltip: tr(l.addBikeBtn),
-            onPressed: () =>
-                openBikeSheet(context, store.api, onSaved: store.refresh)),
+            onPressed: () async {
+              if (await allow(context, store.plans, 'bikes') &&
+                  context.mounted) {
+                await openBikeSheet(context, store.api, onSaved: store.refresh);
+              }
+            }),
         children: [
           if (store.bikes.isEmpty)
             EmptyState(

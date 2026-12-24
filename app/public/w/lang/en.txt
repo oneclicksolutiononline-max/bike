@@ -1,0 +1,1876 @@
+Offline — check internet connection.
+Network unavailable. Saved safely on phone.
+Network unavailable. Retry later.
+Upload failed
+Something went wrong
+No internet connection
+No internet connection.
+My Bike needs the internet the first time you sign in. After that it also works offline.
+Try again
+Confirm it is you
+Continue
+No internet connection. Try again.
+Immediately
+After 1 minute
+After {#} minutes
+Off
+Set a PIN, pattern, fingerprint or face on your phone first.
+App lock
+My Bike then opens only with your fingerprint, face or phone PIN.
+Fingerprint, face or phone PIN
+Lock again
+Trip tracking and directions keep running while the app is locked.
+As soon as you leave the app
+The photo could not be taken.
+Close
+Turn the light off
+Turn the light on
+The camera could not be opened. Allow camera access for My Bike in Android settings, or choose a photo below.
+Retake
+Use photo
+Choose from gallery
+Take photo
+The photo could not be saved.
+Move and zoom
+Turn the photo
+This photo cannot be opened.
+Saving
+Documents
+Service
+Mark as done?
+{} will be recorded as done today. Repeating services are scheduled again.
+Done
+Marked as done
+Alerts
+All clear
+Service and document reminders will show up here before they are due.
+Now showing {}
+Could not switch while offline
+Vehicles
+The ticked bike is used on every tab.
+{#} L tank
+Selected
+Edit
+Add document
+No documents yet
+Add your RC, PUC and insurance to get a reminder before they expire.
+Document numbers stay hidden. Tap a document to show its number.
+Add service
+No service planned
+Saved lists
+Nothing saved yet
+Parts, garages and pumps from your entries are remembered here for quick filling.
+Parts
+Garages & pumps
+Registration (RC)
+Pollution (PUC)
+Insurance
+Driving licence
+Invoice
+Warranty
+Other
+Renew {}
+Keep the whole paper in view
+The photo could not be uploaded. {}
+Scan document
+Type
+Name (optional)
+Document number
+Expiry date
+Cost (₹)
+Enter a service name
+Service name
+Engine oil change
+Due date
+Due at (km)
+Repeat (days)
+Repeat (km)
+Where to?
+My details
+Updates
+Transactions
+Google sign-in did not work. Check the internet connection and that this phone has a Google account.
+Back
+Trips, petrol, service and income of your bike in one place.
+Signing in
+Continue with Google
+New here? The same button creates your account. Your records stay in your own private space.
+About you
+There is no account for {} yet. Fill this in to create one.
+Creating
+Create account
+The photo could not be uploaded.
+Keep the whole bike in view
+Use my own bike photo
+Change photo
+Remove photo
+Add petrol
+Add maintenance
+Add expense
+Add income
+Petrol slip, pump display or garage bill
+Reading the bill
+Keep the whole bill in the picture
+Saved on this phone. It will sync when you are online.
+Saved, but the photo could not be uploaded
+Date
+Attach a photo
+Scan bill to fill in
+Photos
+Enter any two of amount, litres and rate.
+Amount ₹
+Rate ₹/L
+Litres
+Petrol pump (optional)
+Meter reading in km (optional)
+Enter a name for each item.
+Add at least one item or the labour charge.
+Item {#}
+Remove item {#}
+Part or work
+Quantity
+Price each ₹
+Add another item
+Labour ₹
+Discount ₹
+Total
+Garage or shop (optional)
+Enter the amount.
+Enter what it was for.
+What was it for?
+Parking
+Toll
+Washing
+Puncture
+Accessories
+Fine
+Delivery
+Rent
+Enter where the money came from.
+Where from?
+Enter your name.
+Enter your surname.
+Choose your date of birth.
+Enter your mobile number.
+Date of birth
+Name
+Surname
+Email
+Country
+Mobile number
+Search
+Take a photo or pick one
+Personal details
+Personal
+Blood group
+Add photo
+Profile {#}% complete
+Still to add: {}
+For an emergency
+Location is off for My Bike
+Turn on location
+Trips are measured by location. Allow it in Settings to start.
+Your phone's location is switched off. Turn it on to start the trip.
+Open settings
+Keep tracking with the screen off?
+Let My Bike run in the background, so no part of a trip is missed when the phone is locked.
+Allow
+End this trip?
+{#} km in {}
+End trip
+Trip saved on this phone. It will sync by itself.
+This phone did not record this trip. Enter the distance if you know it.
+Distance in km
+You can add this when you are online.
+Scan any bill
+A photo fills it in
+Say it, that is all
+Money
+Petrol
+Amount, rate and litres
+Several parts, labour and bill photo
+Income
+Who paid, when and how much
+Other expense
+Parking, toll, washing
+This trip
+Stop
+Mark where you are
+Paid job
+Fare, fees and distance
+Bike
+Service reminder
+By date or by distance
+Document
+RC, PUC or insurance
+Tools
+Best way there for a two-wheeler
+Petrol pumps near me
+Closest first
+Check if a paid trip is worth taking
+Not sure what to add. Say for example "petrol 200 rupees".
+You have arrived at {}.
+Not recorded here
+Paused
+Not precise
+Trip {#}
+Finding the best way
+{}, {#} km left
+{} at {}
+Turn the voice off
+Turn the voice on
+Stop the directions
+Directions stopped. The trip goes on.
+A trip is open, but this phone is not recording it. End it to start a new one.
+Turn on location to see the way from here.
+No way for a two-wheeler was found.
+Go here now
+Start trip
+Directions in Google Maps
+By {}
+{} more because of traffic
+{#} km
+{} petrol
+You usually need {}.
+You usually need {}, between {} and {}.
+You usually need {}. Today looks slower.
+You usually need {}. Today looks quicker.
+You usually need {}, between {} and {}. Today looks slower.
+You usually need {}, between {} and {}. Today looks quicker.
+Saved parts and garages
+Trip
+Transaction
+Trips, bills, places, settings
+Recent
+Nothing is recorded with "{}" yet. You may be looking for one of these.
+Your records
+Suggestions
+In the app
+Track your trips
+My Bike uses location only between Start and End, to draw your route and count kilometres.
+Allow location
+See the trip on your lock screen
+A notification shows distance and time while you ride, and reminds you about service and documents.
+Allow notifications
+Keep tracking with the screen off
+Some phones stop apps to save battery. Let My Bike run in the background so that no part of a trip is missed.
+Allow in background
+Read bills from a photo
+Take a photo of a petrol slip or garage bill and the form fills itself.
+Allow camera
+Lock the app
+Open My Bike with your fingerprint, face or phone PIN. You can change this any time in Profile.
+Turn on app lock
+Add your bike
+Name, tank size and mileage are enough to start.
+Add bike
+Step {#} of {#}
+Skip all
+Start using My Bike
+Not now
+How much did I spend this month?
+When is my next service?
+Take me to the nearest petrol pump
+Add ₹500 petrol for today
+Allow the microphone to talk to Sufi.
+New chat
+Chats and memory
+Chats
+I am Sufi
+Hello {}, I am Sufi
+I know your bike, trips, money and papers. Ask me anything.
+Ask again
+Remembered: {}
+Listening
+Ask Sufi anything
+Stop listening
+Speak
+Send
+Sufi is looking
+What Sufi remembers
+Tell her things like "remember that I ride to work on weekdays".
+She uses this in every chat. Remove anything you like.
+Nothing yet
+Forget this
+Earlier chats
+No chats yet
+Delete this chat
+Cannot load your bike
+Check the internet connection and try again.
+Slide to start trip
+{#} km today
+Your first trip will show here
+{#} trip, last one to {}
+{#} trips, last one to {}
+{#} trip, last one {}
+{#} trips, last one {}
+Last one to {}
+Last one {}
+All trips
+Next for your bike
+No service or document is due
+Add new one
+Mark as done
+Earned
+Since the start
+Spent
+Since {}, over {#} km
+Location is off
+Location is not allowed for My Bike
+Turn on
+Not updated yet
+Updated {}
+Check
+{#} saved on this phone could not sync
+Updating
+Checking for newer figures
+Syncing
+{#} waiting to sync
+Same as phone
+You are offline. Entries stay safe on this phone.
+Everything is synced
+{#} still waiting to sync
+Sign out?
+{#} entries on this phone have not synced and will be lost.
+Your data stays in your account. You can sign in again any time.
+Sign out
+Overdue
+{#} km left
+Today
+{#} day left
+{#} days left
+{#} saved
+{#} planned
+{#} names
+{#} waiting
+{#} bike
+{#} bikes
+Export backup
+Only you see this. Everyone who uses My Bike uses these keys.
+Sufi: model and limit
+API keys
+End the trip before you sign out.
+Mon
+Tue
+Wed
+Thu
+Fri
+Sat
+Sun
+Day
+Week
+Month
+Year
+Custom
+Change
+Nothing to report
+{#} trips
+{#} trip
+Personal {#}
+Work {#} km
+Balance
+Paid jobs, before fees
+Platform fees
+Other income
+Received
+Total income
+Kept after petrol and costs
+Per km worked
+Per hour worked
+Spending
+Petrol bought
+Petrol used on trips
+Estimate, not added to the total
+Other expenses
+Total spent
+Could not create the file.
+Spent this month
+All
+Nothing here this month
+Scan a bill or add petrol, maintenance and income yourself.
+Now
+Months
+Choose a month
+No trips this month
+Slide to start on Home. The route is recorded until you end the trip.
+Distance this month
+Days ridden
+Petrol cost
+No trips yet
+{#} trips on {#} days
+{#} L at {}
+Delete this entry?
+{} on {} will be removed from all totals.
+Items
+Labour
+Discount
+Details
+Rate per litre
+Filled to full
+Yes
+Meter reading
+Note
+Open photo
+Delete entry
+The photo could not be loaded
+Edit trip
+From
+To
+Delete this trip?
+Its route and distance will be removed. Petrol, expenses and income stay in Transactions.
+This way usually takes {}.
+This way usually takes {}. You were on time.
+This way usually takes {}. Today it was {} longer: {}.
+This way usually takes {}. Today it was {} quicker: {}.
+mostly from standing still {} more
+the way was {#} km longer
+you were moving slower on the way
+you stood still {} less
+the way was {#} km shorter
+you were moving faster on the way
+Share route as GPX
+Some details could not be loaded. {}
+Total time
+No route was recorded for this trip.
+Started and ended
+Standing still
+Petrol used
+Estimate
+Estimate, at the {} per litre of that day
+GPS signal lost
+Stops
+Money on this trip
+Add income from this trip
+Delete trip
+Could not check for updates
+My Bike looks for updates by itself while it is open. Every download is checked before Android asks you to install it.
+Check for updates
+{#} min
+{#} h {#} min
+{#} h
+Turn on location to find places near you.
+Nothing found.
+Petrol pumps
+Where is home?
+Where do you work?
+Search a place or address
+Results from Google Maps
+Use where I am now
+Your location is not known yet.
+Places you go
+Learned from your own trips. Only you can see this.
+After a few trips, the places you usually go at this time appear here by themselves.
+Set
+usually {}
+You usually leave at {}
+My Bike is locked
+Unlock
+Photo kept. You are offline, so fill in the values yourself.
+Photo attached. {}
+Filled in from the photo. Check it before saving.
+Photo attached, but it could not be read clearly.
+Your destination
+1 bike alert needs attention
+{#} bike alerts need attention
+Bike Alerts
+Expiry date extracted — please verify before saving.
+Not enough storage space to install update.
+Installation failed.
+No update has been published yet.
+Could not check for updates right now. Try again later.
+Finish your active ride before installing an update.
+You are on mobile data. Connect to Wi-Fi to download.
+Download cancelled.
+Download failed: {}
+Allow "Install unknown apps" for My Bike, then tap Install again.
+Confirm update in Android system prompt.
+Photo
+City
+Emergency contact
+Emergency number
+Licence number
+No internet connection. Sufi needs it to answer.
+This cannot be saved from here.
+No verified reading
+Today, {}
+Yesterday, {}
+Yesterday
+Entered by hand
+Odometer
+km left in the tank
+km today
+Your bike
+left
+left, {}
+in the tank
+km run
+Directions
+Directions need Google's terms to be accepted.
+Directions could not start. Check the Google key and location.
+Directions could not start.
+No internet for directions.
+Directions are waiting for GPS. Try again outside.
+Previous
+Next
+Could not load this page
+My Bike keeps trying. Pull down to try again now.
+Finish your profile
+Finish your profile, {#}% done
+km ridden
+days riding
+trips
+km
+Map
+Satellite
+Open the map
+Centre the map
+Ask Sufi
+Average speed
+Highest
+Slowest 500 m
+Start
+Speed along the way
+End
+Updating to {}
+{#}% downloaded, carry on
+Checking the download
+{} is ready
+My Bike closes for a moment
+Update {}
+One moment
+My Bike is up to date
+Updated to v{} (build {#}). All rides and settings kept.
+Cancel download
+Downloading {}
+Use data
+Download on mobile data
+New update is ready
+What is new
+Update now
+You can keep using the app while it updates.
+Language
+The whole app changes to it. You can change it any time. Sufi speaks it too.
+Search a language
+Expired {#}d ago
+Expires today
+Expires in {#}d
+Expires in {#} days
+Verify date
+Not applicable
+Exp {}
+{#}d left
+{#}d overdue
+{#} km overdue
+Due today
+Snoozed
+Schedule not set
+Unclosed ride from previous day
+{} ride ({}) is still open
+Amount
+Rate
+{} per litre
+Pump
+Tank
+Full
+By
+After
+Repeats
+every {#} km
+every {#} days
+every {#} km or every {#} days
+For
+Expense
+Saved
+Finding GPS
+GPS ready, within {#} m
+A ride is already open for this bike.
+Bike not found.
+Document not found.
+Photo not found.
+Ride not found.
+Location not found.
+Closing reading cannot be lower than last reading ({#} km).
+Closing reading cannot be lower than start ({#} km).
+Closing reading cannot be lower than start.
+Reading cannot be lower than last reading ({#} km).
+Could not read image. Please retake photo or enter manually.
+Daily AI limit ({#}) reached. Please enter values manually.
+Monthly AI limit ({#}) reached. Please enter values manually.
+Enter a place name.
+Enter a valid closing reading.
+Enter a valid odometer reading.
+Enter the fuel rate per litre.
+Fuel qty exceeds tank size ({#} L). Please verify.
+Fuel quantity must be greater than zero.
+Expense amount must be greater than zero.
+Add at least one part or labour charge.
+File must be smaller than 10 MB.
+Internal server error. Please try again.
+Please enter a bike name.
+Please select a bike.
+Please sign in.
+Ride changed on another device. Review conflict.
+Ride was updated on another device. Review conflict.
+Too many place searches. Please wait a minute.
+Too many route requests. Please wait a minute and retry.
+Could not compute two-wheeler routes right now.
+Google sign-in could not be confirmed. Try again.
+Sign-up took too long. Start again.
+That is a different Google account. Choose the one you use for My Bike.
+Sufi could not answer. Try again.
+Sufi could not answer that. Try asking in another way.
+Sufi is busy right now. Try again in a minute.
+Sufi is resting right now. Try again later.
+That was {#} questions today. Sufi is back tomorrow.
+That entry is no longer here.
+Type or say something first.
+Enter a valid date of birth.
+Enter a valid mobile number.
+Home
+Trips
+Reports
+Profile
+Pause
+Resume
+Add stop
+Save
+Cancel
+Retry
+GPS only (Meter off)
+Net earnings
+Set mileage
+Distance
+GPS good
+Weak GPS
+Location denied
+App updates
+Download on Wi-Fi only
+You are up to date
+AI Assistant
+Connected
+Expense analysis
+Mileage analysis
+Trip profitability
+Maintenance tips
+Always confirm AI-generated entries before saving.
+Monthly usage limit
+AI Model
+Export report
+Export Excel (.xlsx)
+Print / Save PDF (A4)
+All caught up
+Add your motorcycle
+Works with GPS only (broken meter), odometer, or both.
+Saving...
+Checking...
+Never
+Last checked
+Edit monthly limit
+Enter a value between 10 and 10000
+Enter a valid limit (10-10000)
+Est. petrol
+Add new bike
+Edit bike
+Bike name / nickname *
+Enter a bike name
+Distance mode
+GPS only
+Both
+Meter
+Meter off — no odometer reading required anywhere.
+Plate No. (optional)
+Tank size (L)
+Mileage (km/L)
+Petrol ₹/L
+Opening ODO (km)
+Virtual ODO baseline km (optional)
+Brand (optional)
+Save changes
+Save bike
+Bike added!
+Bike updated
+Save document
+Save reminder
+Ride interrupted — resume or finish
+Renew
+Service schedule
+Add your service due date or odometer km.
+Exact GPS coordinates, document numbers, and photos are omitted for privacy.
+Add paid job (Rapido / work)
+Amount is already final net payout
+Gross fare (₹)
+Net payout (₹)
+Fee / ded. (₹)
+Tips/extra (₹)
+Parking (₹)
+Toll (₹)
+Pickup km
+Paid km
+Return km
+Work duration (min)
+Save job
+Paid job saved!
+Offer calculator (preview only)
+Note (optional)
+Voice log (English / Marathi / Hindi)
+Microphone permission denied
+Listening... tap to stop
+Tap mic & speak (e.g. "2.5 L petrol at 105.40")
+Or type quick note here...
+Parsing...
+Fill form automatically
+Stop / Place name *
+Enter a place name
+Save stop
+Stop added
+Ask about your bike
+Where does my money go?
+Is my mileage healthy?
+Is my work worth it?
+What needs service next?
+Use Claude AI
+API key
+Not added
+Used this month
+{#} of {#}
+Keys can cost money, so choose your Google account once more.
+Google could not confirm it is you. Try again.
+Google key
+Claude key
+Create a key at console.cloud.google.com and switch on Routes, Places and Geocoding for it. One key is enough.
+Create a key at platform.claude.com. Claude bills you for each photo it reads.
+Key
+Paste
+Testing the key
+Test and save
+Key saved. It is working now.
+Remove this key?
+What it does in My Bike will stop working.
+Reads bills and documents, analyses costs
+Compares two-wheeler routes
+Finds places by name
+Turns addresses into map points
+Working
+Not working
+Only the route planner needs this. Trip tracking and maps work without any key.
+Without this key, petrol slips are still read on the phone, less reliably.
+{#} of {#} requests used this month.
+Add key
+Replace key
+Test now
+Remove key
+Invalid server response
+Signed out.
+{}. Switch bike
+Sufi settings
+Distance for each day of {}
+Turn off app lock
+Searching needs your Google key. Add it in Profile, API keys.
+Routes need your Google key. Add it in Profile, API keys.
+Service due and document expiry reminders
+Confirm installation in Android dialog.
+Install cancelled — verified APK is still ready.
+Installed — reopening new version...
+Downloaded APK failed SHA-256 / size check and was deleted.
+APK verification failed.
+Verified v{} ({}). Ready to install.
+Could not open Android installer.
+The Google key does not allow directions yet.
+Server update needed
+Your internet is fine. This page needs a newer My Bike server.
+{#} km/h
+{#} km/L
+{} KB
+{} MB
+Speed along the way, from {} to {} km/h
+{} kilometres per hour
+Recording ride
+Ride paused
+Rapido
+Other work
+Synced
+Offline
+Appearance
+Light
+Dark
+Sync now
+Maintenance
+Documents and service
+Add
+Remove
+Replace
+Delete
+My Bike backup
+Start ride
+Add fuel
+Confirm
+Enabled
+Speed
+Shortest
+Fastest
+Gallery
+Settings
+Full tank
+Voice entry
+Offer calculator
+Work
+Moving
+Purpose
+Unlock My Bike
+Saved on phone
+My profile
+Install
+Update
+Later
+Set home
+Set work
+today
+yesterday
+{#} stop
+{#} stops
+{} total
+km/h
+Sufi
+total
+average
+petrol
+{#} entries on this phone have not synced. They stay locked on this phone and are sent when you sign in here again.
+Show more trips
+It could not be saved on this phone.
+This entry cannot be read on this phone any more.
+Waiting to sync
+Remove this entry?
+It was never sent to your account. Once removed it cannot be brought back.
+Every entry is in your account.
+These are safe on this phone and are sent by themselves. Pull down to try now.
+Find double entries
+No double entries
+No two entries have the same day, amount and name.
+Added within a few minutes of each other, so probably saved twice.
+Perhaps two real entries.
+Nothing is removed by itself. Open an entry to look at it or delete it.
+Invalid request.
+This entry was already saved as something else.
+Sign out this phone?
+Signed out
+Sign out everywhere?
+Sign out everywhere
+Every phone is signed out at once, this one too. Entries that have not synced stay locked on their phones.
+Signed-in phones
+Do you not know one of them? Sign it out. It then shows nothing of your account any more.
+This phone
+Last used {}
+Paid jobs
+Backup
+It did not work. Check the space on the phone and the internet, then try again.
+Making the backup
+{#} of {#} photos
+Reading the backup
+Restore
+Restoring
+{#} photos could not be restored
+{#} records added
+Backup and restore
+The file is locked with a password you choose. Without it nobody can open the backup, and My Bike cannot help either.
+With photos and papers
+Make a backup
+You see what will be added first. Records that are already here are never changed or doubled.
+Choose a backup file
+{#} new of {#}
+Everything is already here
+Choose a password
+Password of the backup
+Password, at least 8 letters
+Password
+Password again
+Sufi works with Claude AI. Switch it on in Profile to talk to her.
+Reads bills and papers, answers as Sufi
+Let Claude AI help?
+To read bills and papers and to answer as Sufi, the photo or question and the records needed for it are sent to Claude, an AI service by Anthropic. Without it petrol slips are still read on this phone. You can change this in Profile.
+This is not a My Bike backup.
+This backup is from a newer My Bike. Update the app first.
+This backup is damaged or incomplete.
+The password is not right.
+Photo attached. Enter the expiry date yourself.
+Not all phones could be reached. Try again in a minute.
+Only photos and PDF files can be saved.
+That is too large.
+Too many requests. Please wait a minute.
+Too many wrong tries. Try again in 15 minutes.
+Not updated
+The server had a problem. {}
+Waiting
+The installation was cancelled. The update is ready whenever you like.
+Google Play Protect or another security app stopped the update. Read its message, then try again.
+Android took too long to check the update. Try again.
+This phone does not allow installing the update. Check the phone settings for installing apps.
+This update does not run on this phone.
+This update does not match the My Bike on this phone, so Android refused it.
+The downloaded file is damaged. Download it again.
+The download stopped. Check the internet and try again.
+Saved.
+Not up to date. {}
+Admin
+Seen
+Costs this month
+Enter the dollar rate in Costs and bills
+Whole month, about
+People
+Active
+On trial
+Paying
+Income and costs
+Costs and bills
+Prices, invoices, dollar rate
+Limits and warnings
+Payments
+Customers
+Plans and prices
+What each plan opens
+Free trial
+Behind the scenes
+Storage
+Health
+What was done here
+Confirmed by bills
+Estimated: {}
+₹ Rupees
+$ Dollars
+Dollar rate
+Most providers bill in dollars. Without a rate their costs cannot be added up in rupees.
+Not entered yet
+1 dollar = ₹{}
+Since {}
+Bills
+A bill takes the place of the estimate for its days. Enter the invoice, or paste several lines.
+From the provider itself
+Not final
+My Bike: {}%
+Add a bill
+Paste several bills
+Every month or year
+For example the Workers plan or the domain.
+Every year
+Every month
+Until {}
+End this cost?
+It stays in the months it was paid for.
+End today
+Add a regular cost
+Numbers from the providers
+Asked once every night. It needs a key for each, in API keys.
+Cloudflare usage
+Claude costs
+Not asked yet
+Complete until {}
+Ask now
+Up to date.
+List prices
+Read from the providers' own pages. A new price counts from its day on; the days before keep the old one.
+Google price list
+Everywhere else
+Free: {}
+Credit
+Refund
+Correction
+Rupees for 1 dollar
+Counts from
+What it is
+Currency
+Amount without tax
+Tax
+First day
+Last day
+My Bike's part of it, in %
+Bill number
+One bill on each line, in this order:
+Lines
+A line cannot be read.
+{} bills
+Remove this bill?
+Its days are estimated again. The removal is written down under What was done here.
+How often
+New price
+Cheaper in {} steps for more
+New price in dollars for 1,000
+Free units each month
+Where it is written
+Not set
+Megabytes
+Rupees
+Enter 0 for no limit.
+Not known
+Percent
+It is in your contract with Cashfree.
+Stopped until next month
+Set its limit first
+Spending limits
+You are warned at {} percent, here and by email.
+Each month
+Each day
+Claude AI, each month
+Google Maps, each month
+Warn at
+Percent, with commas
+Stop at 100%
+Only what costs money for every use stops, until the month is over. Trips, records and signing in always go on. A provider can still bill a little more, because some of it is counted late.
+Sufi and photo reading
+Map search and routes
+For each person
+You yourself are not held back.
+AI questions a day
+How many
+Map searches a day
+Fees of the payment company
+Used to estimate them until each payment's own fee is known.
+Fee
+Tax on the fee
+Export
+Costs
+Only estimated
+Given back
+Payment fees
+Profit, estimated
+Not yet
+Profit, confirmed
+Margin
+The payment fee is not known yet. Enter it in Limits and warnings.
+Cost per active person
+Cost per paying person
+Used, but without a price
+These are not in the sums. Add a price for them.
+Costs by service
+By service
+Profit
+New people
+Joined
+First payment
+Claude tokens
+Read
+Written
+From the cache
+Google Maps requests
+Routes
+Places
+Addresses
+Records
+Photos and routes
+Cost per person
+Billed
+We had estimated
+Difference
+For other projects
+On the same bill, not counted here
+Asked the provider
+What was used
+Free units are for the whole month and for everything on the same account.
+Free left: {}
+Measured by the provider
+No price
+Trial
+Payment failed
+Stopped, runs out
+Starts later
+Waiting for the bank
+Not set up
+Ended
+Name or email
+Nobody found
+Page {}
+Why
+Person
+Paused since {}
+Left over, about
+Account
+Confirmed
+Not confirmed
+Last here
+Plan
+No plan
+Given by you
+Test
+Trial ends
+Runs until
+Paid
+Not used
+Allowed again
+Used
+What you can do
+Everything is written down with your reason.
+Give a plan for free
+Add days
+Days
+Allow another free trial
+Stop the plan
+AutoPay ends, so nothing more is charged. What is paid for can still be used.
+Open the account
+Pause the account
+They cannot use My Bike until you open it again. Nothing is deleted. Payments go on until you stop the plan.
+What was done
+Basic
+Plus
+Premium
+Give
+Did not go through
+Check of the UPI account, given back
+{} given back
+Give money back
+It goes back to the account it came from. At most {}.
+Give back
+On its way.
+Account paused
+Account opened
+Plan given for free
+Days added
+Another trial allowed
+Plan stopped
+Money given back
+Giving money back was refused
+Plan changed
+Price entered
+Price withdrawn
+Provider price entered
+Dollar rate entered
+Regular cost added
+Regular cost ended
+Bill added
+Bill removed
+Unused files removed
+What plans open was changed
+Sale of plans changed
+Free trial changed
+Limits for each person changed
+Spending limits changed
+Billing settings changed
+Sale
+First add your Cashfree keys in API keys.
+Test keys: only you see the plans, and no money is taken.
+Live keys: payments are real.
+Prices entered
+Sell plans to everyone
+Works with live keys only
+Plans decide what is open
+Off: everyone has everything, as until now
+Let plans decide?
+From now on people without a plan have only what the table gives them. Their records stay readable. You can switch it off again at any time.
+Switch on
+Days of grace after a failed payment
+Days of grace
+A new price is for new customers. Whoever pays already keeps the price they agreed to.
+One person
+{} people
+Not published
+Edit plan
+Description
+What is good about it, one on each line
+Price in rupees
+Normal price
+Offer
+Last day of the offer
+Prices until now
+Withdrawn
+Withdraw
+Enter
+Offer until {}
+Without
+Tap a mark to switch it, and a number to limit how much. The server keeps to this at once.
+Plans do not decide yet, so this table has no effect. Tap a mark to switch it, and a number to limit how much.
+What
+Premium always has everything; only how much can be limited. Reading, correcting and deleting one's own records is always possible.
+Enter 0 for as much as they like.
+A trial begins only after the bank confirms UPI AutoPay. Everyone can have one, once. The first payment comes when it ends.
+Offer a free trial
+How long
+{} days
+With these plans
+What is open during a trial
+Limits for the trial are below.
+The same as in the plan that was chosen.
+Smaller limits during the trial
+Failed
+No payments yet
+They appear here as soon as someone pays.
+Refused
+Messages from Cashfree
+Each one only says that it is time to look; what counts is what Cashfree answers when asked.
+Geocoding
+Server
+Accounts database
+Answers in {} ms
+Photo storage
+Not reachable
+Budgets last looked at
+Nightly check
+{} plans checked, {} reminders sent
+Version
+Database version
+Keys
+Switched off
+AutoPay not confirmed by the bank yet
+Money on its way back
+Tied to your Google account for good. Nobody else can become it.
+You are the Super Admin since
+Every change to plans, prices, people and bills is written down here and cannot be removed.
+Bike photos
+Profile photos
+Meter photos
+GPS points
+Its account is gone
+Sent, but never saved
+No entry uses it
+Looking
+{} files looked at
+Other files
+Everything together
+{} files of {} people
+This month
+Cost this month, estimated
+Where it is
+The free room is for everything on the same Cloudflare account.
+Records of everyone
+Photos, papers and GPS
+Accounts and payments
+Growth
+What it is, by kind
+By person
+{} files
+Files that nothing uses
+Nothing is removed by itself. Before a file is removed the server looks once more whether an entry uses it.
+Look for them
+Choose none
+Choose all
+Remove {} files?
+They cannot be brought back.
+Removed.
+Remove {} files
+Takes payments for plans by UPI AutoPay
+In the Cashfree dashboard: Payment Gateway, Developers, API Keys. Begin with test keys. There, also enter this address for webhooks:
+Client ID
+Secret key
+Measures requests, rows and storage of My Bike
+Make an API token at dash.cloudflare.com with only "Account Analytics: Read". The account ID is on the same page.
+Account ID
+API token
+Reads what Claude really charged
+Make an Admin key at platform.claude.com. If other projects use the same account, give My Bike its own workspace and enter its ID.
+Admin key
+Workspace ID, if there is one
+Live
+Live keys take real money from customers.
+Test keys never take money.
+Payments and real costs
+Switched on
+Off: nobody can use it, and it costs nothing. The key stays.
+The key that shows maps on the phone is part of the app and only works in it. It is changed with a new version, not here.
+1 month
+1 year
+{} months
+every month
+every year
+every {} months
+Your plan has {#} {}.
+{} is not part of your plan.
+Everything you have recorded stays yours, with or without a plan.
+Compare plans
+On
+Waiting for your bank
+Paused in your UPI app
+On hold
+Stopped
+Stop AutoPay?
+Nothing will be charged. Your trial goes on until {}.
+Nothing more will be charged. Your plan goes on until {}.
+Stop AutoPay
+AutoPay is stopped.
+Free trial, {} days left
+The last payment did not go through
+Ends on {}
+Test payment, no money is taken
+Next payment
+My plan
+No plan yet
+What you have recorded stays yours. A plan opens the rest.
+Everything in My Bike is open for you right now.
+On its way
+Approve it in your UPI app. Nothing is active until your bank confirms it.
+Starts on {}
+Check now
+You can also pause or stop it in your UPI app. My Bike never asks for your UPI PIN.
+UPI AutoPay
+AutoPay
+Left for you
+{#} of {#} {}
+Start a free trial
+Renew or change plan
+Change plan
+Your bank has not confirmed it yet.
+AutoPay was not set up.
+Your plan is ready.
+Your plan is ready
+Your plan
+Not offered for this length.
+Offer until {}. Normally {}. You keep the price you start with.
+Try {} days free
+Choose
+Test mode: only you see this page, and no money is taken.
+What is different
+Payments are made by UPI AutoPay through Cashfree. You are told before each one and can stop at any time.
+No
+Your free trial has started
+AutoPay is set up
+AutoPay was not set up
+You can see and stop it in Profile, My plan.
+Nothing was charged. You can try again.
+Approve it in your UPI app and come back. Nothing is active until your bank confirms it.
+{} days free
+From the moment your bank confirms AutoPay.
+Today {}
+Your bank checks the account with it. It is given back.
+Your first payment.
+{} days on top
+For what is left of your present plan.
+Your present plan stays until then.
+Before every payment
+You are told at least a day before. Stop it any time in My plan or in your UPI app.
+I agree to these payments by UPI AutoPay until I stop them.
+Go to my UPI app
+You approve it with your UPI PIN in your own UPI app. My Bike never sees or asks for it.
+Your first payment, then
+The next payment, then
+Try it free
+None
+Only you see this.
+Costs, plans, people and keys
+This can cost money or concern others, so choose your Google account once more.
+Nothing to show for these days yet
+Show the chart
+Show as a table
+This
+1 bike
+bikes
+documents
+searches a day
+a day
+questions a day
+a month
+Finding a route
+Directions while riding
+Trip recording
+Trip history
+Service reminders
+Satellite map
+3D map
+AI analysis
+Reading bills
+Reading documents
+Room for photos
+PDF reports
+Excel reports
+Sharing data
+Expenses
+Bikes
+Email and codes
+Payment gateway
+Domain
+Sufi questions
+Bills and papers read
+Voice entries
+AI analyses
+Maps opened (free)
+Workers requests
+Workers CPU time
+Durable Object requests
+Durable Object duration
+Durable Object rows read
+Durable Object rows written
+Durable Object storage
+D1 rows read
+D1 rows written
+D1 storage
+R2 storage
+R2 writes (Class A)
+R2 reads (Class B)
+Emails sent
+Routes API, two-wheeler
+Places text search
+Places nearby search
+Claude input, {}
+Claude output, {}
+Claude cache written, {}
+Claude cache read, {}
+requests
+rows
+operations
+emails
+destinations
+tokens
+{}: {} of {} ({}%)
+Google Maps this month
+Claude AI this month
+Today costs far more than usual: {}
+This account is paused. Write to My Bike to open it again.
+Sufi and photo reading are paused until next month.
+Map search is paused until next month. Trips are recorded as always.
+That was the most map searches for today. They are back tomorrow.
+This plan is not available right now.
+The price has just changed. Look at it again.
+Add your mobile number in My details first.
+Plans cannot be bought yet.
+The payment page could not be opened. Try again.
+Payments cannot be reached right now. Try again.
+Clear
+{#} questions a day
+{#} searches a day
+{#} a day
+{#} a month
+{#} documents
+{#} requests
+{#} rows
+{#} operations
+{#} emails
+{#} destinations
+{#} tokens
+India
+{} of {} ({}%)
+{} GB
+Cashfree test
+To try everything out. Only you see it, and no money moves.
+In the Cashfree dashboard, switch to Test, then: Payment Gateway, Developers, API Keys. There, also enter this address for webhooks:
+In the Cashfree dashboard: Payment Gateway, Developers, API Keys. There, also enter this address for webhooks:
+Off: nobody can use it, and it costs nothing. The key stays. With Cashfree off nobody can buy a plan; AutoPay that is running goes on.
+Other AutoPay
+Nothing more will be charged.
+Something has changed since. Look at it again.
+People still pay with this key. Switch it off instead.
+Confirm with your Google account.
+Asked to stop. Look again in a few minutes.
+Asked to stop the plan
+Skip
+Open it
+Updates run by themselves in one popup, with live progress
+The number on the bell goes away once you have read the alerts
+A backup file with your photos, locked with your own password
+See your signed-in phones and sign them out
+Admin: costs, income, people, plans and keys
+Service and papers that are due show up here. The number counts only what you have not read, and goes away once you open it.
+Your page
+Your details, your bike and all settings are here. Tap it.
+See every phone that uses your account, and sign one out from here, also when it is lost.
+Press Update once and My Bike does the rest. The popup shows the download and the installation live.
+Finds bills and petrol that were saved twice, so that you can remove them.
+Puts all records and photos in one file, locked with your password. You can bring them back on any phone.
+Only you see this. Tap it to see what My Bike costs and earns.
+What Cloudflare, Google Maps and Claude cost day by day, and what is left over.
+Enter the dollar rate here first. Costs in dollars are then counted in rupees.
+Set the most you want to spend. You are warned in time, and what costs money can be stopped.
+Everyone who uses My Bike, with their plan, their use and what they cost.
+Enter your own prices for Basic, Plus and Premium. Nothing is sold until you switch it on.
+The keys of Google, Claude and Cashfree are kept here, locked. Nobody else sees them.
+You can open this guide again here whenever you like.
+What is new in My Bike {}
+Show me where
+Install now
+Show progress
+It goes on when your trip has ended.
+My Bike is updated
+Tap to open it and see what is new.
+You can close this and carry on. It goes on by itself.
+If Android asks, press Update. My Bike then closes for a moment and tells you when it is ready.
+Installs in {} seconds. My Bike closes for a moment.
+Everything is ready. My Bike closes for a moment.
+Allow My Bike to install its own updates. This is needed only once. Switch it on and come back; the update then starts by itself.
+Open the setting
+You are on mobile data. The update is {}.
+Use mobile data
+Wait for Wi-Fi
+Updating My Bike
+Downloading
+Installing
+Ready to install
+Download
+{} of {}
+Share My Bike
+My Bike: petrol, trips, service and papers of your bike in one app.
+The app file could not be read. Share the link.
+Send the link
+The download starts by itself when it is opened, and the page shows how to install.
+Send the app itself
+With Quick Share to a phone next to you, or as a file. No download from the internet.
+Send a friend the link: the download starts by itself. Or send the app itself to a phone next to you.
+Share My Bike with a link that downloads by itself
+A clear map during a trip, with petrol, food, hospitals and help one tap away
+Waiting for GPS. Try again in a moment.
+Nothing found near you.
+Help
+Food
+Hospital
+Garage
+Police
+{} km to {}
+{} km left, there at {}
+{} km in {}
+{} on the way
+Show less
+Show more
+km so far
+Voice on
+Voice off
+Skip the stop
+Stop directions
+Look in Google Maps
+Open now
+Closed now
+Stop there first
+Go there
+Call
+{} ahead
+{} to the right
+{} behind you
+{} to the left
+This phone cannot call. The number is {}.
+Call 112
+Police, fire and ambulance
+Call 108
+Ambulance
+Send where I am
+Choose who gets it. You can add an emergency contact in your profile.
+As a message to your emergency contact
+As a message to {}
+Call your emergency contact
+Call {}
+Nearest hospital
+Shown on the map
+Nearest police station
+Puncture or breakdown
+Garages near you
+Nothing is called or sent until you press it yourself.
+I need help. I am here:
+Finish
+Share vehicle
+You see on the map where the vehicle is and how far it went. It does not start without location.
+Only you can end the trip. The link is over then.
+Who takes it (you can leave this empty)
+Take the link back?
+It cannot be used any more.
+Take back
+Send again
+The link has not been used yet
+{} has not started yet
+The link works until {}
+{} km. The link stops working, and the location of the other phone is no longer sent.
+No internet on this phone
+{} has switched location off
+{} has closed the page
+Looking for the vehicle
+No news from {} for {}
+{} has the vehicle
+{} has the vehicle now. End that trip first.
+{} has this vehicle now. End that trip first.
+A trip is still open on this vehicle. End it first.
+The trip has already started. End it instead.
+Someone else
+km of petrol left
+{} km of it was ridden without location, counted in a straight line.
+Give it to someone and see where it is
+The last trip took {} L for {} km
+{} on the way, petrol for {} km
+Petrol left now
+Before this trip it was enough for {} km
+{} L, {} km
+Ridden by
+Without location
+Counted in a straight line; it can be more
+Share your vehicle with a link: see on the map where it is, and only you end the trip
+The petrol that is left goes down during the trip and after every trip
+Petrol filled into a nearly full tank is now counted correctly
+Admin: also on the computer, as My Bike Studio
+Petrol left
+How far the petrol in the tank should last. It goes down while you ride, and below it you see what the last trip took.
+All of this is on the computer too. Open studio.oneclicksolution.online there and sign in with the same Google account.
+Open this link, tap Start and ride. {} is followed until you bring it back.
+They open the link and start the trip, in their browser or in My Bike. They do not have to sign in.
+With My Bike on their phone it goes on when the phone is locked. A browser stops then. The link works for one trip and must be started within a day.
+A shared vehicle is followed with the phone locked too, when that phone has My Bike
+Someone takes your bike? Send them a link. They start the trip in My Bike or in their browser, you see it live here, and only you can end it.
+The owner
+{} can see this trip
+Trip on a shared vehicle
+This trip needs the location of your phone all the time.
+This trip needs the location of your phone all the time. {} sees that it is off.
+The trip has ended
+Your location is no longer sent.
+Thank you. Your location is no longer sent.
+This link no longer works
+It was used already, taken back or too old. Ask the owner for a new one.
+This trip is already running on another phone.
+{} has to end another trip on this vehicle first.
+Your location was not found. Go into the open and try again.
+That did not work. Try again.
+{} lends you {}
+The trip starts when you tap Start. Ride wherever you need to go.
+Until {} ends the trip, {} sees where the vehicle is, its route, distance and speed.
+You can lock the phone and use other apps. The trip goes on.
+Your name
+Go on with the trip here
+Start the trip
+No internet. It is sent when it is back.
+Looking for GPS
+since the start
+You can lock the phone
+The trip goes on in the background. {} ends it when you bring the vehicle back.
+The app opens with a short ride through the town to your pin
+Forgot to start the trip?
+Forgot to start?
+Enter the km, petrol is worked out
+Forgot to start
+Phone was off
+Shopping
+Enter how many kilometres it was.
+Trip saved
+Trip saved: {} km, {} petrol
+Enter how far it was. The rest is worked out for you.
+Left after
+Petrol is worked out once the mileage of your vehicle is known.
+At {} km a litre
+At {} km a litre and {} per litre
+Remark (optional)
+Remark
+When
+Today, just now
+Save trip
+Slide to start
+Share
+Say the place
+Open the way
+You are here
+{} km away
+Near me
+Entered by hand, because the trip was not started in the app.
+"Where to?" finds a place from two letters, by voice too, with Home, Work and petrol beside it
+Forgot to start a trip? Enter only the km: petrol and cost are worked out for you
+Share stands beside the slider
+Your page is at the top now: tap your photo beside the alerts
+The heading stays in its place while you scroll
+Rode without starting the trip? Tap here and enter the km. Petrol and cost are worked out, and you can add a remark.
+Type two letters or say the place, and it is found. Home, Work and the nearest petrol are one tap away.
+It is up here now. Your details, your bike and all settings are in it, as before. Tap it.
+Take me to my bike
+Your bike is {} away
+Saved: it is here
+Remark saved
+Finding GPS. Try again in a moment.
+Floor, pillar or gate
+Not known where your bike is
+After a trip its place is kept here by itself. You can also say it now.
+The bike stands here now
+You are beside it
+in a straight line
+Walk there with Google Maps
+Where the bike stands
+{} is probably due soon
+{} ends today
+{} ends tomorrow
+{} ends in {#} days
+{} is due today
+{} is due in {#} days
+Open My Bike to see it.
+Petrol budget
+My Bike tells you when four fifths of it are used, and when it is over.
+Petrol for a month
+{} used this month
+Enter an amount for a month.
+Budget saved
+Budget removed
+Remove the budget
+Change the budget
+Set a petrol budget
+Petrol: {} of {} used
+{} of {} used
+{} over {}
+Mileage is down
+{} km/L instead of {}
+What to look at
+The last full tank gave {} km a litre. Usually it is {}. Look at these, the easiest first:
+Air in the tyres
+Soft tyres take the most petrol
+Air filter
+Clean it, or change it when it is dark
+Chain
+Clean, oiled, neither tight nor loose
+Brakes
+The wheel should turn freely by hand
+Spark plug and engine oil
+At the garage, with the next service
+Much city traffic, a passenger or a different pump can also be the reason. If the next tank is as low, go to the garage.
+Say where the bike is.
+What your work really left
+On 1 day no work trip was recorded. Its petrol is not taken off.
+On {#} days no work trip was recorded. Their petrol is not taken off.
+Real profit
+an hour
+a km
+Petrol on work trips
+Wear of the bike
+From what service has cost so far
+Toll, parking and other
+Morning, 5 to 11
+Afternoon, 11 to 4
+Evening, 4 to 9
+Night, 9 to 5
+Pays best for you
+{} an hour
+My bike
+Auto
+Bus
+Train
+Taxi
+Other vehicle
+On foot
+How much did you pay?
+Saved as a trip of your bike
+Saved in your travel history
+Fare
+How did you go?
+{} more after this
+Not a journey
+Travel history
+Bike, auto, bus: your whole day
+Follow your journeys?
+My Bike notices when you travel, also while it is closed, and asks afterwards how you went. GPS runs only while you are on the way, and a notification always shows it. Only you see your history, and you can delete any of it. Android will ask for location "all the time" and for physical activity.
+My Bike follows your journeys now
+This trip belongs to another vehicle. Switch to it to open the trip.
+Add a journey
+Edit the journey
+Delete the whole history?
+All journeys without your bike are deleted, of every month. Trips of your bike stay. This cannot be undone.
+History deleted
+The way is kept for 60 days. After that one line stays for each journey: the day, from, to, how you went and what it cost.
+Follow my journeys
+Asks you after each one
+Off. Nothing is followed.
+Not today
+Goes on by itself tomorrow
+This phone stopped My Bike
+Allow it to run without battery limits, otherwise journeys are missed.
+No journeys this month
+Switch it on above, or add one yourself with the plus.
+Fares paid
+Petrol of your bike
+Delete the whole history
+Delete this journey?
+It is taken out of your history for good.
+Delete this journey
+Journey
+Location is not allowed for My Bike.
+My Bike may not notice when you move.
+Choose "Allow all the time" for location, otherwise nothing is followed while My Bike is closed.
+This phone cannot notice journeys by itself.
+Following this journey
+My Bike asks afterwards how you went.
+I am there
+Choose how you went.
+Check the time.
+Choose a day.
+This journey is no longer there.
+Travel history: My Bike notices a journey and asks how you went, bike or auto, and what you paid. You switch it on yourself
+After a trip it keeps where your bike stands and leads you back to it
+PUC, insurance and service are reminded of while My Bike is closed too
+A petrol budget for the month, and a word when the mileage drops
+Reports show what your work really left, and the hours that pay best
+Enter what petrol may cost in a month. My Bike tells you before it is used up.
+Bike, auto, bus: your whole day in one list. Open it and switch on "Follow my journeys". It is off until you do.
+Widget for the home screen
+Hold an empty place on your home screen, choose Widgets, then My Bike.
+km left
+{} L in the tank
+{} km today
+Who else uses it, each with their own account
+Someone uses it often?
+Give them a link of their own that stays good
+Everyone who uses {} gets a link of their own. With it they start and end their trips and enter petrol they paid for. Each has their own account.
+Petrol used {}
+Petrol paid
+Nothing is open
+You owe {} {}
+{} owes you {}
+Add a person
+Add and send the link
+While they are on a trip you see on the map where the vehicle is. Whoever has the link can use it, so send it only to them.
+This is your own link for {}. Keep it. Open it to start and end your trips.
+{} gave me money
+I gave {} money
+Make a new link?
+The old link stops working at once. The account of {} stays.
+New link
+Make a new link
+Send the link again
+Remove {}?
+Remove {}
+The link stops working and the account goes away. The trips stay in your records.
+Everything so far
+Paid for petrol
+You gave
+Gave you
+You got
+Got from you
+Amount (₹)
+{} lets you use it, {}. This link stays yours.
+I paid for petrol
+While you ride, {} sees where the vehicle is, its route, distance and speed.
+The trip goes on in the background. End it here when you are back.
+Litres, if you know them
+Enter an amount.
+Enter the litres too.
+Enter a name.
+{} is there already.
+A vehicle can have {} people.
+{} is on a trip now. End it first.
+Help after a crash
+Your family is called and gets the place
+If your phone feels a hard knock during a trip, and then you and the vehicle do not move, it rings for 30 seconds and asks whether you are all right.
+If you do not answer, it calls the first person here and sends the place by e-mail to all of them.
+During every trip that My Bike records
+This phone cannot feel a hard knock
+It has no sensor for it, so this cannot work here.
+My Bike may not call yet
+Without it only the e-mail is sent. Tap to allow.
+Show it over the lock screen
+Android asks for this separately. Tap to allow.
+Who is called first
+Second person
+Third person
+Phone number
+E-mail address
+Another person
+It is off now.
+Saved. My Bike watches over you on every trip now.
+The test e-mail is on its way. Ask whether it arrived.
+Not every e-mail could be sent. Check the addresses.
+The e-mail could not be sent.
+Try it
+The phone rings and counts down. Nobody is called.
+Send a test e-mail
+So that they know it, and it is not in spam
+It can miss a crash, or ask when nothing has happened. It does not call an ambulance: for that call 112.
+Are you all right?
+Help is called in {} seconds
+Then your family is called and gets the place.
+Only a test. Nobody is called.
+Telling your family
+Your family has been told
+Tap here if you are fine.
+It works
+After a real crash your family would have been called now.
+I am fine
+Call for help now
+Enter a phone number or an e-mail address for {}.
+The phone number of {} is not right.
+The e-mail address of {} is not right.
+You
+After this one updates are small: only what changed is downloaded
+Several people on one vehicle: everyone starts and ends their own trips and has their own account
+Help after a crash: the phone asks whether you are all right, then calls your family and sends them the place
+A widget for the home screen of your phone: how far the petrol lasts, and a trip with one tap
+Give everyone who uses your bike a link of their own. You see what each has used and paid.
+Enter whom to call. It is off until you do. "Try it" shows what happens, and nobody is called.
+What is new is on your page. Tap it.

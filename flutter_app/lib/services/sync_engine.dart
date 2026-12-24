@@ -1,136 +1,378 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math';
 import 'package:flutter/foundation.dart';
-import 'package:uuid/uuid.dart';
+import 'package:path_provider/path_provider.dart';
 import '../api_client.dart';
 import '../data/local_db.dart';
+import 'vault.dart';
 
-/// Dependency-ordered transactional outbox processor with idempotency keys,
-/// bounded exponential backoff, and truthful sync status reporting.
+/// A photo that still has to be uploaded. In the entry it stands as `file:id`
+/// until the server has given it a name.
+class PendingFile {
+  final String id;
+  final String path;
+  final String category;
+  final String? bikeId;
+  const PendingFile(this.id, this.path, this.category, this.bikeId);
+
+  String get token => 'file:$id';
+  Map<String, dynamic> toJson() =>
+      {'id': id, 'path': path, 'category': category, 'bike_id': bikeId};
+  static PendingFile fromJson(Map j) => PendingFile('${j['id']}',
+      '${j['path']}', '${j['category']}', j['bike_id']?.toString());
+}
+
+/// What became of an entry.
+class Outcome {
+  /// The server has it.
+  final bool sent;
+
+  /// It is in this phone's database and will be sent later.
+  final bool kept;
+  final Map<String, dynamic> data;
+  final String error;
+  final int lostPhotos;
+  const Outcome(
+      {this.sent = false,
+      this.kept = false,
+      this.data = const {},
+      this.error = '',
+      this.lostPhotos = 0});
+  bool get ok => sent || kept;
+}
+
+/// Sends every entry exactly once. An entry is first written to the phone's
+/// database under one lasting id, then sent with that id until the server has
+/// answered, also after the app or the phone was switched off in between.
 class SyncEngine extends ChangeNotifier {
   final BikeApi api;
-  static const _uuid = Uuid();
-  bool _syncing = false;
+
+  /// Whose entries these are. A new engine is made for every sign-in.
+  final String owner = LocalDb.owner;
   int pendingCount = 0;
   int attentionCount = 0;
-  String lastStatusText = 'Saved on phone';
+  bool _again = false;
+  final Set<String> _busy = {};
+  final Set<String> _held = {};
 
   SyncEngine(this.api);
 
-  bool get isSyncing => _syncing;
+  bool get isSyncing => _running != null;
+  bool get _mine => LocalDb.owner == owner;
 
   Future<void> refreshCounts() async {
-    pendingCount = await LocalDb.pendingCount();
-    attentionCount = await LocalDb.attentionCount();
+    pendingCount = await LocalDb.pendingCount(owner);
+    attentionCount = await LocalDb.attentionCount(owner);
     notifyListeners();
   }
 
-  Future<String> enqueue({
-    required String entityType,
+  /// The row for an entry, ready to be saved together with something else.
+  static Future<Map<String, Object?>> row({
+    required String id,
+    required String type,
     String? entityId,
-    required String method,
+    String method = 'POST',
     required String path,
-    Map<String, dynamic>? body,
-    String? dependsOn,
+    required Map<String, dynamic> body,
+    List<PendingFile> files = const [],
+  }) async =>
+      {
+        'id': id,
+        'owner_id': LocalDb.owner,
+        'entity_type': type,
+        'entity_id': entityId,
+        'method': method,
+        'path': path,
+        'body_json': await Vault.seal(jsonEncode(body)),
+        'files_json': files.isEmpty
+            ? null
+            : jsonEncode([for (final f in files) f.toJson()]),
+        'idem_key': id,
+        'status': 'pending',
+        'attempts': 0,
+        'created_at': DateTime.now().toUtc().toIso8601String(),
+      };
+
+  /// Saves an entry on the phone and sends it. A refused one is not kept, so
+  /// that it can be corrected and sent again under the same id.
+  Future<Outcome> submit({
+    required String id,
+    required String type,
+    String method = 'POST',
+    required String path,
+    required Map<String, dynamic> body,
+    List<PendingFile> files = const [],
   }) async {
-    final id = 'mut_${_uuid.v4()}';
-    await LocalDb.enqueueMutation(
-      id: id,
-      entityType: entityType,
-      entityId: entityId,
-      method: method,
-      path: path,
-      body: body,
-      idemKey: id,
-      dependsOn: dependsOn,
-    );
+    try {
+      final own = [for (final f in files) await _adopt(f)];
+      await LocalDb.putMutation(await row(
+          id: id,
+          type: type,
+          method: method,
+          path: path,
+          body: body,
+          files: own));
+    } catch (_) {
+      return const Outcome(error: 'It could not be saved on this phone.');
+    }
+    final out = await sendNow(id, refusable: true);
     await refreshCounts();
-    return id;
+    return out;
   }
 
+  /// Sends one saved entry at once.
+  Future<Outcome> sendNow(String id, {bool refusable = false}) async {
+    release(id);
+    final item = await LocalDb.mutation(id);
+    // Another round has just sent it.
+    if (item == null) return const Outcome(sent: true);
+    if (await _mustWait(item)) {
+      unawaited(flush());
+      return const Outcome(kept: true);
+    }
+    return _send(item, refusable: refusable);
+  }
+
+  /// Keeps the background from sending [id] while its form is being finished.
+  void hold(String id) => _held.add(id);
+  void release(String id) => _held.remove(id);
+
+  /// Adds to an entry that has not been sent yet.
+  Future<void> amend(String id, Map<String, dynamic> more) async {
+    final item = await LocalDb.mutation(id);
+    final body = item == null ? null : await _bodyOf(item);
+    if (body == null) return;
+    await LocalDb.updateMutation(id, {
+      'body_json': await Vault.seal(jsonEncode({...body, ...more}))
+    });
+  }
+
+  /// Everything that waits, oldest first, for the person to look at.
+  Future<List<({String id, String type, String at, String? problem, Map body})>>
+      waiting() async => [
+            for (final m in await LocalDb.mutations(owner))
+              (
+                id: '${m['id']}',
+                type: '${m['entity_type']}',
+                at: '${m['created_at']}',
+                problem: m['status'] == 'needs_attention'
+                    ? '${m['last_error'] ?? ''}'
+                    : null,
+                body: await _bodyOf(m) ?? const {},
+              )
+          ];
+
+  /// Only when the person says so.
+  Future<void> discard(String id) async {
+    final item = await LocalDb.mutation(id);
+    if (item != null) await _done(item);
+    await refreshCounts();
+  }
+
+  /// Ends when everything that can be sent now has been.
   Future<void> flush({bool force = false}) async {
-    if (_syncing) return;
-    _syncing = true;
+    if (!_mine) return;
+    if (_running != null) {
+      _again = true;
+      _force = _force || force;
+      return _running;
+    }
+    _force = force;
+    await (_running = _flush());
+  }
+
+  Future<void>? _running;
+  bool _force = false;
+
+  Future<void> _flush() async {
     notifyListeners();
     try {
-      if (force) await LocalDb.resetFailedMutations();
-      final queue = await LocalDb.pendingMutations(limit: 40);
-      final now = DateTime.now().toUtc();
-      for (final item in queue) {
-        final nextStr = item['next_retry_at']?.toString();
-        if (!force && nextStr != null) {
-          final next = DateTime.tryParse(nextStr);
-          if (next != null && next.isAfter(now)) continue;
-        }
-
-        final id = item['id'].toString();
-        final method = item['method'].toString();
-        var path = item['path'].toString();
-        final rawBody = item['body_json']?.toString();
-        final body = rawBody != null
-            ? (jsonDecode(rawBody) as Map<String, dynamic>)
-            : null;
-        final idemKey = item['idem_key']?.toString() ?? id;
-
-        // If a ride_close or job mutation references a local_id without server_id, resolve it.
-        if (path.contains('{{RIDE_ID:')) {
-          final match = RegExp(r'\{\{RIDE_ID:([^}]+)\}\}').firstMatch(path);
-          if (match != null) {
-            final localId = match.group(1)!;
-            final locals = await LocalDb.listLocalRides(limit: 100);
-            final row =
-                locals.where((r) => r['local_id'] == localId).firstOrNull;
-            final serverId = row?['server_id']?.toString();
-            if (serverId == null || serverId.isEmpty) {
-              continue; // wait for ride start sync first
-            }
-            path = path.replaceAll(match.group(0)!, serverId);
-          }
-        }
-
-        final res = await api.send(method, path, body: body, idemKey: idemKey);
-        if (res.ok) {
-          if (item['entity_type'] == 'ride_start' &&
-              item['entity_id'] != null) {
-            final serverId = res.data['ride']?['id']?.toString();
-            if (serverId != null) {
-              await LocalDb.updateLocalRide(item['entity_id'].toString(), {
-                'server_id': serverId,
-                'sync_status': 'synced',
-              });
-            }
-          } else if (item['entity_type'] == 'ride_close' &&
-              item['entity_id'] != null) {
-            await LocalDb.updateLocalRide(
-                item['entity_id'].toString(), {'sync_status': 'synced'});
-          }
-          await LocalDb.markMutationDone(id);
-        } else if (res.isOffline) {
-          final attempts = ((item['attempts'] as int?) ?? 0) + 1;
-          final delaySec = min(900, 15 * pow(2, min(attempts, 6)).toInt());
-          await LocalDb.markMutationRetry(
-              id, attempts, res.error, now.add(Duration(seconds: delaySec)));
-          break; // offline — stop draining further items
-        } else if (res.isConflict ||
-            res.status == 422 ||
-            res.status == 400 ||
-            res.status == 409) {
-          final attempts = ((item['attempts'] as int?) ?? 0) + 1;
-          await LocalDb.markMutationRetry(
-              id, attempts, res.error, now.add(const Duration(hours: 1)),
-              terminal: true);
-        } else {
-          final attempts = ((item['attempts'] as int?) ?? 0) + 1;
-          final terminal = attempts >= 8;
-          final delaySec = min(1800, 20 * pow(2, min(attempts, 6)).toInt());
-          await LocalDb.markMutationRetry(
-              id, attempts, res.error, now.add(Duration(seconds: delaySec)),
-              terminal: terminal);
-        }
-      }
+      do {
+        _again = false;
+        final all = _force;
+        _force = false;
+        if (all) await LocalDb.resetFailedMutations(owner);
+        await _round(all);
+      } while (_again && _mine);
     } finally {
-      _syncing = false;
+      _running = null;
       await refreshCounts();
     }
+  }
+
+  Future<void> _round(bool force) async {
+    for (final m in await LocalDb.mutations(owner)) {
+      if (!_mine) return;
+      final id = '${m['id']}';
+      if (m['status'] == 'needs_attention' || _held.contains(id)) continue;
+      final next = DateTime.tryParse('${m['next_retry_at']}');
+      if (!force && next != null && next.isAfter(DateTime.now())) continue;
+      // As it is now: an earlier one may have changed it.
+      final item = await LocalDb.mutation(id);
+      if (item == null || await _mustWait(item)) continue;
+      final r = await _send(item);
+      if (r.kept && _stopped) return;
+    }
+  }
+
+  /// The server cannot be reached or does not know this person any more.
+  bool _stopped = false;
+
+  static final _localRide = RegExp(r'\{\{RIDE_ID:([^}]+)\}\}');
+
+  /// Trips go in the order they were made: a late start would otherwise close
+  /// the trip that came after it.
+  Future<bool> _mustWait(Map item) async =>
+      '${item['entity_type']}'.startsWith('ride_') &&
+      await LocalDb.hasEarlierTrip(owner, item);
+
+  Future<Map<String, dynamic>?> _bodyOf(Map item) async {
+    final text = item['body_json'] as String?;
+    if (text == null) return {};
+    final open = await Vault.open(text);
+    return open == null ? null : jsonDecode(open) as Map<String, dynamic>;
+  }
+
+  Future<Outcome> _send(Map<String, dynamic> item,
+      {bool refusable = false}) async {
+    final id = '${item['id']}';
+    if (!_busy.add(id)) return const Outcome(kept: true);
+    try {
+      return await _sendOnce(item, refusable);
+    } finally {
+      _busy.remove(id);
+    }
+  }
+
+  Future<Outcome> _sendOnce(Map<String, dynamic> item, bool refusable) async {
+    _stopped = false;
+    final id = '${item['id']}', type = '${item['entity_type']}';
+    var path = '${item['path']}';
+    final local = _localRide.firstMatch(path);
+    if (local != null) {
+      final ride = await LocalDb.ride(local[1]!);
+      final serverId = ride?['server_id']?.toString() ?? '';
+      if (serverId.isEmpty) return const Outcome(kept: true);
+      path = path.replaceAll(local[0]!, serverId);
+    }
+    var body = await _bodyOf(item);
+    if (body == null) {
+      await _later(item, 'This entry cannot be read on this phone any more.',
+          stop: true);
+      return const Outcome(kept: true);
+    }
+
+    var lost = 0;
+    final files = [
+      for (final f in (jsonDecode('${item['files_json'] ?? '[]'}') as List))
+        PendingFile.fromJson(f as Map)
+    ];
+    while (files.isNotEmpty) {
+      final f = files.first;
+      final up = await File(f.path).exists()
+          ? await api.upload(File(f.path), f.category,
+              bikeId: f.bikeId, uploadId: f.id)
+          : ApiResult(410, false, const {});
+      if (_isTemporary(up)) return _keep(item, up);
+      if (!up.ok) lost++;
+      body = _swap(body, f.token, up.ok ? up.data['key'] : null)
+          as Map<String, dynamic>;
+      files.removeAt(0);
+      await LocalDb.updateMutation(id, {
+        'body_json': await Vault.seal(jsonEncode(body)),
+        'files_json': jsonEncode([for (final f in files) f.toJson()]),
+      });
+      await _drop(f);
+    }
+
+    final r = await api.send('${item['method']}', path,
+        body: body, idemKey: '${item['idem_key'] ?? id}');
+    if (r.ok) {
+      final ride = item['entity_id']?.toString();
+      if (ride != null && type.startsWith('ride_')) {
+        final serverId = (r.data['ride'] as Map?)?['id']?.toString();
+        await LocalDb.updateLocalRide(ride, {
+          if (type == 'ride_start' && serverId != null) 'server_id': serverId,
+          'sync_status': type == 'ride_close' ? 'synced' : 'open',
+        });
+      }
+      await _done(item);
+      return Outcome(sent: true, data: r.data, lostPhotos: lost);
+    }
+    if (_isTemporary(r)) return _keep(item, r);
+    if (refusable) {
+      await LocalDb.markMutationDone(id);
+      return Outcome(error: r.error, data: r.data);
+    }
+    await _later(item, r.error, stop: true);
+    return Outcome(kept: true, error: r.error, data: r.data);
+  }
+
+  /// Nothing is wrong with the entry itself.
+  static bool _isTemporary(ApiResult r) =>
+      !r.ok &&
+      (r.isOffline ||
+          r.status >= 500 ||
+          const [401, 408, 425, 429, 499].contains(r.status));
+
+  Future<Outcome> _keep(Map<String, dynamic> item, ApiResult r) async {
+    _stopped = r.isOffline || r.status == 401 || r.status == 499;
+    await _later(item, r.error);
+    return Outcome(kept: true, error: r.error);
+  }
+
+  Future<void> _later(Map<String, dynamic> item, String error,
+      {bool stop = false}) async {
+    final attempts = ((item['attempts'] as int?) ?? 0) + 1;
+    // 15 s, 30 s … up to half an hour, spread so phones do not come together.
+    final wait = min(1800, 15 * pow(2, min(attempts - 1, 7)).toInt());
+    final at = DateTime.now()
+        .toUtc()
+        .add(Duration(seconds: wait + Random().nextInt(wait ~/ 4 + 1)));
+    await LocalDb.updateMutation('${item['id']}', {
+      'status': stop ? 'needs_attention' : 'retry',
+      'attempts': attempts,
+      'last_error': error,
+      'next_retry_at': at.toIso8601String(),
+    });
+  }
+
+  Future<void> _done(Map<String, dynamic> item) async {
+    await LocalDb.markMutationDone('${item['id']}');
+    for (final f in jsonDecode('${item['files_json'] ?? '[]'}') as List) {
+      await _drop(PendingFile.fromJson(f as Map));
+    }
+  }
+
+  static Object? _swap(Object? v, String token, Object? key) => switch (v) {
+        String s when s == token => key,
+        Map m => <String, dynamic>{
+            for (final e in m.entries) '${e.key}': _swap(e.value, token, key)
+          },
+        List l => [for (final x in l) _swap(x, token, key)],
+        _ => v,
+      };
+
+  // ---------- Photos ----------
+  static Future<Directory> _folder() async => Directory(
+          '${(await getApplicationSupportDirectory()).path}/waiting_photos')
+      .create(recursive: true);
+
+  /// The camera's own file can be cleaned up by Android at any time.
+  static Future<PendingFile> _adopt(PendingFile f) async {
+    final dir = await _folder();
+    if (f.path.startsWith(dir.path) || !await File(f.path).exists()) return f;
+    final end = f.path.contains('.') ? f.path.split('.').last : 'jpg';
+    final copy = await File(f.path).copy('${dir.path}/${f.id}.$end');
+    return PendingFile(f.id, copy.path, f.category, f.bikeId);
+  }
+
+  static Future<void> _drop(PendingFile f) async {
+    try {
+      if (f.path.startsWith((await _folder()).path))
+        await File(f.path).delete();
+    } catch (_) {}
   }
 }

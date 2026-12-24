@@ -1,5 +1,5 @@
 // Everyone who uses My Bike, and one person with what can be done for them.
-import { addDays, count, date, go, html, Icon, own, rs, rs0, shortDate, today, tr, useEffect, useGet, useState } from "./core.js";
+import { addDays, clock, count, date, go, html, Icon, own, rs, rs0, shortDate, today, tr, useEffect, useGet, useState } from "./core.js";
 import { Button, Empty, Form, Input, Loaded, Panel, Select, sheet, Switch } from "./ui.js";
 import { askFor, bytes, change, DID, Facts, Head, Mark, Pager, PLAN, reason, rupees, STATUS, TERM, whole } from "./s-common.js";
 import { Face } from "./s-home.js";
@@ -33,8 +33,17 @@ function One({ d }) {
         ${!u.admin && html`<div class="acts start">${u.suspended_at ? html`<${Button} icon="undo" onClick=${() => act("restore", "Open the account", "They can use My Bike again, with everything as it was.", {})}>Open the account<//>` : html`<${Button} icon="lock" onClick=${() => act("suspend", "Pause the account", "They cannot use My Bike until you open it again. Nothing is deleted. Payments go on until you stop the plan.", {}, "Why", true)}>Pause the account<//>`}</div>`}<//>
       ${!u.admin && html`<${Panel} title="Delete data">${u.deleting.map((x) => html`<p class="gap" key=${x.kind}><b>${x.kind === "account" ? "The account is being deleted" : "The records are deleted"}</b><br /><span class="muted">${`${x.by === "admin" ? tr("By you") : tr("By the person")}. ${tr(`For good on ${date(x.erase_at)}`)}`}</span></p>`)}
         ${u.paying ? html`<p class="muted">This person pays for a plan, so their data is kept safe. Only they can delete it.</p>` : html`<div class="acts start">${!u.closed_at && html`<${Button} icon="trash" onClick=${() => erase(u)}>Delete data<//>`}${u.deleting.length > 0 && html`<${Button} icon="undo" onClick=${() => act("bring-back", "Bring it back", "Everything is there again, as it was before.", {})}>Bring it back<//>`}</div>`}<//>`}
+      <${Panel} title="Approvals"><${Agreed} c=${d.consents} /><//>
       <${Panel} title="Used this month"><${Facts} of=${[["Sufi questions", count(m.sufi)], ["Claude tokens", count(m.tokens)], ["Google Maps", count(m.maps)], ...Object.entries(m.services).filter(([, v]) => v > 0).map(([k, v]) => [{ claude: "Claude AI", google: "Google Maps Platform", cloudflare: "Cloudflare" }[k] || k, rs(v)])]} /><//>
       <${Panel} title="Storage"><${Facts} of=${[["Records", bytes(u.db_bytes)], ["Photos and papers", bytes(u.media_bytes)]]} /><//></aside></div>`;
+}
+const NAME = { account: "My records in My Bike", location: "Location", journeys: "Travel history", photos: "Camera and photos", voice: "Voice", ai: "Claude AI", crash: "Help after a crash", rider: "Lent vehicle" };
+const SAID = { given: ["ok", "Agreed"], refused: ["", "Not agreed"], taken_back: ["bad", "Taken back"] };
+/** The proof that the law asks for: each answer, newest first, and whether the seals fit. */
+function Agreed({ c }) {
+  if (!c?.rows.length) return html`<p class="muted">Not asked yet. The version of the app is from before 3.18.</p>`;
+  return html`<p class=${c.whole ? "muted" : "low"}>${c.whole ? "Given and taken back by this person. Nothing was changed later." : "These rows do not fit together: something was changed."}</p>
+    ${[...c.rows].reverse().map((r) => html`<div class="alert" key=${r.id}><span class=${`dot ${SAID[r.choice][0]}`}><${Icon} n=${r.choice === "given" ? "check" : "x"} s=${18} /></span><span class="grow"><b>${own(`${tr(NAME[r.purpose] || r.purpose)}: ${tr(SAID[r.choice][1])}`)}</b><small>${own([`${tr(date(r.at))}, ${clock(r.at)}`, r.device, r.lang.toUpperCase(), `v${r.version}`].filter(Boolean).join(" · "))}</small></span></div>`)}`;
 }
 const erase = (u) => sheet("Delete data", (close) => html`<${Erase} u=${u} close=${close} />`);
 function Erase({ u, close }) {

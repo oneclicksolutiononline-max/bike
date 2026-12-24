@@ -15,6 +15,7 @@ import 'camera_screen.dart';
 import '../widgets/media_image.dart';
 import '../widgets/words.dart';
 import '../l10n/tongue.dart';
+import '../services/consents.dart';
 import '../services/sync_engine.dart';
 import '../services/ai_consent.dart';
 
@@ -633,6 +634,7 @@ Future<void> openVoiceSheet(BuildContext context, BikeApi api,
           setS(() => listening = false);
           return;
         }
+        if (!await Consents.need('voice')) return;
         final ok = await speech.initialize();
         if (!ok) {
           if (ctx.mounted) showSnack(ctx, l.micDenied, error: true);

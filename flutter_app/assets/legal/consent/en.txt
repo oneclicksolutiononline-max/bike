@@ -1,0 +1,41 @@
+@ data What is kept
+@ use What for
+@ who Who else gets it
+@ without Without it
+@ rights You can take this back at any time, as easily as you give it: Profile, My approvals. There you also see, correct and delete your data.
+@ complain Not satisfied? Write to us under Report a problem or at {site}. We answer within 90 days. After that you can complain to the Data Protection Board of India.
+# account My records in My Bike
+data Your name, email, date of birth, mobile number and country; your vehicles, trips, petrol, bills, expenses, income, service, papers and photos; the names of the phones you use.
+use To keep the record of your vehicle for you: distances, costs, reminders, reports and a backup, on every phone where you sign in.
+who Cloudflare keeps it for us and sends our emails. Google signs you in and names places. Nobody else.
+without My Bike cannot keep an account for you.
+# location My location
+data Where this phone is, with time and speed: during a trip, and while a map is open.
+use To record the route and the kilometres of a trip, to show the way and places nearby, and to remember where the vehicle stands.
+who Google Maps gets it for the map, for places nearby, for a route and to name a place. Whoever you share a trip with sees it.
+without Trips are not recorded. You can enter them yourself.
+# journeys My travel history
+data Where this phone is also while My Bike is closed, and whether you are moving. The full route for 60 days, then one line for each journey.
+use To notice your journeys by itself and to ask how you went and what it cost.
+who Nobody. It is kept with your records.
+without There is no travel history. Everything else works.
+# photos Camera and photos
+data The photos you take or pick: bills, papers, the vehicle, yourself or a place.
+use To keep them with your entries, and to read amounts and dates from them on this phone.
+who Cloudflare keeps them for us. Claude AI only if you allow that separately.
+without You enter everything by hand, without photos.
+# voice My voice
+data What you say after you tap the microphone, as text. My Bike keeps no recording.
+use To fill in a form, to look for a place or to ask Sufi without typing.
+who The speech service of your phone, usually Google, turns it into text.
+without You type instead.
+# ai Claude AI
+data A photo to be read, or your question to Sufi with the records needed to answer it.
+use To read bills and papers and to answer your questions.
+who Anthropic, whose service is Claude. Its computers can be outside India.
+without Sufi does not answer, and bills are only read on this phone.
+# crash Help after a crash
+data The name, phone number and email of the people you choose, the movement of this phone during a trip, and where you are after a crash.
+use To ask whether you are fine after a hard hit, and to call and write to your people if you do not answer.
+who The people you choose get your name and the place. Tell them that you have entered them.
+without Nobody is told by itself.

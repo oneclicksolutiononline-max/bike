@@ -79,6 +79,7 @@ class LentTrip {
             'key': key,
             'now': DateTime.now().millisecondsSinceEpoch,
             'app': true,
+            'lang': Tongue.code.value,
             'name': name,
             'fixes': [fix],
           })));

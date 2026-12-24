@@ -9,10 +9,11 @@ import 'guide.dart';
 /// What the guide after an update shows. With a new version that brings
 /// something to show: raise [version] and replace the steps.
 class WhatsNew {
-  static const version = 31700;
+  static const version = 31800;
   static const seenKey = 'mb_guide_seen';
 
   static const lines = [
+    'You decide: every permission is asked for in plain words, kept as your digital approval, and taken back with one tap',
     'Something wrong or missing? Write to My Bike and get the answer in the app',
     'A backup every week by itself, kept on your phone',
     'What is kept, who gets it and how you delete it: read it under Privacy and terms',
@@ -26,6 +27,8 @@ class WhatsNew {
         const GuideStep(
             'tab_profile', 'Your page', 'What is new is on your page. Tap it.',
             tab: 0, tap: true),
+        const GuideStep('row_approvals', 'My approvals',
+            'Everything you agreed to stands here, with the day. Read it, take it back, or save it as a PDF.'),
         const GuideStep('row_report', 'Report a problem',
             'Write what is wrong or what you wish for. Photos help. The answer comes back here.'),
         const GuideStep('row_backup', 'Backup and restore',

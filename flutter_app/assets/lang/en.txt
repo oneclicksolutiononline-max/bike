@@ -2037,3 +2037,41 @@ Write what is wrong or what you wish for. Photos help. The answer comes back her
 Switch on the weekly backup, and it is made by itself.
 Add a photo
 Sent
+Do you agree?
+I agree
+I do not agree
+Agreed on {}
+Taken back on {}
+Not agreed
+My approvals
+What you agreed to, and taking it back
+Each one is asked before it is used. Tap one to read it, to agree or to take it back.
+Save my digital approval
+My digital approval
+A PDF with what you agreed to, when, on which phone, and a seal that shows if anything was changed later.
+That did not work. Check the internet and try again.
+Take it back?
+It stops now. You can agree again at any time.
+Taken back
+Take back and delete my account
+What was said
+Nothing in it was changed later.
+Something in it does not fit together.
+Your approval
+My Bike keeps your records only if you agree. Location, camera and everything else is asked for separately, when it is needed.
+I do not agree, sign me out
+My Bike is for people of 18 or older.
+Android then asks for location "all the time" and for physical activity. GPS runs only while you are on the way, and a notification always shows it.
+This approval is not known. Update My Bike.
+You decide: every permission is asked for in plain words, kept as your digital approval, and taken back with one tap
+Everything you agreed to stands here, with the day. Read it, take it back, or save it as a PDF.
+Approvals
+Given and taken back by this person. Nothing was changed later.
+These rows do not fit together: something was changed.
+Not asked yet. The version of the app is from before 3.18.
+Location
+Voice
+Camera and photos
+Agreed
+Lent vehicle
+My records in My Bike

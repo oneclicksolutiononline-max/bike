@@ -364,6 +364,8 @@ async function handleAuth(request, env, path, method) {
     const p = readProfile(body);
     const problem = checkProfile(p, { required: true });
     if (problem) return errRes(problem);
+    // The law asks for a parent's proven consent below 18, which cannot be checked here.
+    if (Date.now() - Date.parse(p.birth_date) < 18 * 365.25 * 864e5) return errRes("My Bike is for people of 18 or older.", 403, { age: true });
     const ts = nowIso();
     const id = uid("usr");
     await env.DB.prepare(`INSERT OR IGNORE INTO users
@@ -505,7 +507,7 @@ async function handleRider(request, env, path, method) {
     return errRes("This link is over.", 410, { gone: true });
   }
   const said = method === "POST" ? await request.json().catch(() => ({})) : { key: request.headers.get("X-Ride-Phone") };
-  const body = JSON.stringify({ key: said?.key, name: said?.name, now: said?.now, fixes: said?.fixes, signal: said?.signal, app: said?.app === true, id: said?.id, amount: said?.amount, litres: said?.litres, place: said?.place, start_place: said?.start_place, token, owner: lender.first_name });
+  const body = JSON.stringify({ key: said?.key, name: said?.name, now: said?.now, fixes: said?.fixes, signal: said?.signal, app: said?.app === true, lang: said?.lang, id: said?.id, amount: said?.amount, litres: said?.litres, place: said?.place, start_place: said?.start_place, token, owner: lender.first_name });
   return env.USERS.get(env.USERS.idFromName(lender.user_id)).fetch(new Request(`https://bike-api/internal/rider/${what}`, { method: "POST", headers: { "X-Internal-User": lender.user_id }, body }));
 }
 

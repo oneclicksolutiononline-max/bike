@@ -4,6 +4,7 @@ import 'package:flutter/material.dart' hide Text;
 import 'package:permission_handler/permission_handler.dart';
 import '../api_client.dart';
 import '../services/app_lock.dart';
+import '../services/consents.dart';
 import '../services/gps_tracker.dart';
 import '../theme.dart';
 import 'modals.dart';
@@ -41,8 +42,14 @@ class _SetupGuideState extends State<SetupGuide> with WidgetsBindingObserver {
       text:
           'My Bike uses location only between Start and End, to draw your route and count kilometres.',
       action: 'Allow location',
-      isDone: () => _granted(Permission.locationWhenInUse),
-      run: () => _ask(Permission.locationWhenInUse),
+      isDone: () async =>
+          Consents.has('location') &&
+          await _granted(Permission.locationWhenInUse),
+      run: () async {
+        if (await Consents.need('location')) {
+          await _ask(Permission.locationWhenInUse);
+        }
+      },
     ),
     (
       icon: CupertinoIcons.bell_fill,
@@ -68,8 +75,11 @@ class _SetupGuideState extends State<SetupGuide> with WidgetsBindingObserver {
       text:
           'Take a photo of a petrol slip or garage bill and the form fills itself.',
       action: 'Allow camera',
-      isDone: () => _granted(Permission.camera),
-      run: () => _ask(Permission.camera),
+      isDone: () async =>
+          Consents.has('photos') && await _granted(Permission.camera),
+      run: () async {
+        if (await Consents.need('photos')) await _ask(Permission.camera);
+      },
     ),
     (
       icon: CupertinoIcons.lock_fill,

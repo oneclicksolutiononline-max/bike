@@ -5,6 +5,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 import 'package:uuid/uuid.dart';
 import '../l10n/app_localizations.dart';
+import '../services/consents.dart';
 import '../services/maps_service.dart';
 import '../theme.dart';
 import '../utils.dart';
@@ -145,6 +146,7 @@ class _WhereToScreenState extends State<WhereToScreen> {
       if (mounted) setState(() => _hears = false);
       return;
     }
+    if (!await Consents.need('voice')) return;
     if (!await _speech.initialize(onStatus: (s) {
       if (mounted && s != 'listening') setState(() => _hears = false);
     })) {

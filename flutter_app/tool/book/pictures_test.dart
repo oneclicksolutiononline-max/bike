@@ -1,3 +1,4 @@
+import 'dart:async';
 // Draws the pictures of the booklet from the real app, with sample records:
 //   scripts/make_book_pictures.sh      (needs the Noto fonts for Hindi and Marathi)
 import 'dart:convert';
@@ -17,6 +18,8 @@ import 'package:my_bike/screens/modals.dart';
 import 'package:my_bike/services/lent_link.dart';
 import 'package:my_bike/services/share_app.dart';
 import 'package:my_bike/theme.dart';
+import 'package:my_bike/screens/approval_sheet.dart';
+import 'package:my_bike/services/consents.dart';
 import 'package:my_bike/widgets/ride_map.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import '../../test/support/app.dart';
@@ -298,6 +301,19 @@ final Map<String, Future<void> Function(_Tour)> _pictures = {
   'backup': (u) => u.row('Backup and restore'),
   'delete': (u) => u.row('Delete my data'),
   'legal': (u) => u.row('Privacy and terms'),
+  'approvals': (u) async {
+    // ignore: invalid_use_of_visible_for_testing_member
+    Consents.pretend(['account', 'location', 'photos', 'ai']);
+    await u.row('My approvals');
+  },
+  'approval_ask': (u) async {
+    // ignore: invalid_use_of_visible_for_testing_member
+    Consents.pretend(['account']);
+    Consents.pages = GlobalKey<NavigatorState>();
+    unawaited(
+        askApproval(u.t.element(find.byType(Scaffold).first), 'location'));
+    await u.settle();
+  },
   'report': (u) async {
     u.app.api.feedback = true;
     await u.row('Report a problem');

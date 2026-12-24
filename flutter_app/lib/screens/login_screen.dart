@@ -4,6 +4,7 @@ import 'package:flutter/cupertino.dart' hide Text;
 import 'package:flutter/material.dart' hide Text;
 import 'package:flutter/services.dart';
 import '../api_client.dart';
+import '../services/consents.dart';
 import '../services/google_auth.dart';
 import '../theme.dart';
 import '../utils.dart';
@@ -13,6 +14,7 @@ import 'profile_fields.dart';
 import '../widgets/words.dart';
 import '../l10n/tongue.dart';
 import '../widgets/ios_ui.dart';
+import 'approval_sheet.dart';
 import 'language_screen.dart';
 import 'legal_screen.dart';
 import '../layout.dart';
@@ -146,9 +148,14 @@ class _LoginScreenState extends State<LoginScreen> {
       setState(() => _error = problem);
       return;
     }
+    // Before anything of theirs is kept.
+    if (await askApproval(context, 'account') != true || !mounted) return;
+    final lang = Tongue.code.value, at = DateTime.now();
     final r = await _call(
         '/api/auth/signup', {'signup_token': _signupToken, ..._form.values});
-    if (r != null) _continue(r.data);
+    if (r == null) return;
+    Consents.early = (purpose: 'account', lang: lang, at: at);
+    _continue(r.data);
   }
 
   void _toStart() => setState(() {

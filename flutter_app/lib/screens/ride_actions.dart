@@ -12,6 +12,7 @@ import '../services/maps_service.dart';
 import '../state/bike_store.dart';
 import '../theme.dart';
 import '../utils.dart';
+import '../services/consents.dart';
 import '../widgets/ios_ui.dart';
 import 'forgot_trip.dart';
 import 'garage_sheets.dart';
@@ -28,6 +29,7 @@ import 'plan_screens.dart' show allow;
 
 /// Whether trips can be measured here. Asks for what is missing.
 Future<bool> locationReady(BuildContext context, GpsTracker gps) async {
+  if (!await Consents.need('location') || !context.mounted) return false;
   final p = await gps.requestForegroundLocation();
   if (p.granted) return true;
   if (!context.mounted) return false;

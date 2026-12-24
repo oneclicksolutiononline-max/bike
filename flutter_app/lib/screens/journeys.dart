@@ -6,6 +6,7 @@ import 'package:uuid/uuid.dart';
 import '../l10n/strings.dart';
 import '../l10n/tongue.dart';
 import '../layout.dart';
+import '../services/consents.dart';
 import '../services/gps_tracker.dart';
 import '../services/journeys.dart';
 import '../state/bike_store.dart';
@@ -307,11 +308,9 @@ class _JourneysScreenState extends State<JourneysScreen> {
   Future<void> _switch(bool on) async {
     if (_switching) return;
     if (!on) return journeys.turnOff();
-    final go = await confirmDialog(context,
-        title: 'Follow your journeys?',
-        message:
-            'My Bike notices when you travel, also while it is closed, and asks afterwards how you went. GPS runs only while you are on the way, and a notification always shows it. Only you see your history, and you can delete any of it. Android will ask for location "all the time" and for physical activity.',
-        action: 'Switch on');
+    final go = await Consents.need('journeys',
+        hint:
+            'Android then asks for location "all the time" and for physical activity. GPS runs only while you are on the way, and a notification always shows it.');
     if (!go || !mounted) return;
     setState(() => _switching = true);
     final wrong = await journeys.turnOn();

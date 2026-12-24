@@ -225,6 +225,12 @@ export const closing = (env, userId) => waiting(env.DB, userId, "account");
 export async function eraseAccount(env, userId) {
   const DB = env.DB, user = await DB.prepare("SELECT * FROM users WHERE id = ?").bind(userId).first();
   if (user && !user.closed_at) throw new Error("That account is open.");
+  // That they agreed has to be provable for a while, also without the account.
+  const agreed = user ? await (await askKeeper(env, userId, "consents")).json() : null;
+  if (agreed?.rows?.length) {
+    await DB.prepare("INSERT OR REPLACE INTO consent_proofs (id, mark, rows_json, closed_at, erase_at) VALUES (?, ?, ?, ?, ?)")
+      .bind(await markOf(env, { email: userId }), await markOf(env, user), JSON.stringify(agreed.rows.map(({ about: _name, ...r }) => r)), nowIso(), new Date(Date.now() + 365 * 864e5).toISOString()).run();
+  }
   const res = await askKeeper(env, userId, "everything");
   if (!res.ok) throw new Error(`Records not deleted: ${res.status}`);
   const gone = ["vehicle_links", "user_storage", "usage_user", "usage_seq", "stray_files", "reports"].map((t) => DB.prepare(`DELETE FROM ${t} WHERE user_id = ?`).bind(userId));
@@ -246,6 +252,7 @@ export async function eraseAccount(env, userId) {
 /** Every night: whatever has waited long enough. One that fails is tried again the next night. */
 export async function sweep(env) {
   const { results } = await env.DB.prepare("SELECT user_id, kind FROM deletions WHERE erase_at <= ? ORDER BY kind, erase_at LIMIT 200").bind(nowIso()).all();
+  await env.DB.prepare("DELETE FROM consent_proofs WHERE erase_at <= ?").bind(nowIso()).run();
   let done = 0;
   for (const d of results || []) {
     try {

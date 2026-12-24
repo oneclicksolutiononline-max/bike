@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:my_bike/data/local_db.dart';
 import 'package:my_bike/l10n/tongue.dart';
+import 'package:my_bike/services/consents.dart';
 import 'package:my_bike/services/vault.dart';
 import 'package:my_bike/screens/home_shell.dart';
 import 'package:my_bike/services/gps_tracker.dart';
@@ -18,6 +19,8 @@ import 'fakes.dart';
 
 /// Answers the local database channel as an empty database.
 void mockPlugins() {
+  // Asked and agreed; approvals_test asks for real.
+  Consents.pretend(Consents.all);
   sqfliteFfiInit();
   databaseFactory = databaseFactoryFfiNoIsolate;
   LocalDb.file = inMemoryDatabasePath;

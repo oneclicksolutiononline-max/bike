@@ -1,10 +1,13 @@
 import 'dart:async';
 import 'package:flutter/cupertino.dart' hide Text;
 import 'package:flutter/material.dart' hide Text;
+import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'api_client.dart';
 import 'data/local_db.dart';
 import 'l10n/tongue.dart';
+import 'screens/approvals_screen.dart';
+import 'screens/delete_screen.dart';
 import 'screens/home_shell.dart';
 import 'screens/lent_ride.dart';
 import 'screens/login_screen.dart';
@@ -12,13 +15,16 @@ import 'screens/setup_guide.dart';
 import 'services/app_lock.dart';
 import 'services/backup_service.dart';
 import 'services/auto_backup.dart';
+import 'services/consents.dart';
 import 'services/faults.dart';
+import 'services/gps_warmup.dart';
 import 'services/gps_tracker.dart';
 import 'services/lent_link.dart';
 import 'services/notification_service.dart';
 import 'services/sync_engine.dart';
 import 'services/updater_service.dart';
 import 'state/account.dart';
+import 'state/bike_store.dart';
 import 'services/google_auth.dart';
 import 'theme.dart';
 import 'widgets/ride_map.dart';
@@ -42,7 +48,7 @@ class MyBikeNativeApp extends StatefulWidget {
   State<MyBikeNativeApp> createState() => _MyBikeNativeAppState();
 }
 
-enum _Stage { starting, noConnection, signedOut, setup, ready }
+enum _Stage { starting, noConnection, signedOut, agree, setup, ready }
 
 class _MyBikeNativeAppState extends State<MyBikeNativeApp> {
   final BikeApi _api = BikeApi();
@@ -106,6 +112,7 @@ class _MyBikeNativeAppState extends State<MyBikeNativeApp> {
     LentTrip.channel.setMethodCallHandler((c) async {
       if (c.method == 'opened') await _lent();
     });
+    Consents.pages = _pages;
     unawaited(_boot().whenComplete(() => _lent(resume: true)));
   }
 
@@ -183,14 +190,20 @@ class _MyBikeNativeAppState extends State<MyBikeNativeApp> {
     await GpsTracker.finishInterrupted();
     if (!mounted) return;
     _sync = SyncEngine(_api);
+    await Consents.load(_api, _sync);
+    if (!mounted) return;
     unawaited(LocalDb.tidyTrips());
     unawaited(BackupService.tidy());
-    _to(prefs.getBool(_setupKey(_account.id)) == true
-        ? _Stage.ready
-        : _Stage.setup);
+    // Someone who is riding is asked the next time.
+    _to(!Consents.has('account') && _gps.localRideId == null
+        ? _Stage.agree
+        : prefs.getBool(_setupKey(_account.id)) == true
+            ? _Stage.ready
+            : _Stage.setup);
     unawaited(_sync.flush());
     unawaited(_updater.checkForUpdate(opening: true));
     unawaited(_backUp(_account.id));
+    if (_stage == _Stage.ready) unawaited(_askAboutUsed(prefs));
   }
 
   /// Once the app has come to rest, and never beside a trip.
@@ -199,6 +212,65 @@ class _MyBikeNativeAppState extends State<MyBikeNativeApp> {
     if (!mounted || _account.id != person || _gps.localRideId != null) return;
     await AutoBackup.ifDue(_api, person);
   }
+
+  Future<void> _agreed() async {
+    await Consents.agree('account');
+    final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    final before = prefs.getBool(_setupKey(_account.id)) == true;
+    setState(() => _stage = before ? _Stage.ready : _Stage.setup);
+    if (before) await _askAboutUsed(prefs);
+  }
+
+  /// What was already in use before approvals were kept, or whose words have
+  /// changed: each is asked for now, and stops when the answer is no. Without
+  /// an answer it is left as it is and asked for the next time.
+  Future<void> _askAboutUsed(SharedPreferences prefs) async {
+    final person = _account.id;
+    await Future<void>.delayed(const Duration(milliseconds: 1500));
+    bool here() =>
+        mounted &&
+        _stage == _Stage.ready &&
+        _account.id == person &&
+        _gps.localRideId == null &&
+        !AppLock.covered;
+    if (here() &&
+        Consents.open('location') &&
+        await Permission.locationWhenInUse.isGranted &&
+        await Consents.need('location')) {
+      unawaited(GpsWarmup.start());
+    }
+    if (here() && Consents.open('journeys')) {
+      final journeys = Journeys();
+      await journeys.load();
+      if (journeys.on) {
+        await Consents.need('journeys');
+        if (Consents.refused('journeys')) await journeys.turnOff();
+      }
+    }
+    if (here() &&
+        Consents.open('crash') &&
+        (await CrashHelp.state())['on'] == true) {
+      await Consents.need('crash');
+      if (Consents.refused('crash')) await CrashHelp.forget();
+    }
+    if (here() &&
+        Consents.open('ai') &&
+        prefs.getBool('mb_ai_ok_$person') == true) {
+      await Consents.need('ai');
+    }
+  }
+
+  void _deleteAccount() =>
+      unawaited(_pages.currentState?.push(CupertinoPageRoute<void>(
+          builder: (_) => DeleteScreen(
+              store: BikeStore(api: _api, sync: _sync),
+              account: _account,
+              onFresh: _fresh,
+              onGone: () {
+                _pages.currentState?.popUntil((r) => r.isFirst);
+                unawaited(_signOut());
+              }))));
 
   Future<void> _setupDone() async {
     final prefs = await SharedPreferences.getInstance();
@@ -268,6 +340,10 @@ class _MyBikeNativeAppState extends State<MyBikeNativeApp> {
                     town: _opening,
                     onSignedIn: _signedIn,
                   ),
+                _Stage.agree => AgreeScreen(
+                    onAgree: _agreed,
+                    onSignOut: _signOut,
+                    onDelete: _deleteAccount),
                 _Stage.setup => SetupGuide(api: _api, onDone: _setupDone),
                 _Stage.ready => HomeShell(
                     key: ValueKey('${_account.id} $_times'),

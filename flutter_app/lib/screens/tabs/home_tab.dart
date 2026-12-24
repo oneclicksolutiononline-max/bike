@@ -29,6 +29,7 @@ import '../ride_actions.dart';
 import '../riding_view.dart';
 import '../route_screen.dart';
 import '../search_screen.dart';
+import '../../services/consents.dart';
 import '../signs.dart';
 import '../where_to_screen.dart';
 import '../../widgets/words.dart';
@@ -960,7 +961,8 @@ class _LocationOff extends StatelessWidget {
 
   static Future<void> _allow() async {
     await GpsWarmup.start(ask: true);
-    if (GpsWarmup.state.value == GpsReady.notAllowed) {
+    if (GpsWarmup.state.value == GpsReady.notAllowed &&
+        Consents.has('location')) {
       await Geolocator.openAppSettings();
     }
   }

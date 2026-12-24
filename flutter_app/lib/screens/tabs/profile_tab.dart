@@ -29,6 +29,7 @@ import '../admin/admin_screen.dart';
 import '../plan_screens.dart';
 import '../../services/home_widget.dart';
 import '../about_screen.dart';
+import '../approvals_screen.dart';
 import '../crash_help.dart';
 import '../delete_screen.dart';
 import '../legal_screen.dart';
@@ -106,6 +107,15 @@ class _ProfileTabState extends State<ProfileTab> {
     ThemeMode.dark: 'Dark',
     ThemeMode.system: 'Same as phone',
   };
+
+  void _delete() => pushPage(
+      context,
+      'Delete my data',
+      DeleteScreen(
+          store: store,
+          account: account,
+          onFresh: widget.onFresh ?? store.refresh,
+          onGone: widget.onLogout));
 
   Future<void> _syncNow(BuildContext context) async {
     await store.sync.flush(force: true);
@@ -398,7 +408,7 @@ class _ProfileTabState extends State<ProfileTab> {
                     value: ok.data == true,
                     activeTrackColor: BikeColors.activeGreen,
                     onChanged: (v) async {
-                      await AiConsent.set(v);
+                      await AiConsent.set(v, store.api);
                       if (mounted) setState(() {});
                     }))),
       ]),
@@ -488,14 +498,16 @@ class _ProfileTabState extends State<ProfileTab> {
                 title: 'Delete my data',
                 subtitle: 'Start afresh, or delete your account',
                 chevron: true,
-                onTap: () => pushPage(
-                    context,
-                    'Delete my data',
-                    DeleteScreen(
-                        store: store,
-                        account: account,
-                        onFresh: widget.onFresh ?? store.refresh,
-                        onGone: widget.onLogout)))),
+                onTap: _delete)),
+        GuideTarget(
+            id: 'row_approvals',
+            child: RowTile(
+                icon: CupertinoIcons.checkmark_seal,
+                title: 'My approvals',
+                subtitle: 'What you agreed to, and taking it back',
+                chevron: true,
+                onTap: () => pushPage(context, 'My approvals',
+                    ApprovalsScreen(api: store.api, onDelete: _delete)))),
         GuideTarget(
             id: 'row_legal',
             child: RowTile(

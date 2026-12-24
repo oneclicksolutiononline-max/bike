@@ -80,6 +80,29 @@ void main() {
         ApiResult(200, true, {'user': sampleUser});
     await t.ensureVisible(find.text('Create account'));
     await t.tap(find.text('Create account'));
+    // The notice comes first; without agreeing nothing is sent.
+    Future<void> notice() async {
+      for (var i = 0; i < 6; i++) {
+        await t.pump(const Duration(milliseconds: 100));
+        await t.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 40)));
+      }
+      await t.pumpAndSettle();
+    }
+
+    await notice();
+    await t.ensureVisible(find.text('I do not agree'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('I do not agree'));
+    await t.pumpAndSettle();
+    expect(api.writes, isNot(contains('POST /api/auth/signup')));
+    await t.ensureVisible(find.text('Create account'));
+    await t.tap(find.text('Create account'));
+    await notice();
+    expect(find.text('My records in My Bike'), findsOneWidget);
+    await t.ensureVisible(find.text('I agree'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('I agree'));
     await t.pumpAndSettle();
     final sent = api.bodies['/api/auth/signup']!;
     expect(sent['country'], 'India');

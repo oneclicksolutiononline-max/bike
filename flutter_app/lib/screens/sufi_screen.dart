@@ -9,6 +9,7 @@ import '../widgets/motion.dart';
 import '../widgets/shell_actions.dart';
 import '../widgets/words.dart';
 import '../l10n/tongue.dart';
+import '../services/consents.dart';
 import '../services/ai_consent.dart';
 import '../layout.dart';
 
@@ -98,6 +99,7 @@ class _SufiScreenState extends State<SufiScreen> {
       await _speech.stop();
       return;
     }
+    if (!await Consents.need('voice')) return;
     final ok = await _speech.initialize(
         onStatus: (s) {
           if (mounted && s == SpeechToText.doneStatus) {

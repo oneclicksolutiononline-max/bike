@@ -7,6 +7,7 @@ import { Hub, isHub } from "./hub.js";
 import { wakeHub } from "./admin.js";
 import { DEFAULTS, FEATURES, columnOf, featureFor, gatewayOf, googleMetric, paidService, planPage, policyOf } from "./plans.js";
 import { Meter, USAGE_SCHEMA, roomOf } from "./usage.js";
+import { CONSENT_SCHEMA, Consents, whole } from "./consents.js";
 import { Erase } from "./erase.js";
 import { Help } from "./help.js";
 import { People } from "./people.js";
@@ -64,7 +65,7 @@ function mediaOf(bucket, userId, meter) {
 // Columns added after the first accounts were made.
 const ADDED_COLUMNS = [["rides", "stats_json", "TEXT"], ["rides", "rider_name", "TEXT"], ["rides", "gap_m", "INTEGER"], ["rides", "person_id", "TEXT"], ["fuel_logs", "paid_by", "TEXT"], ["shares", "person_id", "TEXT"], ["bikes", "parked_json", "TEXT"], ["bikes", "fuel_budget_paise", "INTEGER"], ["maintenance_bills", "client_id", "TEXT"], ["idempotency_keys", "path", "TEXT"]];
 
-const SCHEMA_MARK = String([...JSON.stringify([USER_SCHEMA, ADDED_COLUMNS, SHARE_SCHEMA, SYNC_SCHEMA, SUFI_SCHEMA, SESSION_SCHEMA, USAGE_SCHEMA, REPORT_SCHEMA])].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) | 0, 7));
+const SCHEMA_MARK = String([...JSON.stringify([USER_SCHEMA, ADDED_COLUMNS, SHARE_SCHEMA, SYNC_SCHEMA, SUFI_SCHEMA, SESSION_SCHEMA, USAGE_SCHEMA, REPORT_SCHEMA, CONSENT_SCHEMA])].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) | 0, 7));
 
 // Copied once for the account that owns the data from before accounts existed.
 const LEGACY_TABLES = [
@@ -108,6 +109,7 @@ export class UserData {
     this.help = new Help(state.storage, env.DB);
     this.erase = new Erase(state.storage, env);
     this.reports = new Reports(state.storage, env);
+    this.consents = new Consents(state.storage);
     this.sessions = new Sessions(state.storage.sql);
     this.minute = { at: 0, n: 0 };
     this.held = new Map();
@@ -138,7 +140,7 @@ export class UserData {
         // An index can be on a column that has only just been added.
         for (const s of USER_SCHEMA.filter((x) => !isTable(x))) sql.exec(s);
         for (const t of sql.exec("SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'sync_%'").toArray()) sql.exec(`DROP TRIGGER ${t.name}`);
-        for (const s of [...SHARE_SCHEMA, ...SYNC_SCHEMA, ...SUFI_SCHEMA, ...SESSION_SCHEMA, ...USAGE_SCHEMA, ...REPORT_SCHEMA]) sql.exec(s);
+        for (const s of [...SHARE_SCHEMA, ...SYNC_SCHEMA, ...SUFI_SCHEMA, ...SESSION_SCHEMA, ...USAGE_SCHEMA, ...REPORT_SCHEMA, ...CONSENT_SCHEMA]) sql.exec(s);
         sql.exec("INSERT OR REPLACE INTO app_config (key, value, updated_at) VALUES ('schema', ?, ?)", SCHEMA_MARK, new Date().toISOString()).toArray();
       });
       const done = sql.exec("SELECT value FROM app_config WHERE key = 'legacy_import'").toArray()[0];
@@ -376,6 +378,7 @@ export class UserData {
     if (what === "everything") return this.eraseEverything(userId);
     const legacy = (await this.account(userId))?.legacy === 1, q = await request.json();
     await this.prepare(legacy);
+    if (what === "consents") return jsonRes({ ok: true, rows: this.consents.rows(), whole: await whole(this.consents.rows()) });
     if (what === "busy") return jsonRes({ ok: true, riding: this.erase.busy(), counts: this.erase.counts(), waiting: await this.erase.state(userId) });
     this.writing++;
     try {
@@ -445,7 +448,13 @@ export class UserData {
     }
     this.writing++;
     try {
-      return await this.shares.rider(what, q);
+      const res = await this.shares.rider(what, q);
+      // Started just now: whoever rides has agreed to be seen by the owner.
+      if (what === "start" && res.ok) {
+        const [ride] = this.state.storage.sql.exec("SELECT id, rider_name FROM rides WHERE status = 'open' AND rider_name IS NOT NULL ORDER BY created_at DESC LIMIT 1").toArray();
+        if (ride) await this.consents.rider(ride.id, ride.rider_name, q);
+      }
+      return res;
     } finally {
       this.writing--;
       this.settle();
@@ -688,7 +697,7 @@ export class UserData {
 
   async run(request, url, { policy, admin, media, keys, feature, may }) {
     const who = request.headers.get("X-Internal-User");
-    const make = () => /^\/api\/feedback(\/|$)/.test(url.pathname) ? this.writeTo(request, url, who) : /^\/api\/erase(\/|$)/.test(url.pathname) ? this.erase.owner(request, url, who, { current: policy.current, legacy: this.session?.legacy === true, admin }) : /^\/api\/shares(\/|$)/.test(url.pathname) ? this.shares.owner(request, url, who) : /^\/api\/people(\/|$)/.test(url.pathname) ? this.people.owner(request, url, who) : url.pathname === "/api/help" ? this.help.owner(request, who) : handleUserRequest(request, {
+    const make = () => url.pathname === "/api/consents" ? this.consents.owner(request, url) : /^\/api\/feedback(\/|$)/.test(url.pathname) ? this.writeTo(request, url, who) : /^\/api\/erase(\/|$)/.test(url.pathname) ? this.erase.owner(request, url, who, { current: policy.current, legacy: this.session?.legacy === true, admin }) : /^\/api\/shares(\/|$)/.test(url.pathname) ? this.shares.owner(request, url, who) : /^\/api\/people(\/|$)/.test(url.pathname) ? this.people.owner(request, url, who) : url.pathname === "/api/help" ? this.help.owner(request, who) : handleUserRequest(request, {
       DB: this.db,
       MEDIA: media,
       CREDENTIALS_MASTER_KEY: this.env.CREDENTIALS_MASTER_KEY,

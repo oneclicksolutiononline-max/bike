@@ -508,7 +508,8 @@ export async function handleAdmin(request, env, admin, path, method, proven) {
     if (what === "users" && p[1]) {
       const list = await all(DB, "SELECT id, email, first_name, surname, email_proven, google_sub IS NOT NULL AS google, created_at, last_seen_day, suspended_at, closed_at FROM users WHERE id = ?", p[1]);
       if (!list.length) return errRes("Not found", 404);
-      return jsonRes({ ok: true, user: (await describe(env, list))[0], payments: await all(DB, "SELECT * FROM payments WHERE user_id = ? ORDER BY created_at DESC LIMIT 40", p[1]), actions: await all(DB, "SELECT at, action, reason, after_json FROM admin_audit WHERE target = ? ORDER BY at DESC LIMIT 20", p[1]) });
+      const agreed = await askKeeper(env, p[1], "consents").then((r) => r.json()).catch(() => null);
+      return jsonRes({ ok: true, consents: agreed?.ok ? { rows: agreed.rows, whole: agreed.whole } : null, user: (await describe(env, list))[0], payments: await all(DB, "SELECT * FROM payments WHERE user_id = ? ORDER BY created_at DESC LIMIT 40", p[1]), actions: await all(DB, "SELECT at, action, reason, after_json FROM admin_audit WHERE target = ? ORDER BY at DESC LIMIT 20", p[1]) });
     }
     if (what === "users") return jsonRes(await users(env, url));
     if (what === "plans") {

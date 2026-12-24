@@ -9,7 +9,7 @@
 # Privacy
 My Bike keeps the records of your vehicle. It belongs to One Click Solution. Your records are yours: we do not sell them, and we show no advertisements.
 = What is kept
-- Your account: name, email from Google, and what you enter about yourself, such as phone, blood group or an emergency contact.
+- Your account: name, email from Google, date of birth, and what you enter about yourself, such as phone, blood group or an emergency contact.
 - Your vehicles, trips, petrol, bills, expenses, income, service, papers and photos, as you enter them.
 - The route of a trip while it is recorded, also with the phone locked. A message on your phone shows that it is running.
 - Your travel history, only if you switch it on. The full route is kept for 60 days, then one line for each journey.
@@ -28,13 +28,13 @@ Whoever runs My Bike sees your name, email, plan and how much you use, but has n
 = When the app has a fault
 The app tells us what broke, in which version and on which kind of phone. Names, places, addresses and long numbers are taken out first. You can switch this off under Report a problem.
 = How long, and how to delete
-Your records stay as long as you have your account. Under Delete my data you can start afresh or delete the account. You can take that back for 7 days, or for 90 days if you pay, unless you want it gone at once. Then everything is deleted; the last safety copies at Cloudflare disappear within 30 days after that. Only payments stay, because the law asks for it, and a mark that a free trial was used.
+Your records stay as long as you have your account. Under Delete my data you can start afresh or delete the account. You can take that back for 7 days, or for 90 days if you pay, unless you want it gone at once. Then everything is deleted; the last safety copies at Cloudflare disappear within 30 days after that. Only payments stay, because the law asks for it, a mark that a free trial was used, and for one year the proof of what you agreed to, without your name.
 = Your rights
-You can see, correct, take along and delete your data yourself in the app. You can take back every permission. For anything else, write to us below or in the app under Report a problem.
+You can see, correct, take along and delete your data yourself in the app. Under My approvals stands everything you agreed to, word for word and with the day; each can be taken back with one tap. You can name someone who may do this for you if you die or cannot do it yourself: write to us. For questions and complaints write below or in the app under Report a problem. We answer within 90 days. After that you can complain to the Data Protection Board of India.
 = Safety
 Everything travels encrypted. Entries that wait on your phone and your backup files are encrypted too. No system is perfectly safe; if something happens that concerns you, we tell you.
 = Age
-My Bike is for people of 18 or older. Anyone younger needs the permission of a parent.
+My Bike is for people of 18 or older.
 # Terms
 By using My Bike you agree to these terms.
 = Ride safely

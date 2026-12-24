@@ -29,6 +29,7 @@ const _names = {
   'ride_close': 'End trip',
   'trip_end': 'End trip',
   'money': 'Expense',
+  'photo': 'Photo',
 };
 
 /// Entries that are on this phone and not on the server yet.

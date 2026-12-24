@@ -6,6 +6,7 @@ import { workProfit } from "./profit.js";
 import { ALERT_DEPS, DAY, monthsBetween, reportDates } from "./sync.js";
 import { handleSufi } from "./sufi.js";
 import { countClaude } from "./usage.js";
+import { checkResend } from "./mail.js";
 import { closingOf, endingOf, shareOf } from "./shares.js";
 
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
@@ -1238,6 +1239,7 @@ const INTEGRATION_DEFS = {
   cashfree: { label: "Cashfree payments", parts: ["client_id", "client_secret", "mode"], mode: "live", defaultModel: null, requiresApkRebuild: false },
   cashfree_test: { label: "Cashfree test payments", parts: ["client_id", "client_secret", "mode"], mode: "sandbox", defaultModel: null, requiresApkRebuild: false },
   cloudflare_analytics: { label: "Cloudflare usage", parts: ["account_id", "token"], defaultModel: null, requiresApkRebuild: false },
+  resend: { label: "Resend e-mail", parts: ["token", "from"], optional: ["from"], defaultModel: null, requiresApkRebuild: false },
   anthropic_admin: { label: "Claude costs", parts: ["token", "workspace_id"], optional: ["workspace_id"], defaultModel: null, requiresApkRebuild: false },
 };
 
@@ -1247,6 +1249,7 @@ function readParts(def, body) {
   if (def.parts.some((k) => !v[k] && !def.optional?.includes(k))) return { error: "Fill in every part." };
   if (Object.values(v).some((x) => x.length > 400 || /[\s"\\]/.test(x))) return { error: "That does not look like a key." };
   if (def.mode && v.mode !== def.mode) return { error: "Choose test or live." };
+  if (v.from && !isEmail(v.from)) return { error: "The sender must be an e-mail address." };
   return { raw: JSON.stringify(v), masked: v.mode ? `${v.mode === "live" ? "Live" : "Test"} ${maskApiKey(v.client_id)}` : maskApiKey(v.token) };
 }
 
@@ -1431,6 +1434,7 @@ async function probeIntegrationKey(id, apiKey, modelId) {
       if (resp.ok) return { ok: true, status: "connected", error: null };
       return { ok: false, status: resp.status === 403 ? "invalid" : "error", error: `Places API returned HTTP ${resp.status}.` };
     }
+    if (id === "resend") return await checkResend(apiKey);
     if (INTEGRATION_DEFS[id]?.parts) {
       const c = safeJsonParse(apiKey, {});
       const [resp, name] = id.startsWith("cashfree")
@@ -1927,7 +1931,10 @@ async function respond(request, env, strict = false) {
         let testErr = null;
         if (!skipProbe) {
           const probe = await probeIntegrationKey(id, rawKey, modelId);
-          if (!probe.ok) {
+          // A good Resend key is kept while its domain is still being confirmed there; the
+          // e-mails go through it as soon as that is done.
+          if (id === "resend" && probe.status === "error") testErr = probe.error;
+          else if (!probe.ok) {
             return jsonRes({
               ok: false,
               validation_failed: true,
@@ -1957,7 +1964,7 @@ async function respond(request, env, strict = false) {
           ts
         ).run();
         logEvent("integration_key_updated", { id, status: testStatus });
-        return jsonRes({ ok: true, id, masked_key: masked, status: testStatus, updated_at: ts });
+        return jsonRes({ ok: true, id, masked_key: masked, status: testStatus, problem: testErr, updated_at: ts });
       }
 
       if (path.match(/^\/api\/integrations\/[^/]+\/toggle$/) && method === "POST") {

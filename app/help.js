@@ -2,6 +2,7 @@
 // here, with a key of its own, to tell the family by e-mail where the person is. The key can do
 // nothing else, and what is said and to whom was set by the person in the app.
 import { errRes, isEmail, jsonRes, nowIso, parseNum, safeJsonParse, toIstDateStr } from "./user_api.js";
+import { sendMail } from "./mail.js";
 import { cleanName, hashOf, isToken, newToken } from "./shares.js";
 
 const MOST_PEOPLE = 3, MOST_IN_A_DAY = 8;
@@ -80,7 +81,7 @@ export function helpMail(kind, name, lang, place, at) {
 }
 
 /** POST /api/help/now, without a session: the phone may be locked and My Bike closed. */
-export async function handleHelp(request, env, ownerOf, from) {
+export async function handleHelp(request, env, ownerOf) {
   const key = request.headers.get("X-Help") || "", who = isToken(key) ? await ownerOf(env, key) : null;
   if (!who) return errRes("Not found", 404);
   const q = await request.json().catch(() => ({})), kind = ["crash", "fine", "test"].includes(q?.kind) ? q.kind : null;
@@ -90,14 +91,12 @@ export async function handleHelp(request, env, ownerOf, from) {
   if (!res.ok) return res;
   const { to, lang } = await res.json();
   if (!to.length) return jsonRes({ ok: true, sent: 0, failed: 0 });
-  if (!env.EMAIL) return errRes("E-mail is not set up on the server.", 503);
   // How long ago by the clock of the phone; that clock can be wrong.
   const ago = Math.min(12 * 3600e3, Math.max(0, (parseNum(q.now) ?? 0) - (parseNum(q.at) ?? parseNum(q.now) ?? 0)));
   const mail = helpMail(kind, cleanName(who.first_name) || "My Bike", lang, place, Date.now() - ago);
-  const done = await Promise.allSettled(to.map((address) => env.EMAIL.send({ from, to: address, ...mail })));
+  const done = await Promise.allSettled(to.map((address) => sendMail(env, { to: address, ...mail })));
   const bad = done.filter((d) => d.status === "rejected");
   for (const d of bad) console.log(JSON.stringify({ event: "help_mail_failed", code: d.reason?.code || "unknown" }));
   const sent = to.length - bad.length;
-  if (sent) await env.DB.prepare("INSERT INTO usage_total (day, metric, units) VALUES (?, 'cf.email', ?2) ON CONFLICT (day, metric) DO UPDATE SET units = units + ?2").bind(toIstDateStr(null), sent).run().catch(() => {});
   return jsonRes({ ok: sent > 0, sent, failed: bad.length }, sent ? 200 : 502);
 }

@@ -16,7 +16,7 @@ class WhatsNew {
     'It went to reserve? Tap the pencil beside the litres and set the petrol right',
     'Trips the phone noticed by itself: how many there are, and what each one was',
     'You decide: every permission in plain words, and taken back with one tap',
-    'The whole app looks calmer and finer',
+    'Saved at once, also where the internet is weak: photos follow by themselves',
     'Your own bike stands in the studio on Home, without what was behind it',
     'Share a trip as a picture, with your line and the kilometres',
     'The story of your month, page by page',

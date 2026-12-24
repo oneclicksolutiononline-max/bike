@@ -1075,3 +1075,74 @@ test("between an old plan and the smaller one after it nobody is shut out", asyn
   const { hasAccess } = await import("../plans.js"), sub = { status: "scheduled", starts_after: "2026-12-10T06:00:00.000Z" };
   assert.deepEqual(["2026-12-10T05:00:00.000Z", "2026-12-10T07:00:00.000Z", "2026-12-14T07:00:00.000Z"].map((t) => hasAccess(sub, t, 3)), [false, true, false]);
 });
+
+test("e-mails go through Resend from the moment its key is saved, and by Cloudflare when it cannot", async () => {
+  const s = await setup({ keys: false }), before = globalThis.fetch, asked = [];
+  let domains = [], refuse = null, may = true;
+  const answer = (status, body) => new Response(JSON.stringify(body), { status });
+  const sent = () => asked.filter((a) => a.path === "/emails").map((a) => a.body);
+  const token = "re_TestKey_1234567890abcdef", save = (more = {}) => s.boss("PUT", "/api/integrations/resend", { token, ...more });
+  try {
+    globalThis.fetch = async (url, init) => {
+      const u = new URL(url), a = { path: u.pathname, body: init.body && JSON.parse(init.body), headers: init.headers };
+      assert.equal(u.origin, "https://api.resend.com");
+      asked.push(a);
+      if (init.headers.Authorization !== `Bearer ${token}`) return answer(401, { statusCode: 401, name: "validation_error", message: "API key is invalid" });
+      if (a.path === "/domains") return may ? answer(200, { object: "list", data: domains }) : answer(401, { statusCode: 401, name: "restricted_api_key", message: "This API key is restricted to only send emails" });
+      const no = refuse?.(a);
+      return no ? answer(...no) : answer(200, { id: "m" });
+    };
+    const mail = async () => {
+      const key = (await s.boss("GET", "/api/help")).json.key;
+      return callApi(s.env, "POST", "/api/help/now", { body: { kind: "test", now: Date.now(), at: Date.now() }, headers: { "X-Help": key } });
+    };
+    await s.boss("PUT", "/api/help", { people: [{ name: "Aai", email: "aai@example.com" }], lang: "mr" });
+
+    // Without a key as before.
+    assert.equal((await mail()).json.sent, 1);
+    assert.deepEqual([s.mails.length, asked.length], [1, 0]);
+
+    assert.equal((await s.boss("PUT", "/api/integrations/resend", { token: "re_Wrong_1234567890" })).status, 422, "a wrong key is not kept");
+    assert.equal((await save({ from: "nobody" })).status, 400);
+
+    // The domain is not confirmed yet: the key is kept, the mail still goes the old way.
+    const early = await save();
+    assert.deepEqual([early.status, early.json.status], [200, "error"]);
+    assert.match(early.json.problem, /not verified in Resend yet/);
+    assert.equal((await mail()).json.sent, 1);
+    assert.deepEqual([s.mails.length, sent().length], [2, 0]);
+
+    // Once it is, nobody has to do anything.
+    domains = [{ name: "example.org", status: "verified", capabilities: { sending: "enabled" } }];
+    assert.equal((await mail()).json.sent, 1);
+    assert.equal(s.mails.length, 2);
+    assert.deepEqual([sent()[0].from, sent()[0].to], ["My Bike <mybike@example.org>", ["aai@example.com"]]);
+    assert.ok(sent()[0].html && sent()[0].text);
+    assert.equal((await s.boss("POST", "/api/integrations/resend/test", {})).json.status, "connected");
+    assert.deepEqual(sent().at(-1).to, ["delivered@resend.dev"]);
+
+    // Too fast is tried again as the same mail; anything else goes by Cloudflare.
+    let slow = 1;
+    refuse = () => slow-- > 0 && [429, { name: "rate_limit_exceeded", message: "Too many requests" }];
+    asked.length = 0;
+    assert.equal((await mail()).json.sent, 1);
+    const tries = asked.filter((a) => a.path === "/emails").map((a) => a.headers["Idempotency-Key"]);
+    assert.deepEqual([tries.length, tries[0] === tries[1], s.mails.length], [2, true, 2]);
+    refuse = () => [429, { name: "daily_quota_exceeded", message: "You have reached your daily email quota" }];
+    assert.equal((await mail()).json.sent, 1);
+    assert.equal(s.mails.length, 3);
+
+    // A key that may only send works as well, from the address that was entered.
+    [refuse, may] = [null, false];
+    assert.equal((await save({ from: "hello@example.org" })).json.status, "connected");
+    assert.equal(sent().at(-1).from, "My Bike <hello@example.org>");
+    await s.boss("POST", "/api/integrations/resend/toggle", { enabled: false });
+    assert.equal((await mail()).json.sent, 1);
+    assert.equal(s.mails.length, 4, "switched off");
+    const shown = (await s.boss("GET", "/api/integrations?all=1")).text;
+    assert.ok(shown.includes('"resend"') && !shown.includes(token));
+    assert.ok(!JSON.stringify(s.db.prepare("SELECT * FROM integrations").all()).includes(token));
+    const n = (m) => s.accounts.prepare("SELECT SUM(units) AS n FROM usage_total WHERE metric = ?").get(m).n;
+    assert.deepEqual([n("cf.email"), n("resend.email")], [4, 2]);
+  } finally { globalThis.fetch = before; }
+});

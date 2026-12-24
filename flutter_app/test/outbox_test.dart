@@ -1,4 +1,5 @@
 // Entries and trips made without a connection, or when the app was stopped.
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,12 +9,23 @@ import 'package:my_bike/services/gps_tracker.dart';
 import 'package:my_bike/services/sync_engine.dart';
 import 'package:my_bike/services/vault.dart';
 import 'package:my_bike/state/account.dart';
+import 'package:my_bike/state/bike_store.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'support/app.dart';
 import 'support/fakes.dart';
 
 /// A server that saves an entry once per key and can lose its answer.
 class _Server extends FakeApi {
+  /// While set, a photo is on its way and does not arrive.
+  Completer<ApiResult>? slowPhoto, slowEntry;
+  @override
+  Future<ApiResult> upload(File file, String category,
+      {String? bikeId, String? uploadId}) async {
+    final r =
+        await super.upload(file, category, bikeId: bikeId, uploadId: uploadId);
+    return offline ? r : await (slowPhoto?.future ?? Future.value(r));
+  }
+
   final saved = <String, Map<String, dynamic>>{};
   bool loseAnswer = false;
   int status = 200;
@@ -25,6 +37,7 @@ class _Server extends FakeApi {
       String? idemKey,
       Duration timeout = const Duration(seconds: 25)}) async {
     if (offline) return ApiResult(0, false, {'offline': true, 'error': 'x'});
+    if (slowEntry != null) await slowEntry!.future;
     writes.add('$method $path');
     keys.add(idemKey);
     bodies[path] = jsonDecode(jsonEncode(body)) as Map<String, dynamic>;
@@ -230,6 +243,119 @@ void main() {
     await (await reopen()).flush(force: true);
     expect(server.uploads.length, 1);
     expect(server.saved['e1']!['receipt_photo_key'], 'receipt/p1.jpg');
+  });
+
+  group('petrol where the internet is weak', () {
+    const id = '0f8fad5b-d9cb-469f-a165-70867728950e';
+    late File photo;
+    setUp(() => photo = File('${dir.path}/camera.jpg')
+      ..writeAsBytesSync([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]));
+    Future<Outcome> fill(SyncEngine s, {bool withPhoto = true}) =>
+        s.submit(id: 'f1', type: 'fuel', path: '/api/fuel', body: {
+          'bike_id': 'b1',
+          'qty_l': 2.78,
+          'filled_at': DateTime.now().toUtc().toIso8601String(),
+          if (withPhoto) 'receipt_photo_key': 'file:$id',
+        }, files: [
+          if (withPhoto) PendingFile(id, photo.path, 'receipt', 'b1')
+        ]);
+
+    test('the entry never waits for its photo', () async {
+      final sync = SyncEngine(server);
+      server.slowPhoto = Completer();
+      final r = await fill(sync);
+      expect(r.sent, true);
+      expect(server.saved['f1']!['receipt_photo_key'], 'receipt/$id.jpg');
+      expect(sync.pendingCount, 1, reason: 'the photo');
+      expect((await sync.waiting()).single.type, 'photo');
+      // It breaks off, the app is closed, and it still arrives.
+      server.slowPhoto!.complete(ApiResult(0, false, {'offline': true}));
+      while (sync.isSyncing) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      server.slowPhoto = null;
+      photo.deleteSync();
+      final again = await reopen();
+      await again.flush(force: true);
+      expect(server.uploads.toSet(), {'receipt/$id'});
+      expect(again.pendingCount, 0);
+      expect(server.saved.length, 1);
+    });
+
+    test('photos go after every entry', () async {
+      final sync = SyncEngine(server);
+      server.offline = true;
+      await fill(sync);
+      await bill(sync);
+      server
+        ..offline = false
+        ..slowPhoto = Completer();
+      final round = sync.flush(force: true);
+      while (server.uploads.isEmpty) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      expect(server.saved.keys, ['f1', 'bill-1']);
+      // What comes meanwhile does not wait for it either.
+      server.offline = true;
+      await bill(sync, id: 'bill-2');
+      server.offline = false;
+      await sync.flush(early: true);
+      expect(server.saved.keys, contains('bill-2'));
+      server.slowPhoto!.complete(ApiResult(201, true, {'ok': true}));
+      await round;
+      expect(sync.pendingCount, 0);
+    });
+
+    test('a refused fill can be corrected and takes its photo along', () async {
+      final sync = SyncEngine(server);
+      server.status = 422;
+      expect((await fill(sync)).ok, false);
+      expect(sync.pendingCount, 0);
+      server.status = 200;
+      expect((await fill(sync)).sent, true);
+      await sync.flush(force: true);
+      expect(server.uploads, ['receipt/$id']);
+    });
+
+    test('the form closes after a few seconds and the entry goes on', () async {
+      final sync = SyncEngine(server);
+      server.slowEntry = Completer();
+      final clock = Stopwatch()..start();
+      final r = await fill(sync, withPhoto: false);
+      expect((r.sent, r.kept), (false, true));
+      expect(clock.elapsed, lessThan(const Duration(seconds: 7)));
+      expect(sync.waitingFuel.single['qty_l'], 2.78);
+      // Refused only now: nobody can correct it in the form any more.
+      server.status = 422;
+      server.slowEntry!.complete(ApiResult(200, true, {}));
+      while (sync.attentionCount == 0) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      expect((await sync.waiting()).single.problem, 'Refused 422');
+    });
+
+    test('what waits is in the tank already', () async {
+      final sync = FakeSync(server), store = BikeStore(api: server, sync: sync);
+      await store.init();
+      final before = store.fuelAnalytics['estimated_fuel_ml'] as num;
+      final km = store.rangeKm!;
+      server.offline = true;
+      await sync.submit(id: 'f1', type: 'fuel', path: '/api/fuel', body: {
+        'bike_id': store.bikeId,
+        'qty_l': 1.5,
+        'filled_at': DateTime.now().toUtc().toIso8601String(),
+      });
+      expect(store.fuelAnalytics['estimated_fuel_ml'], before + 1500);
+      expect(store.rangeKm, greaterThan(km));
+      // Once it is there the server's own figure counts.
+      server.offline = false;
+      await store.pollNow();
+      await sync.flush(early: true);
+      await store.refresh();
+      expect(sync.pendingCount, 0);
+      expect(store.fuelAnalytics['estimated_fuel_ml'], before);
+      store.dispose();
+    });
   });
 
   test('a trip is safe from the moment it ends', () async {

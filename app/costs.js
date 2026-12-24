@@ -39,7 +39,7 @@ export const METRICS = {
 /** Counted to see what is used; they have no price of their own. */
 export const ACTIVITY = {
   "ai.sufi": "Sufi questions", "ai.ocr": "Bills and papers read", "ai.voice": "Voice entries", "ai.analysis": "AI analyses",
-  "google.map_loads": "Maps opened (free)",
+  "google.map_loads": "Maps opened (free)", "resend.email": "Emails sent by Resend",
 };
 export const SERVICES = {
   cloudflare: "Cloudflare", google: "Google Maps Platform", claude: "Claude AI", email: "Email and codes",

@@ -4,6 +4,7 @@
 // down in admin_audit, and what is delicate needs a fresh proof of who is asking.
 import { askKeeper, cannotClose, close, currentPlan, daysFor, eraseAccount, isPaying, reopen } from "./erase.js";
 import { releases } from "./get.js";
+import { sendMail } from "./mail.js";
 import { adminReports, waitingReports } from "./reports.js";
 import { ACTIVITY, FREE_PART, METRICS, SERVICES, addDays, baseOf, daysOf, freeOf, ledger, marksPassed, partOf, priceOn, projection, rateOn, serviceOf, shareOut, storageUsage, sums, unusual } from "./costs.js";
 import {
@@ -426,7 +427,7 @@ export async function review(env) {
 
 async function mailAdmin(env, subject, text) {
   const to = await env.DB.prepare("SELECT u.email FROM super_admin a JOIN users u ON u.id = a.user_id").first();
-  if (to && env.EMAIL) await env.EMAIL.send({ from: { email: "login@mail.oneclicksolution.online", name: "My Bike" }, to: to.email, subject, text }).catch((e) => logEvent("admin_mail_failed", { code: e?.code || "unknown" }));
+  if (to) await sendMail(env, { to: to.email, subject, text }).catch((e) => logEvent("admin_mail_failed", { code: e?.code || "unknown" }));
 }
 
 /** Once a day: payments that nobody told us about, reminders before a payment, and the providers' own numbers. */
@@ -448,10 +449,9 @@ export async function daily(env) {
   const soon = await all(DB, `SELECT s.*, u.email, p.name AS plan_name FROM subscriptions s JOIN users u ON u.id = s.user_id JOIN plans p ON p.id = s.plan_id
     WHERE s.autopay = 'active' AND s.next_charge_at > ? AND s.next_charge_at < ? AND COALESCE(s.reminded_for, '') <> s.next_charge_at LIMIT 200`, now, new Date(Date.now() + 3 * 864e5).toISOString());
   for (const s of soon) {
-    if (!env.EMAIL) break;
     const day = new Date(Date.parse(s.next_charge_at) + 198e5).toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
     try {
-      await env.EMAIL.send({ from: { email: "login@mail.oneclicksolution.online", name: "My Bike" }, to: s.email, subject: `Your ${s.plan_name} plan renews on ${day}`,
+      await sendMail(env, { to: s.email, subject: `Your ${s.plan_name} plan renews on ${day}`,
         text: `₹${(s.amount_paise / 100).toLocaleString("en-IN")} will be taken by UPI AutoPay on ${day} for My Bike ${s.plan_name}.\n\nYou can stop it any time before that in My Bike: Profile, My plan, Stop AutoPay.` });
       await DB.prepare("UPDATE subscriptions SET reminded_for = next_charge_at WHERE id = ?").bind(s.id).run();
       done.reminded++;
@@ -555,7 +555,7 @@ export async function handleAdmin(request, env, admin, path, method, proven) {
       let r2 = null;
       try { await env.MEDIA.head("health"); r2 = Date.now() - t1; } catch { /* shown as not reachable */ }
       const run = await (await wakeHub(env, "state"))?.json?.().catch(() => null);
-      const keys = await Promise.all(["anthropic", "google_routes", "google_places", "google_geocoding", "cashfree", "cashfree_test", "cloudflare_analytics", "anthropic_admin"].map(async (id) => { const k = await getIntegrationSecret(env, id); return { id, set: !!k.key, enabled: k.enabled, status: k.row?.status ?? null, error: k.row?.last_error ?? null, tested_at: k.row?.last_tested_at ?? null }; }));
+      const keys = await Promise.all(["anthropic", "google_routes", "google_places", "google_geocoding", "cashfree", "cashfree_test", "cloudflare_analytics", "anthropic_admin", "resend"].map(async (id) => { const k = await getIntegrationSecret(env, id); return { id, set: !!k.key, enabled: k.enabled, status: k.row?.status ?? null, error: k.row?.last_error ?? null, tested_at: k.row?.last_tested_at ?? null }; }));
       const [bound] = await all(DB, "SELECT bound_at FROM super_admin");
       return jsonRes({ ok: true, version: String(env.VERSION?.id || "dev").slice(0, 8), schema: (await DB.prepare("SELECT value FROM app_config WHERE key = 'schema_version'").first())?.value ?? null, d1_ms: d1, r2_ms: r2, email: !!env.EMAIL, keys, sync: await all(DB, "SELECT * FROM provider_sync"), hub: run, admin_since: bound?.bound_at ?? null,
         waiting: { ...(await waitingReports(DB)), payments: (await all(DB, "SELECT COUNT(*) AS n FROM subscriptions WHERE status = 'pending'"))[0].n, refunds: (await all(DB, "SELECT COUNT(*) AS n FROM refunds WHERE status = 'waiting'"))[0].n } });

@@ -335,8 +335,60 @@ class BikeStore extends ChangeNotifier {
   /// Someone else has the vehicle now.
   bool get lent => openRide?['rider_name'] != null;
 
-  Map<String, dynamic> get fuelAnalytics =>
-      (dash?['fuel_analytics'] as Map<String, dynamic>?) ?? {};
+  /// What the server knows, with the petrol that is still on its way there.
+  Map<String, dynamic> get fuelAnalytics {
+    final f = (dash?['fuel_analytics'] as Map<String, dynamic>?) ?? {};
+    final cap = f['tank_capacity_ml'] as num?;
+    var ml = f['estimated_fuel_ml'] as num?;
+    final before = ml, now = DateTime.now();
+    for (final b in _fuelWaits) {
+      final at = DateTime.tryParse('${b['filled_at']}');
+      // A slip of long ago says nothing about the tank of today.
+      if ('${b['bike_id']}' != bikeId ||
+          at == null ||
+          now.difference(at).inHours >= 24) {
+        continue;
+      }
+      if (b['is_full_tank'] == true && cap != null) {
+        ml = cap;
+      } else if (ml != null) {
+        final rate = b['rate'] as num?, amount = b['amount'] as num?;
+        final l = b['qty_l'] as num? ??
+            (rate == null || amount == null || rate <= 0 ? 0 : amount / rate);
+        ml = ml + l * 1000;
+        if (cap != null && ml > cap) ml = cap;
+      }
+    }
+    if (ml == before) return f;
+    return {
+      ...f,
+      'estimated_fuel_ml': ml,
+      if (cap != null && cap > 0)
+        'estimated_fuel_percent': (ml! / cap * 100).round().clamp(0, 100),
+    };
+  }
+
+  /// Counted until the server's own figures have it in them.
+  List<Map<String, dynamic>> _fuelWaits = const [];
+  int _waiting = 0;
+  void _heardQueue() {
+    if (_disposed) return;
+    if (sync.waitingFuel.length > _fuelWaits.length) {
+      _fuelWaits = sync.waitingFuel;
+      _notify();
+    }
+    final sent = sync.pendingCount < _waiting;
+    _waiting = sync.pendingCount;
+    // What went up by itself is shown at once.
+    if (sent && !_polling) unawaited(refresh());
+  }
+
+  /// The internet is there again: nothing waits for the next round.
+  Future<void> _back() async {
+    if (sync.pendingCount > 0) await sync.flush(early: true);
+    if (!online) await pollNow();
+  }
+
   double? get mileageKmpl =>
       (fuelAnalytics['active_mileage_kmpl'] as num?)?.toDouble();
   int? get fuelPricePaise =>
@@ -346,6 +398,7 @@ class BikeStore extends ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     bikeId = prefs.getString('mb_selected_bike');
     lastPurpose = prefs.getString('mb_last_purpose') ?? 'personal';
+    sync.addListener(_heardQueue);
     await sync.refreshCounts();
     unawaited(_loadParked());
     await refresh();
@@ -355,6 +408,7 @@ class BikeStore extends ChangeNotifier {
 
   void startLive() {
     if (_disposed) return;
+    api.onBack = () => unawaited(_back());
     api.connect(() => unawaited(pollNow()));
     _newDay();
     _soon();
@@ -707,6 +761,12 @@ class BikeStore extends ChangeNotifier {
     }
     if (_disposed || gen != _generation[section]) return;
     if (worst != null) _setStatus(section, worst!);
+    if (section == DataSection.home &&
+        worst == Freshness.live &&
+        _fuelWaits.length != sync.waitingFuel.length) {
+      _fuelWaits = sync.waitingFuel;
+      changed = true;
+    }
     failed = failed && !_loaded.contains(section);
     if (failed != _failed.contains(section)) {
       failed ? _failed.add(section) : _failed.remove(section);
@@ -754,6 +814,7 @@ class BikeStore extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    sync.removeListener(_heardQueue);
     plans.dispose();
     stopLive();
     status.dispose();

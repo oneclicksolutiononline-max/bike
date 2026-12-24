@@ -17,7 +17,7 @@ My Bike keeps the records of your vehicle. It belongs to One Click Solution. You
 = What it is used for
 Only for what you see in the app: distances, petrol, costs, reminders, reports and help on the way.
 = Who else gets something
-- Cloudflare keeps the records and photos and sends our emails. Its servers can be outside India.
+- Cloudflare keeps the records and photos. Cloudflare or Resend sends our emails. Their servers can be outside India.
 - Google signs you in. Google Maps shows the map and gets the places you search for, where you are when you ask for places nearby or a route, and both ends of a trip, to name them.
 - Claude AI by Anthropic gets a question to Sufi with the records needed for it, or a photo to be read. Only if you allowed it in your profile.
 - Cashfree handles payments. We never see your bank details.

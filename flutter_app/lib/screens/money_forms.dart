@@ -114,7 +114,10 @@ abstract class _MoneyFormState<T extends _MoneyForm> extends State<T> {
   BikeStore get store => widget.store;
   final _clientId = _uuid.v4();
   DateTime when = DateTime.now();
-  final List<({String id, File file, Future<String?> key})> photos = [];
+  final List<({String id, File file})> photos = [];
+
+  /// The names of the photos that are up already.
+  final Map<String, String?> _up = {};
   final note = TextEditingController();
   String? message;
   bool reading = false;
@@ -147,11 +150,11 @@ abstract class _MoneyFormState<T extends _MoneyForm> extends State<T> {
 
   void _attach(File f) {
     final id = _uuid.v4();
-    final key = store.api
+    unawaited(store.api
         .uploadFile(f, photoCategory, bikeId: store.bikeId, uploadId: id)
-        .then<String?>((k) => k)
-        .catchError((_) => null);
-    photos.add((id: id, file: f, key: key));
+        .then<String?>((k) => _up[id] = k)
+        .catchError((_) => null));
+    photos.add((id: id, file: f));
   }
 
   void _use(BillRead r) {
@@ -202,19 +205,14 @@ abstract class _MoneyFormState<T extends _MoneyForm> extends State<T> {
       return;
     }
     setState(() => busy = true);
-    // A photo that is not up by now goes along with the entry.
-    final keys = await Future.wait(photos.map((p) => Future.any([
-          p.key,
-          Future<String?>.delayed(const Duration(seconds: 2)),
-        ])));
+    // Nobody waits here for a photo: one that is not up yet follows.
     final files = [
-      for (final (i, p) in photos.indexed)
-        if (keys[i] == null)
+      for (final p in photos)
+        if (_up[p.id] == null)
           PendingFile(p.id, p.file.path, photoCategory, store.bikeId)
     ];
-    final data =
-        body([for (final (i, p) in photos.indexed) keys[i] ?? 'file:${p.id}'])
-            as Map<String, dynamic>;
+    final data = body([for (final p in photos) _up[p.id] ?? 'file:${p.id}'])
+        as Map<String, dynamic>;
     data.addAll({
       'bike_id': store.bikeId,
       'client_id': _clientId,

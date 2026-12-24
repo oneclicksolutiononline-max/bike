@@ -2152,3 +2152,12 @@ Lasts for about
 It went to reserve? Tap the pencil beside the litres and set the petrol right
 Trips the phone noticed by itself: how many there are, and what each one was
 Saved at once, also where the internet is weak: photos follow by themselves
+Resend
+Sends the e-mails: help after an accident, codes, reminders
+At resend.com: add your domain under Domains and verify it, then make a key under API Keys. Paste it here; it works at once.
+Sender address, if you want your own
+Resend did not accept this key.
+The sender must be an e-mail address.
+Your domain is not verified in Resend yet. Verify it there under Domains; e-mails go through Resend from then on.
+{} is not verified in Resend yet. Verify it there under Domains; e-mails go through Resend from then on.
+Emails sent by Resend

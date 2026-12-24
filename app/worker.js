@@ -9,6 +9,7 @@ import { handleAdmin } from "./admin.js";
 import { cannotClose, close, closing, currentPlan, daysFor, eraseAccount, reopen, trialOf } from "./erase.js";
 import { handleGet } from "./get.js";
 import { handleHelp } from "./help.js";
+import { sendMail } from "./mail.js";
 import { handleContact, handleErrors } from "./reports.js";
 import { hashOf, isToken } from "./shares.js";
 import { PAID_PAGE, PAY_PAGE, PAY_SCRIPT, handlePlan, handleWebhook } from "./plans.js";
@@ -21,7 +22,6 @@ const STEP_UP_TTL_SEC = 5 * 60;
 const CODE_TTL_MS = 10 * 60 * 1000;
 const CODE_MAX_TRIES = 5;
 const WINDOW_SEC = 15 * 60;
-const MAIL_FROM = { email: "login@mail.oneclicksolution.online", name: "My Bike" };
 
 const seconds = () => Math.floor(Date.now() / 1000);
 const clientIp = (request) => request.headers.get("CF-Connecting-IP") || "unknown";
@@ -218,7 +218,6 @@ function codeMail(code, purpose, email, origin) {
 
 /** Returns null when the code went out, otherwise the response to give. */
 async function sendCode(request, env, email, purpose) {
-  if (!env.EMAIL) return errRes("Email sign-in is not set up on the server yet.", 503);
   const limits = [[`code:ip:${clientIp(request)}`, 6, WINDOW_SEC], [`code:to:${email}`, 5, WINDOW_SEC], ["code:all", 200, 24 * 3600]];
   for (const [key, max, win] of limits) {
     if (!(await checkRateLimit(env, key, max, win)).allowed) return errRes("Too many codes requested. Try again in a while.", 429);
@@ -231,8 +230,7 @@ async function sendCode(request, env, email, purpose) {
   await env.DB.prepare("INSERT OR REPLACE INTO login_codes (email, purpose, code_hash, tries, expires_at) VALUES (?, ?, ?, 0, ?)")
     .bind(email, purpose, await hashCode(env, email, purpose, code), Date.now() + CODE_TTL_MS).run();
   try {
-    await env.EMAIL.send({ from: MAIL_FROM, to: email, ...codeMail(code, purpose, email, new URL(request.url).origin) });
-    await env.DB.prepare("INSERT INTO usage_total (day, metric, units) VALUES (?, 'cf.email', 1) ON CONFLICT (day, metric) DO UPDATE SET units = units + 1").bind(todayIst()).run().catch(() => {});
+    await sendMail(env, { to: email, ...codeMail(code, purpose, email, new URL(request.url).origin) });
   } catch (e) {
     logEvent("code_mail_failed", { purpose, code: e?.code || "unknown" });
     return e?.code === "E_RECIPIENT_PLAN_RESTRICTED" || e?.code === "E_RECIPIENT_NOT_ALLOWED"
@@ -581,7 +579,7 @@ export default {
       if (path === "/api/ride" || path.startsWith("/api/ride/")) return await handleRider(request, env, path, method);
       if (path === "/api/help/now" && method === "POST") {
         if (!(await checkRateLimit(env, `help:${clientIp(request)}`, 30, WINDOW_SEC)).allowed) return errRes(TOO_MANY, 429);
-        return await handleHelp(request, env, lenderOf, MAIL_FROM);
+        return await handleHelp(request, env, lenderOf);
       }
       if (path === "/api/contact" && method === "GET") return jsonRes({ ok: true, check: env.TURNSTILE_SECRET && env.TURNSTILE_SITE_KEY || null });
       if (path === "/api/contact" && method === "POST") return await handleContact(request, env, clientIp(request));

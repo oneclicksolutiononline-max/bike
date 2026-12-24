@@ -9,6 +9,7 @@ import '../../l10n/app_localizations.dart';
 import '../../services/gps_tracker.dart';
 import '../../services/gps_warmup.dart';
 import '../../services/maps_service.dart';
+import '../../services/studio.dart';
 import '../../state/account.dart';
 import '../../state/bike_store.dart';
 import '../../theme.dart';
@@ -29,6 +30,8 @@ import '../ride_actions.dart';
 import '../riding_view.dart';
 import '../route_screen.dart';
 import '../search_screen.dart';
+import '../../services/consents.dart';
+import '../month_story.dart';
 import '../signs.dart';
 import '../where_to_screen.dart';
 import '../../widgets/words.dart';
@@ -84,6 +87,12 @@ class _HomeTabState extends State<HomeTab> {
     store.removeListener(_loadRoute);
     GpsWarmup.position.removeListener(_placed);
     super.dispose();
+  }
+
+  /// The person's own photo fills the top, and is not in the studio.
+  bool get _onPhoto {
+    final key = store.bike?['photo_key']?.toString();
+    return key != null && Studio.of(key) == null;
   }
 
   void _loadRoute() {
@@ -146,13 +155,13 @@ class _HomeTabState extends State<HomeTab> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-        listenable: Listenable.merge([store, widget.gps]),
+        listenable: Listenable.merge([store, widget.gps, Studio.changed]),
         builder: (context, _) {
           final riding = store.dash != null &&
               store.bike != null &&
               widget.actions.rideInProgress;
           return AnnotatedRegion<SystemUiOverlayStyle>(
-            value: context.palette.isDark || store.bike?['photo_key'] != null
+            value: context.palette.isDark || _onPhoto
                 ? SystemUiOverlayStyle.light
                 : SystemUiOverlayStyle.dark,
             child: Scaffold(
@@ -213,9 +222,7 @@ class _HomeTabState extends State<HomeTab> {
         child: _Heading(
             scroll: widget.scroll,
             // The person's own picture goes up to the top of the screen.
-            onPhoto: store.dash != null &&
-                store.bike?['photo_key'] != null &&
-                !Room.of(context).two,
+            onPhoto: store.dash != null && _onPhoto && !Room.of(context).two,
             child: _header(context)),
       ),
     ]);
@@ -268,11 +275,10 @@ class _HomeTabState extends State<HomeTab> {
             const SizedBox(width: 4),
             const SufiButton(),
             const SizedBox(width: 8),
-            _round(
-                context,
-                CupertinoIcons.search,
-                'Search',
-                () => openSearch(context,
+            HeadButton(
+                icon: CupertinoIcons.search,
+                label: 'Search',
+                onTap: () => openSearch(context,
                     store: store,
                     actions: widget.actions,
                     account: widget.account,
@@ -287,11 +293,10 @@ class _HomeTabState extends State<HomeTab> {
                   textColor: Colors.white,
                   offset: const Offset(-1, 0),
                   label: Text('${store.unreadAlerts.length}'),
-                  child: _round(
-                      context,
-                      CupertinoIcons.bell,
-                      'Alerts',
-                      () => pushPage(
+                  child: HeadButton(
+                      icon: CupertinoIcons.bell,
+                      label: 'Alerts',
+                      onTap: () => pushPage(
                           context, 'Alerts', AlertsScreen(store: store))),
                 )),
             if (ShellActions.maybeOf(context) case final shell?) ...[
@@ -301,19 +306,6 @@ class _HomeTabState extends State<HomeTab> {
           ]),
         );
       });
-
-  Widget _round(
-          BuildContext context, IconData icon, String label, VoidCallback go) =>
-      Material(
-        color: context.palette.glass,
-        shape: const CircleBorder(),
-        clipBehavior: Clip.antiAlias,
-        child: IconButton(
-            tooltip: tr(label),
-            constraints: const BoxConstraints.tightFor(width: 44, height: 44),
-            onPressed: go,
-            icon: Icon(icon, size: 21, color: context.palette.text)),
-      );
 
   List<Widget> _body(BuildContext context) {
     final l = AppLocalizations.of(context);
@@ -366,6 +358,7 @@ class _HomeTabState extends State<HomeTab> {
     final pct = (fa['estimated_fuel_percent'] as num?)?.toDouble();
     final cards = [
       AskCard(store: store, journeys: store.journeys),
+      StoryCard(key: ValueKey('story ${store.bikeId}'), store: store),
       _whereTo(context),
       ParkedCard(store: store, at: _at),
       _map(context),
@@ -381,6 +374,7 @@ class _HomeTabState extends State<HomeTab> {
       odoM: store.currentOdoM,
       todayM: dash['today_completed_m'] as num?,
       note: _lastUse(),
+      onFuel: () => openTank(context, store),
       beside: GuideTarget(
           id: 'home_forgot',
           child: TextButton(
@@ -389,6 +383,7 @@ class _HomeTabState extends State<HomeTab> {
                 padding: EdgeInsets.zero,
                 textStyle: const TextStyle(
                     fontFamily: BikeTheme.fontFamily,
+                    fontFamilyFallback: BikeTheme.fontFamilyFallback,
                     fontSize: Type.small,
                     fontWeight: FontWeight.w600)),
             onPressed: () => widget.actions.forgotTrip(context),
@@ -478,7 +473,7 @@ class _HomeTabState extends State<HomeTab> {
                   child: Pressable(
                     onTap: () => widget.actions.whereTo(context, typing: true),
                     child: Padding(
-                      padding: const EdgeInsets.fromLTRB(18, 18, 8, 18),
+                      padding: const EdgeInsets.fromLTRB(20, 21, 8, 21),
                       child: Row(children: [
                         Icon(CupertinoIcons.search, size: 23, color: p.text),
                         const SizedBox(width: 13),
@@ -500,7 +495,7 @@ class _HomeTabState extends State<HomeTab> {
                     onPressed: () =>
                         widget.actions.whereTo(context, listening: true),
                     icon: Icon(CupertinoIcons.mic, size: 22, color: p.muted)),
-                const SizedBox(width: 6),
+                const SizedBox(width: 9),
               ]),
               DecoratedBox(
                 decoration: BoxDecoration(border: Border(top: line)),
@@ -510,10 +505,18 @@ class _HomeTabState extends State<HomeTab> {
                       children: [
                         Expanded(child: _shortcut('home')),
                         VerticalDivider(
-                            width: 1, thickness: 1, color: p.separator),
+                            width: 1,
+                            thickness: 1,
+                            indent: 15,
+                            endIndent: 15,
+                            color: p.separator),
                         Expanded(child: _shortcut('work')),
                         VerticalDivider(
-                            width: 1, thickness: 1, color: p.separator),
+                            width: 1,
+                            thickness: 1,
+                            indent: 15,
+                            endIndent: 15,
+                            color: p.separator),
                         Expanded(
                             child: _short(
                                 Icons.local_gas_station_outlined,
@@ -578,7 +581,7 @@ class _HomeTabState extends State<HomeTab> {
         label: '$name, $note',
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 11),
+          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 16),
           child: MediaQuery.withClampedTextScaling(
             maxScaleFactor: 1.3,
             child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
@@ -654,8 +657,9 @@ class _HomeTabState extends State<HomeTab> {
         child: Container(
           width: 42,
           height: 42,
-          decoration: BoxDecoration(color: p.text, shape: BoxShape.circle),
-          child: Icon(context.onward, size: 18, color: p.bg),
+          decoration: BoxDecoration(
+              color: p.tint(BikeColors.primary), shape: BoxShape.circle),
+          child: Icon(context.onward, size: 18, color: p.accent),
         ),
       ),
     ]);
@@ -663,29 +667,27 @@ class _HomeTabState extends State<HomeTab> {
     if (!shown && _here == null) return Panel(child: info);
     return Panel(
       padding: EdgeInsets.zero,
-      child: SizedBox(
-        // Never so high that a small or split screen shows only map.
-        height: (Room.of(context).height * .34).clamp(200, 340).toDouble(),
-        child: Stack(fit: StackFit.expand, children: [
-          RideMap(
-              segments: shown ? _route : const [],
-              here: shown ? null : _here,
-              still: true,
-              padding: const EdgeInsets.only(bottom: 80)),
-          const Positioned(left: 12, top: 12, child: MapLookPicker()),
-          Positioned(
-            left: 10,
-            right: 10,
-            bottom: 10,
-            child: Container(
-              padding: const EdgeInsets.fromLTRB(14, 9, 9, 9),
-              decoration: BoxDecoration(
-                  color: p.glass, borderRadius: BorderRadius.circular(18)),
-              child: info,
-            ),
-          ),
-        ]),
-      ),
+      child: Column(children: [
+        SizedBox(
+          // Never so high that a small or split screen shows only map.
+          height: (Room.of(context).height * .3).clamp(180, 320).toDouble(),
+          child: Stack(fit: StackFit.expand, children: [
+            RideMap(
+                segments: shown ? _route : const [],
+                here: shown ? null : _here,
+                still: true,
+                silver: true,
+                // The way stays clear of the button.
+                padding: const EdgeInsets.only(top: 48)),
+            const PositionedDirectional(
+                end: 10, top: 10, child: MapLookPicker()),
+          ]),
+        ),
+        // Under the map, so that nothing of it is covered.
+        Padding(
+            padding: const EdgeInsetsDirectional.fromSTEB(16, 13, 12, 13),
+            child: info),
+      ]),
     );
   }
 
@@ -728,22 +730,16 @@ class _HomeTabState extends State<HomeTab> {
     }
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       title,
+      // All of them in sight, side by side where they fit. What is left over
+      // in the last line has it to itself.
       LayoutBuilder(builder: (context, box) {
-        final width = due.length == 1 ? box.maxWidth : 222.0;
-        return SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          clipBehavior: Clip.none,
-          child: IntrinsicHeight(
-            child:
-                Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              for (final (i, a) in due.indexed)
-                Padding(
-                  padding: EdgeInsetsDirectional.only(start: i == 0 ? 0 : 10),
-                  child: SizedBox(width: width, child: _dueCard(context, a)),
-                ),
-            ]),
-          ),
-        );
+        final least = 150 * MediaQuery.textScalerOf(context).scale(1);
+        final beside =
+            ((box.maxWidth + 10) / (least + 10)).floor().clamp(1, 4).toInt();
+        return Column(children: [
+          for (var from = 0; from < due.length; from += beside)
+            _dueLine(context, due.skip(from).take(beside).toList()),
+        ]);
       }),
     ]);
   }
@@ -752,69 +748,93 @@ class _HomeTabState extends State<HomeTab> {
         width: 44,
         height: 44,
         decoration: BoxDecoration(
-            color: color, borderRadius: BorderRadius.circular(14)),
-        child: Icon(icon, size: 22, color: Colors.white),
+            color: context.palette.tint(color),
+            borderRadius: BorderRadius.circular(14)),
+        child: Icon(icon, size: 22, color: color),
       );
 
-  Widget _dueCard(BuildContext context, Map a) {
+  Widget _dueLine(BuildContext context, List<Map> line) => IntrinsicHeight(
+        child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          for (final (i, a) in line.indexed) ...[
+            if (i > 0) const SizedBox(width: 10),
+            Expanded(child: _dueCard(context, a, narrow: line.length > 1)),
+          ],
+        ]),
+      );
+
+  /// [narrow]: next to another one, so its words stand under the picture.
+  Widget _dueCard(BuildContext context, Map a, {required bool narrow}) {
     final p = context.palette;
     final doc = a['kind'] == 'document';
     final sign = a['kind'] == 'budget' || a['kind'] == 'mileage';
     final late = a['severity'] == 'error';
-    final color = late
-        ? BikeColors.danger
-        : doc
-            ? const Color(0xFF2F6F8F)
-            : const Color(0xFFE04710);
+    final color = late ? const Color(0xFFE5452F) : BikeColors.primary;
     final budget = (a['budget_paise'] as num?) ?? 0;
     final life = budget > 0
         ? 1 - ((a['used_paise'] as num?) ?? 0) / budget
         : (a['life'] as num?)?.toDouble();
+    final icon = _tile(
+        sign
+            ? signIcon(a['kind'])
+            : doc
+                ? CupertinoIcons.doc_text
+                : CupertinoIcons.wrench,
+        color);
+    final words =
+        Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text('${a['title']}'.replaceFirst(RegExp(r' \([A-Z_]+\)$'), ''),
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(
+              fontSize: Type.body,
+              height: 1.2,
+              letterSpacing: -.3,
+              fontWeight: FontWeight.w700)),
+      const SizedBox(height: 3),
+      Text('${a['subtitle']}'.split(' · ').first,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+              fontSize: Type.small,
+              height: 1.25,
+              fontWeight: late ? FontWeight.w600 : null,
+              color: late ? p.danger : p.muted)),
+    ]);
     return Panel(
       padding: const EdgeInsets.all(14),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Row(children: [
-          _tile(
-              sign
-                  ? signIcon(a['kind'])
-                  : doc
-                      ? CupertinoIcons.doc_fill
-                      : CupertinoIcons.wrench_fill,
-              color),
-          const SizedBox(width: 12),
-          Expanded(
-            child:
-                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('${a['title']}'.replaceFirst(RegExp(r' \([A-Z_]+\)$'), ''),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                      fontSize: Type.body,
-                      letterSpacing: -.3,
-                      fontWeight: FontWeight.w700)),
-              const SizedBox(height: 1),
-              Text('${a['subtitle']}'.split(' · ').first,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                      fontSize: Type.small,
-                      fontWeight: late ? FontWeight.w600 : null,
-                      color: late ? p.danger : p.muted)),
-            ]),
-          ),
-        ]),
+        if (narrow) ...[
+          Align(alignment: AlignmentDirectional.centerStart, child: icon),
+          const SizedBox(height: 11),
+          words,
+        ] else
+          Row(children: [
+            icon,
+            const SizedBox(width: 12),
+            Expanded(child: words),
+          ]),
+        // Bars and buttons of cards side by side are on one line.
+        const Spacer(),
         const SizedBox(height: 14),
         if (life != null) ...[
           GrowBar(
               fraction: (1 - life).clamp(0.04, 1.0),
-              height: 7,
+              height: 5,
               color: color,
               track: p.track),
           const SizedBox(height: 12),
         ],
-        const Spacer(),
         OutlinedButton(
-          style: OutlinedButton.styleFrom(minimumSize: const Size(64, 44)),
+          // Slim to look at, and as large as before to touch.
+          style: OutlinedButton.styleFrom(
+              minimumSize: const Size(64, 36),
+              tapTargetSize: MaterialTapTargetSize.padded,
+              backgroundColor: Colors.transparent,
+              side: BorderSide(
+                  color: p.isDark
+                      ? const Color(0xFF3A3E45)
+                      : const Color(0xFFD3D7DC)),
+              padding: const EdgeInsets.symmetric(horizontal: 8)),
           onPressed: () => sign
               ? openSign(context, store, a)
               : doc
@@ -841,7 +861,11 @@ class _HomeTabState extends State<HomeTab> {
     final rows = [
       ('Earned', n('income_paise'), p.success),
       ('Petrol', n('fuel_paise'), BikeColors.primary),
-      ('Service', n('maint_paise'), const Color(0xFF2F8FB3)),
+      (
+        'Service',
+        n('maint_paise'),
+        p.isDark ? const Color(0xFFC9CCD2) : const Color(0xFF3A3D43)
+      ),
       if (n('other_paise') > 0) ('Other', n('other_paise'), BikeColors.gray),
     ];
     final most = rows.map((r) => r.$2).fold<num>(1, (a, b) => a > b ? a : b);
@@ -858,28 +882,29 @@ class _HomeTabState extends State<HomeTab> {
         Pressable(
           onTap: () => widget.goTo(2),
           child: Column(children: [
-            Row(children: [
-              Expanded(
-                child: Text('Spent',
-                    style: TextStyle(fontSize: Type.body, color: p.muted)),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: Text('Spent',
+                  style: TextStyle(fontSize: Type.small, color: p.muted)),
+            ),
+            const SizedBox(height: 1),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: CountText(Fmt.rsWhole(spent),
+                    key: ValueKey(_soFar),
+                    style: const TextStyle(
+                        fontSize: Type.display,
+                        height: 1.15,
+                        letterSpacing: -1.1,
+                        fontWeight: FontWeight.w700)),
               ),
-              Flexible(
-                flex: 2,
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: CountText(Fmt.rsWhole(spent),
-                      key: ValueKey(_soFar),
-                      style: const TextStyle(
-                          fontSize: Type.title,
-                          letterSpacing: -1.1,
-                          fontWeight: FontWeight.w700)),
-                ),
-              ),
-            ]),
+            ),
             const SizedBox(height: 6),
             for (final (name, paise, color) in rows)
               Padding(
-                padding: const EdgeInsets.only(top: 9),
+                padding: const EdgeInsets.only(top: 11),
                 child: Row(children: [
                   SizedBox(
                       width: 66,
@@ -892,9 +917,9 @@ class _HomeTabState extends State<HomeTab> {
                   Expanded(
                     child: GrowBar(
                         fraction: paise / most,
-                        height: 20,
-                        radius: 7,
-                        color: color),
+                        height: 6,
+                        color: color,
+                        track: p.isDark ? p.track : const Color(0xFFECEEF0)),
                   ),
                   SizedBox(
                     width: 92,
@@ -923,6 +948,7 @@ class _HomeTabState extends State<HomeTab> {
                         padding: EdgeInsets.zero,
                         textStyle: const TextStyle(
                             fontFamily: BikeTheme.fontFamily,
+                            fontFamilyFallback: BikeTheme.fontFamilyFallback,
                             fontSize: Type.small,
                             fontWeight: FontWeight.w600)),
                     onPressed: () => openBudget(context, store),
@@ -947,7 +973,8 @@ class _LocationOff extends StatelessWidget {
 
   static Future<void> _allow() async {
     await GpsWarmup.start(ask: true);
-    if (GpsWarmup.state.value == GpsReady.notAllowed) {
+    if (GpsWarmup.state.value == GpsReady.notAllowed &&
+        Consents.has('location')) {
       await Geolocator.openAppSettings();
     }
   }
@@ -1018,17 +1045,12 @@ class _Heading extends StatelessWidget {
             value: p.isDark || light
                 ? SystemUiOverlayStyle.light
                 : SystemUiOverlayStyle.dark,
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 180),
+            child: Frosted(
+              over: over,
               padding: EdgeInsets.fromLTRB(
                   12, MediaQuery.paddingOf(context).top, 12, 0),
-              decoration: BoxDecoration(
-                  color: p.bg.withValues(alpha: over ? 1 : 0),
-                  border: Border(
-                      bottom: BorderSide(
-                          color: p.separator.withValues(alpha: over ? 1 : 0)))),
               child:
-                  light ? Theme(data: BikeTheme.dark(), child: child!) : child,
+                  light ? Theme(data: BikeTheme.dark(), child: child!) : child!,
             ),
           );
         },

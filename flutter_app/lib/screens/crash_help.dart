@@ -6,6 +6,7 @@ import 'dart:convert';
 import '../api_client.dart';
 import '../l10n/tongue.dart';
 import '../layout.dart';
+import '../services/consents.dart';
 import '../services/crash_help.dart';
 import '../theme.dart';
 import '../widgets/ios_ui.dart';
@@ -109,6 +110,8 @@ class _CrashHelpScreenState extends State<CrashHelpScreen>
   Future<void> _save() async {
     if (_busy) return;
     FocusScope.of(context).unfocus();
+    if (_people!.any((p) => !p.empty) && !await Consents.need('crash')) return;
+    if (!mounted) return;
     setState(() => _busy = true);
     final r = await widget.api.send('PUT', '/api/help', body: {
       'people': [

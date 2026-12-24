@@ -8,6 +8,7 @@ import 'package:image_picker/image_picker.dart';
 import '../theme.dart';
 import '../widgets/ios_ui.dart';
 import '../services/app_lock.dart';
+import '../services/consents.dart';
 import '../widgets/words.dart';
 import '../l10n/tongue.dart';
 import '../layout.dart';
@@ -16,9 +17,12 @@ import '../layout.dart';
 ///
 /// The phone's own camera app is not used: Android may close My Bike while
 /// another app is in front, and the form being filled would be lost.
-Future<File?> takePhoto(BuildContext context, {String hint = ''}) =>
-    Navigator.of(context, rootNavigator: true).push<File>(CupertinoPageRoute(
-        fullscreenDialog: true, builder: (_) => CameraScreen(hint: hint)));
+Future<File?> takePhoto(BuildContext context, {String hint = ''}) async {
+  if (!await Consents.need('photos') || !context.mounted) return null;
+  return Navigator.of(context, rootNavigator: true).push<File>(
+      CupertinoPageRoute(
+          fullscreenDialog: true, builder: (_) => CameraScreen(hint: hint)));
+}
 
 class CameraScreen extends StatefulWidget {
   final String hint;

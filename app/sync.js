@@ -159,7 +159,7 @@ export const ALERT_DEPS = [...over(ANY, ["bikes", "readings", "moves", "document
 
 const ANSWERS = [
   [/^\/api\/dashboard$/, (b) => [
-    ...ALERT_DEPS, ...over(b, ["rides", "fuel", "bills", "expenses", "jobs", "income", "shares"]), ...over("-", ["conflicts", "config", "integrations", "journeys"]),
+    ...ALERT_DEPS, ...over(b, ["rides", "fuel", "bills", "expenses", "jobs", "income", "shares"]), ...over("-", ["conflicts", "config", "integrations", "journeys", "reports"]),
   ]],
   [/^\/api\/alerts$/, () => ALERT_DEPS],
   // With pages it holds trips only; earlier app versions read everything of a month.
@@ -186,8 +186,10 @@ const ANSWERS = [
     const m = [isMonth(q.get("month")) ? q.get("month") : ANY];
     return [...over("-", ["journeys"], m), ...over(ANY, ["rides"], m), ...over(ANY, ["bikes"]), DAY];
   }],
+  [/^\/api\/feedback$/, () => over("-", ["reports"])],
   [/^\/api\/places$/, () => over("-", ["places"])],
   [/^\/api\/integrations$/, () => [...over("-", ["integrations"]), DAY]],
+  [/^\/api\/rides\/usual$/, (b) => [...over(b, ["rides"]), ...over("-", ["places"]), DAY]],
   [/^\/api\/rides\/[^/]+$/, () => [...over(ANY, ["rides", "jobs", "expenses", "fuel", "traces"]), ...over("-", ["audit"]), DAY]],
 ];
 

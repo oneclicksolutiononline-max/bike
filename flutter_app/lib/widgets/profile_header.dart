@@ -73,7 +73,7 @@ class ProfileHeader extends StatelessWidget {
               top: top + 8,
               right: 16,
               child: Row(children: [
-                const SufiButton(),
+                Theme(data: BikeTheme.dark(), child: const SufiButton()),
                 const SizedBox(width: 9),
                 _button(CupertinoIcons.search, 'Search', onSearch),
               ])),
@@ -109,7 +109,8 @@ class ProfileHeader extends StatelessWidget {
             child: Container(
               padding: const EdgeInsets.fromLTRB(18, 11, 14, 11),
               decoration: BoxDecoration(
-                  color: p.text, borderRadius: BorderRadius.circular(24)),
+                  color: p.tint(BikeColors.primary),
+                  borderRadius: BorderRadius.circular(24)),
               child: FittedBox(
                 fit: BoxFit.scaleDown,
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -121,9 +122,9 @@ class ProfileHeader extends StatelessWidget {
                           fontSize: Type.label,
                           letterSpacing: -.2,
                           fontWeight: FontWeight.w600,
-                          color: p.bg)),
+                          color: p.accent)),
                   const SizedBox(width: 6),
-                  Icon(context.onward, size: 14, color: p.bg),
+                  Icon(context.onward, size: 14, color: p.accent),
                 ]),
               ),
             ),
@@ -317,7 +318,7 @@ class _Waves extends CustomPainter {
           ..shader = const LinearGradient(
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
-                  colors: [Color(0xFF0C141B), Color(0xFF22394B)])
+                  colors: [Color(0xFF141618), Color(0xFF34373D)])
               .createShader(all));
   }
 

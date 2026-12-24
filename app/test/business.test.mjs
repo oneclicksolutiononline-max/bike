@@ -642,6 +642,45 @@ test("budgets: each mark is told once, and a hard limit stops only what costs", 
   assert.ok(today);
 });
 
+test("Google is asked only for what it gives free, each kind by itself", async () => {
+  const s = await setup({ keys: false }), p = await s.person("asha@example.com"), month = todayIst().slice(0, 7), day = `${month}-01`;
+  const add = (metric, units) => s.accounts.prepare("INSERT OR REPLACE INTO usage_total (day, metric, units) VALUES (?, ?, ?)").run(day, metric, units);
+  const again = async () => { await p.call("GET", "/api/bikes"); s.objectOf(p.id).meter.add("ai.sufi"); await s.objectOf(p.id).meter.keep(); await s.alarms(); };
+  const routes = { origin: { lat: 18.5, lng: 73.8 }, destination: { lat: 18.6, lng: 73.9 } }, near = "/api/places/search?near=gas_station&lat=18.5&lng=73.8";
+  const stopped = async () => (await p.call("GET", "/api/plan")).json.stopped;
+  // The admin is known from the first visit on.
+  await s.boss("GET", "/api/admin/costs");
+  add("google.routes", 6299);
+  await again();
+  assert.deepEqual(await stopped(), [], "nine tenths of 7,000 is 6,300");
+  assert.equal((await p.call("POST", "/api/routes/compute", routes)).json.paused, undefined);
+  add("google.routes", 6300);
+  add("google.places_more", 6500);
+  s.mails.length = 0;
+  await again();
+  assert.deepEqual((await stopped()).sort(), ["google.places_more", "google.routes"]);
+  assert.equal(s.mails.length, 2);
+  assert.match(s.mails.map((m) => m.text).join(), /6300 of 7000 free ones used/);
+  for (const who of [(...a) => p.call(...a), s.boss]) assert.equal((await who("POST", "/api/routes/compute", routes)).json.paused, true, "also for the admin");
+  assert.equal((await p.call("GET", "/api/places/search?q=pune")).json.paused, undefined, "another kind has its own free part");
+  assert.equal((await p.call("GET", `${near}&more=1`)).json.paused, undefined, "asked without opening hours instead");
+  add("google.places_near", 34000);
+  await again();
+  assert.equal((await p.call("GET", `${near}&more=1`)).json.paused, true);
+  // The phone is told not to begin directions of its own.
+  add("google.navigation", 6400);
+  await again();
+  assert.ok((await stopped()).includes("google.navigation"));
+
+  const c = (await s.boss("GET", "/api/admin/costs")).json;
+  assert.deepEqual(c.google_free.find((f) => f.metric === "google.routes"), { metric: "google.routes", name: "Routes API, two-wheeler", units: 6300, free: 7000 });
+  assert.equal(c.settings.budgets.free_only, true, "on without anyone asking");
+  await s.boss("PUT", "/api/admin/settings/budgets", { free_only: false });
+  assert.deepEqual(await stopped(), []);
+  await s.boss("PUT", "/api/admin/settings/budgets", { month_paise: 100 });
+  assert.equal((await s.boss("GET", "/api/admin/costs")).json.settings.budgets.free_only, false, "it stays as it was set");
+});
+
 test("a person's costs add up to what they used, and nothing private is shown", async () => {
   const s = await setup({ keys: false }), a = await s.person("a@example.com"), b = await s.person("b@example.com");
   await s.boss("POST", "/api/admin/rates", { currency: "USD", effective_from: "2026-01-01", inr_e4: 800000 });

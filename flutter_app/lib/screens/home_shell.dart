@@ -57,6 +57,7 @@ class HomeShell extends StatefulWidget {
   final ThemeMode themeMode;
   final ValueChanged<ThemeMode> onThemeChanged;
   final VoidCallback onLogout;
+  final VoidCallback? onFresh;
   final VoidCallback onSessionExpired;
 
   const HomeShell({
@@ -69,6 +70,7 @@ class HomeShell extends StatefulWidget {
     required this.themeMode,
     required this.onThemeChanged,
     required this.onLogout,
+    this.onFresh,
     required this.onSessionExpired,
   });
 
@@ -483,6 +485,7 @@ class _HomeShellState extends State<HomeShell>
             themeMode: _theme,
             onThemeChanged: widget.onThemeChanged,
             onLogout: widget.onLogout,
+            onFresh: widget.onFresh,
             scroll: _scrolls[4]),
       };
 
@@ -590,7 +593,12 @@ class _PersonButton extends StatelessWidget {
               isLabelVisible: updater.availableUpdate != null,
               smallSize: 11,
               backgroundColor: BikeColors.primary,
-              child: Avatar(account: account, size: 44),
+              child: DecoratedBox(
+                  position: DecorationPosition.foreground,
+                  decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: HeadCircle.edge(context.palette)),
+                  child: Avatar(account: account, size: 44)),
             ),
           ),
         ),
@@ -650,10 +658,25 @@ class _TabBar extends StatelessWidget {
                     child: Container(
                         width: Touch.bar,
                         height: Touch.bar,
-                        decoration: const BoxDecoration(
-                            color: BikeColors.primary, shape: BoxShape.circle),
+                        decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            gradient: const LinearGradient(
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                                colors: [
+                                  Color(0xFFFF7440),
+                                  BikeColors.primary
+                                ]),
+                            boxShadow: context.palette.isDark
+                                ? null
+                                : const [
+                                    BoxShadow(
+                                        color: Color(0x40FF5A1F),
+                                        blurRadius: 16,
+                                        offset: Offset(0, 6))
+                                  ]),
                         child: const Icon(CupertinoIcons.add,
-                            size: 29, color: Colors.white)),
+                            size: 26, color: Colors.white)),
                   ),
                 ],
               )),
@@ -664,6 +687,7 @@ class _TabBar extends StatelessWidget {
 
   static const _labelStyle = TextStyle(
       fontFamily: BikeTheme.fontFamily,
+      fontFamilyFallback: BikeTheme.fontFamilyFallback,
       fontSize: Type.tiny,
       letterSpacing: -0.15,
       fontWeight: FontWeight.w600);
@@ -716,7 +740,9 @@ class _TabBar extends StatelessWidget {
                   width: share[index],
                   child: DecoratedBox(
                       decoration: BoxDecoration(
-                          color: p.isDark ? Colors.white : BikeColors.lightText,
+                          color: p.isDark
+                              ? const Color(0x38FF5A1F)
+                              : const Color(0xFFFFE9E0),
                           borderRadius: BorderRadius.circular(27))),
                 ),
               Row(children: [
@@ -730,9 +756,9 @@ class _TabBar extends StatelessWidget {
 
   Widget _item(int i, BikePalette p) {
     final on = i == index;
-    final c = on
-        ? (p.isDark ? Colors.black : Colors.white)
-        : (p.isDark ? const Color(0xFFB9BCC2) : const Color(0xFF5F636B));
+    final off = p.isDark ? const Color(0xFFB9BCC2) : const Color(0xFF5F636B);
+    // Small letters need the deeper orange to be read on the tint.
+    final c = on ? (p.isDark ? const Color(0xFFFF8A5C) : p.accent) : off;
     return Semantics(
       selected: on,
       button: true,
@@ -742,7 +768,7 @@ class _TabBar extends StatelessWidget {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(_icons[i], size: 21, color: c),
+            Icon(_icons[i], size: 21, color: on ? BikeColors.primary : off),
             const SizedBox(height: 3),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 4),

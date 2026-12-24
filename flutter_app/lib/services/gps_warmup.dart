@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
+import 'consents.dart';
 
 enum GpsReady { searching, ready, notAllowed, switchedOff }
 
@@ -28,6 +29,10 @@ class GpsWarmup {
   /// With [ask] the phone may ask for permission.
   static Future<void> start({bool ask = false}) async {
     _wanted = true;
+    if (!(ask ? await Consents.need('location') : Consents.has('location'))) {
+      state.value = GpsReady.notAllowed;
+      return;
+    }
     // Location may be switched on or off while the app is open.
     _switch ??= Geolocator.getServiceStatusStream().listen((s) {
       if (!_wanted) return;

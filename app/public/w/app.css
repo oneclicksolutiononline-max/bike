@@ -432,3 +432,8 @@ pre { margin: 0 0 12px; padding: 13px 16px; border-radius: 15px; background: var
   .alert .grow { min-width: 55%; }
   .filter .two { flex-direction: column; width: 100%; }
 }
+.wrote-top { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+.said { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 16.5px; line-height: 1.55; margin: 12px 0; }
+.shots { display: flex; flex-wrap: wrap; gap: 10px; margin: 4px 0 14px; }
+.shots img { display: block; width: 104px; height: 104px; object-fit: cover; border-radius: 16px; background: var(--fill); }
+.answer { background: var(--fill); border-radius: 18px; padding: 13px 16px; margin: 0 0 12px; white-space: pre-wrap; overflow-wrap: anywhere; }

@@ -4,15 +4,19 @@ import 'package:flutter/cupertino.dart' hide Text;
 import 'package:flutter/material.dart' hide Text;
 import 'package:flutter/services.dart';
 import '../api_client.dart';
+import '../services/consents.dart';
 import '../services/google_auth.dart';
 import '../theme.dart';
+import '../utils.dart';
 import '../widgets/motion.dart';
 import '../widgets/opening.dart';
 import 'profile_fields.dart';
 import '../widgets/words.dart';
 import '../l10n/tongue.dart';
 import '../widgets/ios_ui.dart';
+import 'approval_sheet.dart';
 import 'language_screen.dart';
+import 'legal_screen.dart';
 import '../layout.dart';
 
 /// Sign in with Google, on a sheet below the town the app opens with. A new
@@ -56,6 +60,11 @@ class _LoginScreenState extends State<LoginScreen> {
     });
     final r = await widget.api.send('POST', path, body: body);
     if (!mounted) return null;
+    final closed = r.data['closed'];
+    if (closed is Map && closed['token'] != null) {
+      setState(() => _busy = false);
+      return _closed(closed);
+    }
     setState(() {
       _busy = false;
       if (!r.ok) {
@@ -63,6 +72,44 @@ class _LoginScreenState extends State<LoginScreen> {
       }
     });
     return r.ok ? r : null;
+  }
+
+  /// They deleted this account a few days ago. It can still come back.
+  Future<ApiResult?> _closed(Map closed) async {
+    final until =
+        Fmt.date(Fmt.ymd(DateTime.parse('${closed['erase_at']}').toLocal()));
+    final what = await showCupertinoDialog<String>(
+        context: context,
+        builder: (ctx) => CupertinoAlertDialog(
+              title: const Text('Have your account back?'),
+              content: Text(
+                  'You deleted it. Until $until everything can still come back.'),
+              actions: [
+                CupertinoDialogAction(
+                    isDefaultAction: true,
+                    onPressed: () => Navigator.pop(ctx, 'back'),
+                    child: const Text('Bring everything back')),
+                CupertinoDialogAction(
+                    isDestructiveAction: true,
+                    onPressed: () => Navigator.pop(ctx, 'new'),
+                    child: const Text('Begin with a new account')),
+                CupertinoDialogAction(
+                    onPressed: () => Navigator.pop(ctx),
+                    child: const Text('Not now')),
+              ],
+            ));
+    if (what == null || !mounted) return null;
+    if (what == 'new' &&
+        !await confirmDialog(context,
+            title: 'Delete the old records for good?',
+            message: 'Nobody can bring them back then, My Bike neither.',
+            action: 'Delete',
+            destructive: true)) {
+      return null;
+    }
+    if (!mounted) return null;
+    return _call(
+        '/api/auth/reopen', {'token': '${closed['token']}', 'what': what});
   }
 
   void _continue(Map<String, dynamic> d) {
@@ -101,9 +148,14 @@ class _LoginScreenState extends State<LoginScreen> {
       setState(() => _error = problem);
       return;
     }
+    // Before anything of theirs is kept.
+    if (await askApproval(context, 'account') != true || !mounted) return;
+    final lang = Tongue.code.value, at = DateTime.now();
     final r = await _call(
         '/api/auth/signup', {'signup_token': _signupToken, ..._form.values});
-    if (r != null) _continue(r.data);
+    if (r == null) return;
+    Consents.early = (purpose: 'account', lang: lang, at: at);
+    _continue(r.data);
   }
 
   void _toStart() => setState(() {
@@ -308,6 +360,17 @@ class _LoginScreenState extends State<LoginScreen> {
             textAlign: TextAlign.center,
             style:
                 TextStyle(fontSize: Type.small, height: 1.4, color: p.muted)),
+        TextButton(
+            onPressed: () =>
+                pushPage(context, 'Privacy and terms', const LegalScreen()),
+            child: Text('By going on you agree to privacy and terms',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                    fontSize: Type.small,
+                    fontWeight: FontWeight.w500,
+                    decoration: TextDecoration.underline,
+                    decorationColor: p.muted,
+                    color: p.muted))),
       ];
 
   List<Widget> _detailsForm(BikePalette p) => [

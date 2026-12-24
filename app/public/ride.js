@@ -149,7 +149,7 @@ async function start() {
   stayAwake();
   draw();
   try {
-    const p = await where(), r = await ask("/start", { name: id("name").value, fixes: [fixOf(p)] });
+    const p = await where(), r = await ask("/start", { lang, name: id("name").value, fixes: [fixOf(p)] });
     if (r.ok) { store.set("key", key); await look(); } else if (page !== "over") why = r.busy ? "busy" : r.other ? "other" : r.location ? "needs" : "net";
   } catch (e) {
     why = e?.code === 1 ? "denied" : e?.code ? "needs" : "net";

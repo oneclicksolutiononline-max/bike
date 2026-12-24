@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart' hide Text;
+import 'cockpit.dart';
 import '../theme.dart';
 import 'words.dart';
 import '../l10n/tongue.dart';
@@ -50,64 +51,118 @@ class DistanceChart extends StatelessWidget {
     final p = context.palette;
     final maxVal = values.fold<double>(0, (a, b) => b > a ? b : a);
     final peak = values.indexOf(maxVal);
+    final scale = chartScale(maxVal);
+    const tall = 112.0;
+    final words = MediaQuery.textScalerOf(context).scale(12) * 1.35;
     return SizedBox(
-      height: 128 + MediaQuery.textScalerOf(context).scale(12) * 2.65,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.end,
-        children: [
-          for (int i = 0; i < values.length; i++)
-            Expanded(
-              child: Semantics(
-                label: tr('${labels[i]}: ${values[i].round()} km'),
-                excludeSemantics: true,
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    FittedBox(
-                      child: Text(values[i].round().toString(),
-                          style: TextStyle(
-                              fontSize: Type.caption,
-                              height: 1.3,
-                              fontWeight: FontWeight.w600,
-                              color:
-                                  i == peak && maxVal > 0 ? p.accent : p.muted,
-                              fontFeatures: const [
-                                FontFeature.tabularFigures()
-                              ])),
+      height: tall + 14 + words * 2 + 6,
+      child: Stack(children: [
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: words + 8,
+          height: tall,
+          child: CustomPaint(
+              painter: _GridPainter(p, scale, Directionality.of(context))),
+        ),
+        Padding(
+            // The scale stands beside the bars.
+            padding: EdgeInsetsDirectional.only(start: maxVal > 0 ? 40 : 0),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                for (int i = 0; i < values.length; i++)
+                  Expanded(
+                    child: Semantics(
+                      label: tr('${labels[i]}: ${values[i].round()} km'),
+                      excludeSemantics: true,
+                      child: _bar(p, i, i == peak && maxVal > 0, scale.top,
+                          tall, words),
                     ),
-                    const SizedBox(height: 6),
-                    TweenAnimationBuilder<double>(
-                      tween: Tween(end: maxVal <= 0 ? 0 : values[i] / maxVal),
-                      duration: const Duration(milliseconds: 450),
-                      curve: Curves.easeOutCubic,
-                      builder: (_, v, __) => Container(
-                        height: 4 + 104 * v,
-                        margin: EdgeInsets.symmetric(
-                            horizontal: values.length > 7 ? 3 : 9),
-                        decoration: BoxDecoration(
-                          color: i == peak && maxVal > 0
-                              ? p.accent
-                              : p.text.withValues(alpha: 0.85),
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    FittedBox(
-                      child: Text(labels[i],
-                          style: TextStyle(
-                              fontSize: Type.caption,
-                              height: 1.3,
-                              color: p.muted)),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-        ],
-      ),
+                  ),
+              ],
+            )),
+      ]),
     );
   }
+
+  Widget _bar(
+      BikePalette p, int i, bool best, double top, double tall, double words) {
+    final none = values[i] <= 0;
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.end,
+      children: [
+        SizedBox(
+          height: words,
+          child: FittedBox(
+            // Nothing on these days: a dash, not a figure.
+            child: Text(none ? '–' : values[i].round().toString(),
+                style: TextStyle(
+                    fontSize: Type.caption,
+                    height: 1.3,
+                    fontWeight: none ? FontWeight.w500 : FontWeight.w700,
+                    color: none
+                        ? p.muted.withValues(alpha: .5)
+                        : best
+                            ? p.accent
+                            : p.muted,
+                    fontFeatures: const [FontFeature.tabularFigures()])),
+          ),
+        ),
+        const SizedBox(height: 5),
+        TweenAnimationBuilder<double>(
+          tween: Tween(end: none ? 0 : values[i] / top),
+          duration: const Duration(milliseconds: 450),
+          curve: Curves.easeOutCubic,
+          builder: (_, v, __) => FractionallySizedBox(
+            widthFactor: values.length > 7 ? .6 : .52,
+            child: Container(
+              constraints: const BoxConstraints(maxWidth: 34),
+              height: none ? 4 : 4 + (tall - 4) * v,
+              decoration: BoxDecoration(
+                gradient: best ? barGlow : null,
+                color: best
+                    ? null
+                    : none
+                        ? p.track
+                        : p.isDark
+                            ? const Color(0xFFC9CCD2)
+                            : const Color(0xFF3A3D43),
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        SizedBox(
+          height: words,
+          child: FittedBox(
+            child: Text(labels[i],
+                style: TextStyle(
+                    fontSize: Type.caption,
+                    height: 1.3,
+                    fontWeight: best ? FontWeight.w600 : FontWeight.w400,
+                    color: best ? p.text : p.muted)),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _GridPainter extends CustomPainter {
+  final BikePalette p;
+  final ({double step, double top}) scale;
+  final TextDirection way;
+  _GridPainter(this.p, this.scale, this.way);
+
+  @override
+  void paint(Canvas canvas, Size size) =>
+      paintGrid(canvas, size, p, scale.step, scale.top, way);
+
+  @override
+  bool shouldRepaint(_GridPainter old) =>
+      old.scale != scale || old.p.isDark != p.isDark;
 }
 
 class StatusBadge extends StatelessWidget {

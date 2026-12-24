@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:my_bike/screens/tabs/trips_tab.dart';
 import 'package:my_bike/api_client.dart';
 import 'package:my_bike/data/local_db.dart';
 import 'package:my_bike/guide/guide.dart';
@@ -61,6 +62,11 @@ class _Worse extends FakeApi {
       ];
 }
 
+/// The row of the trip from Baner to Hinjawadi, by where it ended.
+final _trip2 = find.descendant(
+    of: find.ancestor(of: find.text('Baner'), matching: find.byType(TripRow)),
+    matching: find.text('Hinjawadi'));
+
 void main() {
   setUp(mockPlugins);
 
@@ -74,9 +80,8 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('Mark as done'), findsOneWidget);
     await _tapTab(t, 'Trips');
-    expect(
-        find.textContaining('Baner → Hinjawadi').hitTestable(), findsOneWidget);
-    expect(find.text('Trip 2').hitTestable(), findsOneWidget);
+    expect(_trip2.hitTestable(), findsOneWidget);
+    expect(find.textContaining('Trip 2').hitTestable(), findsOneWidget);
     await _tapTab(t, 'Transactions');
     expect(find.text('Spent this month'), findsOneWidget);
     await _tapTab(t, 'Reports');
@@ -133,18 +138,70 @@ void main() {
     await t.pumpWidget(const SizedBox());
   });
 
+  testWidgets('the petrol is set right from Home after it went to reserve',
+      (t) async {
+    final app = await _open(t);
+    await t.tap(find.bySemanticsLabel('Petrol in the tank'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('My Bike works out 6.70 L'), findsOneWidget);
+    await t.enterText(find.byKey(const ValueKey('tank_l')), '1.5');
+    await t.enterText(find.byKey(const ValueKey('tank_km')), '27.6');
+    await t.pumpAndSettle();
+    // 27.6 km at 55.2 a litre are half a litre.
+    expect(find.text('1.00 L'), findsOneWidget);
+    expect(find.text('55 km'), findsOneWidget);
+    expect(find.textContaining('5.7 L too high'), findsOneWidget);
+    await t.ensureVisible(find.text('Set it right'));
+    await t.tap(find.text('Set it right'));
+    await t.pumpAndSettle();
+    expect(app.api.bodies['/api/bikes/bike_1/fuel']!['litres'], 1.0);
+    // The reserve of the bike is remembered, and the litres can be said too.
+    await t.tap(find.bySemanticsLabel('Petrol in the tank'));
+    await t.pumpAndSettle();
+    expect(find.text('1.5'), findsOneWidget);
+    await t.tap(find.text('I know the litres'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byKey(const ValueKey('tank_l')), '4');
+    await t.pumpAndSettle();
+    await t.ensureVisible(find.text('Set it right'));
+    await t.tap(find.text('Set it right'));
+    await t.pumpAndSettle();
+    expect(app.api.bodies['/api/bikes/bike_1/fuel']!['litres'], 4);
+    await t.pump(const Duration(seconds: 5));
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('the day stays under the heading while its trips go by',
+      (t) async {
+    await _open(t);
+    await _tapTab(t, 'Trips');
+    final list = find.byType(CustomScrollView).hitTestable().first;
+    // A low screen, so that there is enough to move.
+    t.view.physicalSize = const Size(1179, 1300);
+    await t.pumpAndSettle();
+    await t.drag(list, const Offset(0, -560));
+    await t.pumpAndSettle();
+    final at = t.getTopLeft(find.text('Today').hitTestable());
+    await t.drag(list, const Offset(0, -60));
+    await t.pumpAndSettle();
+    expect(at.dy, lessThan(80), reason: 'right under the heading');
+    expect(t.getTopLeft(find.text('Today').hitTestable()), at);
+    expect(t.takeException(), isNull);
+    await t.pumpWidget(const SizedBox());
+  });
+
   testWidgets('a tab keeps its page; tapping it again returns to its root',
       (t) async {
     await _open(t);
     await _tapTab(t, 'Trips');
-    await t.tap(find.textContaining('Baner → Hinjawadi').hitTestable());
+    await t.tap(_trip2.hitTestable());
     await t.pumpAndSettle();
-    expect(find.text('Purpose').hitTestable(), findsOneWidget);
+    expect(find.text('Total time').hitTestable(), findsOneWidget);
     await _tapTab(t, 'Home');
     await _tapTab(t, 'Trips');
-    expect(find.text('Purpose').hitTestable(), findsOneWidget);
+    expect(find.text('Total time').hitTestable(), findsOneWidget);
     await _tapTab(t, 'Trips');
-    expect(find.text('Purpose').hitTestable(), findsNothing);
+    expect(find.text('Total time').hitTestable(), findsNothing);
     await t.pumpWidget(const SizedBox());
   });
 
@@ -346,12 +403,12 @@ void main() {
     expect(find.text('You usually leave at 9:05 AM'), findsOneWidget);
     expect(find.text('Set work'), findsOneWidget);
 
-    // Two letters are enough, and Google is asked where it is only for the
+    // Three letters are needed, and Google is asked where it is only for the
     // one that is picked, in the same session.
-    await t.enterText(find.byType(CupertinoSearchTextField), 't');
+    await t.enterText(find.byType(CupertinoSearchTextField), 'th');
     await t.pump(const Duration(milliseconds: 600));
     expect(app.api.requests.where((r) => r.contains('suggest')), isEmpty);
-    await t.enterText(find.byType(CupertinoSearchTextField), 'th');
+    await t.enterText(find.byType(CupertinoSearchTextField), 'tha');
     await t.pump(const Duration(milliseconds: 600));
     await t.pumpAndSettle();
     final asked = app.api.requests.where((r) => r.contains('suggest?q=th'));
@@ -560,6 +617,49 @@ void main() {
     app.gps.dispose();
   });
 
+  testWidgets('a usual way fills in a forgotten trip', (t) async {
+    final app = await _open(t);
+    app.api.usualWays = true;
+    await t.tap(find.text('Forgot to start?'));
+    await t.pumpAndSettle();
+    expect(find.text('Last trip · Ridden 3 times'), findsOneWidget);
+    expect(find.text('Home → Aundh'), findsNothing, reason: 'three are enough');
+    await t.tap(find.text('Home → Work'));
+    await t.pumpAndSettle();
+    final km = find.byKey(const ValueKey('forgot_km'));
+    String said() => t.widget<TextField>(km).controller!.text;
+    expect(said(), '12.4');
+    expect(find.text('0.22 L'), findsOneWidget);
+    // A little further is still that way; much further is another one.
+    await t.enterText(km, '13');
+    await t.pump();
+    app.api.replies['/api/rides/add'] = ApiResult(201, true, {
+      'ok': true,
+      'ride': {'id': 'r9', 'distance_m': 13000, 'est_fuel_cost_paise': 2400}
+    });
+    await t.ensureVisible(find.text('Save trip'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Save trip'));
+    await t.pumpAndSettle();
+    final sent = app.api.bodies['/api/rides/add']!;
+    expect(sent['distance_km'], 13);
+    expect(sent['same_way_as'], 'w2');
+    await t.pump(const Duration(seconds: 4));
+    await t.tap(find.text('Forgot to start?'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Home → Work'));
+    await t.enterText(km, '40');
+    await t.pump();
+    await t.ensureVisible(find.text('Save trip'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Save trip'));
+    await t.pumpAndSettle();
+    expect(app.api.bodies['/api/rides/add']!.containsKey('same_way_as'), false);
+    await t.pump(const Duration(seconds: 4));
+    await t.pumpWidget(const SizedBox());
+    app.gps.dispose();
+  });
+
   testWidgets('Home speaks of location only when it is off or not allowed',
       (t) async {
     await _open(t);
@@ -664,8 +764,7 @@ void main() {
     app.api.failGets = false;
     await t.pump(BikeStore.liveInterval);
     await t.pumpAndSettle();
-    expect(
-        find.textContaining('Baner → Hinjawadi').hitTestable(), findsOneWidget);
+    expect(_trip2.hitTestable(), findsOneWidget);
     await t.pumpWidget(const SizedBox());
   });
 
@@ -674,8 +773,8 @@ void main() {
     await _tapTab(t, 'Profile');
     await t.scrollUntilVisible(find.text('Appearance'), 200,
         scrollable: find.byType(Scrollable).hitTestable().first);
-    await t.drag(
-        find.byType(Scrollable).hitTestable().first, const Offset(0, -150));
+    await Scrollable.ensureVisible(t.element(find.text('Appearance')),
+        alignment: .5);
     await t.pumpAndSettle();
     await t.tap(find.text('Appearance'));
     await t.pumpAndSettle();
@@ -761,8 +860,7 @@ void main() {
     expect(find.text('45%'), findsNothing);
     expect(u.state, UpdaterState.downloading);
     await _tapTab(t, 'Trips');
-    expect(
-        find.textContaining('Baner → Hinjawadi').hitTestable(), findsOneWidget);
+    expect(_trip2.hitTestable(), findsOneWidget);
     await _tapTab(t, 'Profile');
     expect(find.text('45%', skipOffstage: false), findsOneWidget);
 
@@ -977,7 +1075,7 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.textContaining('km today').first, warnIfMissed: false);
     await t.pumpAndSettle();
-    expect(find.text('Trip 2'), findsNothing);
+    expect(find.textContaining('Trip 2'), findsNothing);
     // Only its arrow leads on, to the list of trips.
     await t.drag(
         find.byType(Scrollable).hitTestable().first, const Offset(0, -180));
@@ -985,7 +1083,7 @@ void main() {
     await t
         .tap(find.byIcon(CupertinoIcons.chevron_forward).hitTestable().first);
     await t.pumpAndSettle();
-    expect(find.text('Trip 2').hitTestable(), findsOneWidget);
+    expect(find.textContaining('Trip 2').hitTestable(), findsOneWidget);
     await t.pumpWidget(const SizedBox());
   });
 

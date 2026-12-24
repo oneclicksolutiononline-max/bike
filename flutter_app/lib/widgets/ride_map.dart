@@ -24,12 +24,13 @@ typedef GeoPoint = ({double lat, double lng});
 const hasGoogleMap = bool.fromEnvironment('GOOGLE_MAPS');
 
 enum MapLook {
-  map('Map'),
-  satellite('Satellite'),
-  tilted('3D');
+  map('Map', CupertinoIcons.map),
+  satellite('Satellite', CupertinoIcons.globe),
+  tilted('3D', CupertinoIcons.cube);
 
   final String label;
-  const MapLook(this.label);
+  final IconData icon;
+  const MapLook(this.label, this.icon);
 }
 
 /// How the rider likes the map. Null until they choose.
@@ -60,48 +61,75 @@ class MapLooks {
   }
 }
 
-/// Map, Satellite or 3D.
+/// One small button with the look of the map; its list has the others.
 class MapLookPicker extends StatelessWidget {
+  /// Changed in tests, which have no key for Google's map.
+  @visibleForTesting
+  static bool available = hasGoogleMap;
   const MapLookPicker({super.key});
 
   @override
   Widget build(BuildContext context) {
-    if (!hasGoogleMap) return const SizedBox.shrink();
+    if (!available) return const SizedBox.shrink();
     final p = context.palette;
     return ValueListenableBuilder(
       valueListenable: MapLooks.chosen,
       builder: (context, _, __) {
         final now = MapLooks.of(context);
-        return Container(
-          padding: const EdgeInsets.all(3),
-          decoration: BoxDecoration(
-              color: p.glass, borderRadius: BorderRadius.circular(22)),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            for (final v in MapLook.values.where(MapLooks.may))
-              Semantics(
-                button: true,
-                selected: v == now,
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () => MapLooks.choose(v),
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 220),
-                    height: 38,
-                    alignment: Alignment.center,
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    decoration: BoxDecoration(
-                        color: v == now ? p.text : p.text.withValues(alpha: 0),
-                        borderRadius: BorderRadius.circular(19)),
+        final looks = MapLook.values.where(MapLooks.may).toList();
+        if (looks.length < 2) return const SizedBox.shrink();
+        return PopupMenuButton<MapLook>(
+          tooltip: tr('Look of the map'),
+          onSelected: MapLooks.choose,
+          position: PopupMenuPosition.under,
+          offset: const Offset(0, 6),
+          color: p.surface,
+          surfaceTintColor: Colors.transparent,
+          elevation: 8,
+          constraints: const BoxConstraints(minWidth: 180),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+          itemBuilder: (_) => [
+            for (final v in looks)
+              PopupMenuItem(
+                value: v,
+                height: 50,
+                child: Row(children: [
+                  Icon(v.icon, size: 20, color: p.text),
+                  const SizedBox(width: 12),
+                  Expanded(
                     child: Text(v.label,
-                        textScaler: TextScaler.noScaling,
                         style: TextStyle(
-                            fontSize: Type.small,
-                            fontWeight: FontWeight.w600,
-                            color: v == now ? p.bg : p.text)),
+                            fontSize: Type.body,
+                            fontWeight:
+                                v == now ? FontWeight.w700 : FontWeight.w500,
+                            color: p.text)),
                   ),
-                ),
+                  if (v == now)
+                    Icon(CupertinoIcons.checkmark_alt,
+                        size: 20, color: p.accent),
+                ]),
               ),
-          ]),
+          ],
+          child: Container(
+            height: 44,
+            padding: const EdgeInsetsDirectional.only(start: 13, end: 11),
+            // Not see-through: a satellite picture behind it is busy.
+            decoration: BoxDecoration(
+                color: p.surface, borderRadius: BorderRadius.circular(22)),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Icon(now.icon, size: 18, color: p.text),
+              const SizedBox(width: 7),
+              Text(now.label,
+                  textScaler: TextScaler.noScaling,
+                  style: TextStyle(
+                      fontSize: Type.small,
+                      fontWeight: FontWeight.w600,
+                      color: p.text)),
+              const SizedBox(width: 5),
+              Icon(CupertinoIcons.chevron_down, size: 13, color: p.muted),
+            ]),
+          ),
         );
       },
     );
@@ -127,6 +155,9 @@ class RideMap extends StatefulWidget {
   /// Places near the rider. While they are shown the map does not follow.
   final Pins? pins;
 
+  /// In greys, so that only the way and the rider have a colour.
+  final bool silver;
+
   const RideMap({
     super.key,
     this.segments = const [],
@@ -136,7 +167,11 @@ class RideMap extends StatefulWidget {
     this.still = false,
     this.padding = EdgeInsets.zero,
     this.pins,
+    this.silver = false,
   });
+
+  /// Draws the map in the pictures of the booklet, which have no internet.
+  static fm.TileBuilder? drawn;
 
   @override
   State<RideMap> createState() => _RideMapState();
@@ -152,8 +187,8 @@ class RouteCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    RideMap map({required bool still}) =>
-        RideMap(segments: segments, planned: planned, still: still);
+    RideMap map({required bool still}) => RideMap(
+        segments: segments, planned: planned, still: still, silver: still);
     return Pressable(
       label: 'Open the map',
       onTap: () => Navigator.of(context, rootNavigator: true)
@@ -345,7 +380,7 @@ class _GoogleRide extends StatefulWidget {
 }
 
 class _GoogleRideState extends State<_GoogleRide> {
-  static g.ImageDescriptor? _from, _to;
+  static g.ImageDescriptor? _from, _to, _start, _end;
   g.GoogleMapViewController? _c;
   GooglePins? _pins;
   List<g.Polyline> _lines = const [];
@@ -362,6 +397,7 @@ class _GoogleRideState extends State<_GoogleRide> {
     _pins = GooglePins(c);
     widget.onReady(_aim);
     try {
+      if (widget.view.silver && !widget.dark) await c.setMapStyle(_silver);
       if (widget.view.here != null) await c.setMyLocationEnabled(true);
       await c.setPadding(widget.view.padding);
       await _draw();
@@ -435,13 +471,17 @@ class _GoogleRideState extends State<_GoogleRide> {
     if (!fresh || (first == null && last == null)) return;
     _from ??= await _dot(BikeColors.activeGreen);
     _to ??= await _dot(BikeColors.reserve);
+    if (v.silver) {
+      _start ??= await _dot(BikeColors.lightText);
+      _end ??= await _dot(BikeColors.primary);
+    }
     g.MarkerOptions pin(GeoPoint at, g.ImageDescriptor icon) => g.MarkerOptions(
         position: _ll(at),
         icon: icon,
         anchor: const g.MarkerAnchor(u: .5, v: .5));
     await c.addMarkers([
-      if (first != null) pin(first, _from!),
-      if (v.here == null && last != null) pin(last, _to!),
+      if (first != null) pin(first, v.silver ? _start! : _from!),
+      if (v.here == null && last != null) pin(last, v.silver ? _end! : _to!),
     ]);
   }
 
@@ -525,6 +565,31 @@ class _GoogleRideState extends State<_GoogleRide> {
     );
   }
 }
+
+/// Google's map in light greys, without shops and stations. It is part of the
+/// app, so it costs nothing.
+const _silver = '['
+    '{"elementType":"geometry","stylers":[{"color":"#f3f4f5"}]},'
+    '{"elementType":"labels.icon","stylers":[{"visibility":"off"}]},'
+    '{"elementType":"labels.text.fill","stylers":[{"color":"#6b7078"}]},'
+    '{"elementType":"labels.text.stroke","stylers":[{"color":"#ffffff"}]},'
+    '{"featureType":"administrative.land_parcel","stylers":[{"visibility":"off"}]},'
+    '{"featureType":"poi","stylers":[{"visibility":"off"}]},'
+    '{"featureType":"poi.park","elementType":"geometry","stylers":[{"visibility":"on"},{"color":"#e9ebec"}]},'
+    '{"featureType":"road","elementType":"geometry","stylers":[{"color":"#ffffff"}]},'
+    '{"featureType":"road.arterial","elementType":"geometry.stroke","stylers":[{"color":"#e3e5e8"}]},'
+    '{"featureType":"road.highway","elementType":"geometry","stylers":[{"color":"#dcdfe3"}]},'
+    '{"featureType":"transit","stylers":[{"visibility":"off"}]},'
+    '{"featureType":"water","elementType":"geometry","stylers":[{"color":"#d5d9de"}]}'
+    ']';
+
+/// The same for the street map: greys, and a little lighter.
+const _grey = ColorFilter.matrix([
+  .16, .55, .06, 0, 58, //
+  .16, .55, .06, 0, 59, //
+  .16, .55, .06, 0, 61, //
+  0, 0, 0, 1, 0,
+]);
 
 /// The map takes every touch that starts on it.
 final mapGestures = {
@@ -644,6 +709,14 @@ class _StreetRideState extends State<_StreetRide> {
         ),
       ]);
 
+  Widget _tiles(BikePalette p) => fm.TileLayer(
+        urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+        userAgentPackageName: 'com.mybike.my_bike',
+        maxNativeZoom: 19,
+        tileBuilder:
+            RideMap.drawn ?? (p.isDark ? fm.darkModeTileBuilder : null),
+      );
+
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
@@ -674,12 +747,10 @@ class _StreetRideState extends State<_StreetRide> {
               flags: fm.InteractiveFlag.all & ~fm.InteractiveFlag.rotate),
         ),
         children: [
-          fm.TileLayer(
-            urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-            userAgentPackageName: 'com.mybike.my_bike',
-            maxNativeZoom: 19,
-            tileBuilder: p.isDark ? fm.darkModeTileBuilder : null,
-          ),
+          if (v.silver && !p.isDark)
+            ColorFiltered(colorFilter: _grey, child: _tiles(p))
+          else
+            _tiles(p),
           fm.PolylineLayer(polylines: [
             // A way planned by Google may only be drawn on Google's map.
             for (final s in route)
@@ -709,35 +780,42 @@ class _StreetRideState extends State<_StreetRide> {
                   point: _ll(route.first.first),
                   width: 18,
                   height: 18,
-                  child: _dot(BikeColors.activeGreen)),
+                  child: _dot(v.silver
+                      ? BikeColors.lightText
+                      : BikeColors.activeGreen)),
             if (v.here != null)
               fm.Marker(
-                  point: _ll(v.here!), width: 80, height: 80, child: _arrow())
+                  point: _ll(v.here!),
+                  width: v.silver ? 20 : 80,
+                  height: v.silver ? 20 : 80,
+                  child: v.silver ? _dot(BikeColors.blue) : _arrow())
             else if (route.isNotEmpty)
               fm.Marker(
                   point: _ll(route.last.last),
                   width: 18,
                   height: 18,
-                  child: _dot(BikeColors.reserve)),
+                  child:
+                      _dot(v.silver ? BikeColors.primary : BikeColors.reserve)),
           ]),
         ],
       ),
       // Credit required by the map's licence.
-      Positioned(
-        left: 0,
-        bottom: v.padding.bottom,
-        child: const IgnorePointer(
-          child: ColoredBox(
-            color: Color(0xB3FFFFFF),
-            child: Padding(
-              padding: EdgeInsets.fromLTRB(6, 2, 10, 3),
-              child: Text('© OpenStreetMap contributors',
-                  textScaler: TextScaler.noScaling,
-                  style: TextStyle(fontSize: Type.tiny, color: Colors.black)),
+      if (RideMap.drawn == null)
+        Positioned(
+          left: 0,
+          bottom: v.padding.bottom,
+          child: const IgnorePointer(
+            child: ColoredBox(
+              color: Color(0xB3FFFFFF),
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(6, 2, 10, 3),
+                child: Text('© OpenStreetMap contributors',
+                    textScaler: TextScaler.noScaling,
+                    style: TextStyle(fontSize: Type.tiny, color: Colors.black)),
+              ),
             ),
           ),
         ),
-      ),
     ]);
   }
 }

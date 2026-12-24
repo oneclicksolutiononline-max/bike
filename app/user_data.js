@@ -5,10 +5,13 @@ import { SUFI_SCHEMA } from "./sufi.js";
 import { OLD_TOKENS_UNTIL, SESSION_SCHEMA, Sessions } from "./sessions.js";
 import { Hub, isHub } from "./hub.js";
 import { wakeHub } from "./admin.js";
-import { DEFAULTS, FEATURES, columnOf, featureFor, gatewayOf, paidService, planPage, policyOf } from "./plans.js";
+import { DEFAULTS, FEATURES, columnOf, featureFor, gatewayOf, googleMetric, paidService, planPage, policyOf } from "./plans.js";
 import { Meter, USAGE_SCHEMA, roomOf } from "./usage.js";
+import { CONSENT_SCHEMA, Consents, whole } from "./consents.js";
+import { Erase } from "./erase.js";
 import { Help } from "./help.js";
 import { People } from "./people.js";
+import { REPORT_SCHEMA, Reports } from "./reports.js";
 import { SHARE_SCHEMA, Shares } from "./shares.js";
 import { DAY, Lru, Revisions, SYNC_SCHEMA, depsOf, difference } from "./sync.js";
 
@@ -60,9 +63,9 @@ function mediaOf(bucket, userId, meter) {
 }
 
 // Columns added after the first accounts were made.
-const ADDED_COLUMNS = [["rides", "stats_json", "TEXT"], ["rides", "rider_name", "TEXT"], ["rides", "gap_m", "INTEGER"], ["rides", "person_id", "TEXT"], ["fuel_logs", "paid_by", "TEXT"], ["shares", "person_id", "TEXT"], ["bikes", "parked_json", "TEXT"], ["bikes", "fuel_budget_paise", "INTEGER"], ["maintenance_bills", "client_id", "TEXT"], ["idempotency_keys", "path", "TEXT"]];
+const ADDED_COLUMNS = [["rides", "stats_json", "TEXT"], ["rides", "rider_name", "TEXT"], ["rides", "gap_m", "INTEGER"], ["rides", "person_id", "TEXT"], ["fuel_logs", "paid_by", "TEXT"], ["shares", "person_id", "TEXT"], ["bikes", "parked_json", "TEXT"], ["bikes", "fuel_budget_paise", "INTEGER"], ["bikes", "seen_fuel_ml", "INTEGER"], ["bikes", "seen_fuel_odo_m", "INTEGER"], ["bikes", "seen_fuel_at", "TEXT"], ["maintenance_bills", "client_id", "TEXT"], ["idempotency_keys", "path", "TEXT"]];
 
-const SCHEMA_MARK = String([...JSON.stringify([USER_SCHEMA, ADDED_COLUMNS, SHARE_SCHEMA, SYNC_SCHEMA, SUFI_SCHEMA, SESSION_SCHEMA, USAGE_SCHEMA])].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) | 0, 7));
+const SCHEMA_MARK = String([...JSON.stringify([USER_SCHEMA, ADDED_COLUMNS, SHARE_SCHEMA, SYNC_SCHEMA, SUFI_SCHEMA, SESSION_SCHEMA, USAGE_SCHEMA, REPORT_SCHEMA, CONSENT_SCHEMA])].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) | 0, 7));
 
 // Copied once for the account that owns the data from before accounts existed.
 const LEGACY_TABLES = [
@@ -104,6 +107,9 @@ export class UserData {
     this.people = new People(state.storage, env.DB);
     this.shares = new Shares(state.storage, env.DB, this.people);
     this.help = new Help(state.storage, env.DB);
+    this.erase = new Erase(state.storage, env);
+    this.reports = new Reports(state.storage, env);
+    this.consents = new Consents(state.storage);
     this.sessions = new Sessions(state.storage.sql);
     this.minute = { at: 0, n: 0 };
     this.held = new Map();
@@ -134,7 +140,7 @@ export class UserData {
         // An index can be on a column that has only just been added.
         for (const s of USER_SCHEMA.filter((x) => !isTable(x))) sql.exec(s);
         for (const t of sql.exec("SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'sync_%'").toArray()) sql.exec(`DROP TRIGGER ${t.name}`);
-        for (const s of [...SHARE_SCHEMA, ...SYNC_SCHEMA, ...SUFI_SCHEMA, ...SESSION_SCHEMA, ...USAGE_SCHEMA]) sql.exec(s);
+        for (const s of [...SHARE_SCHEMA, ...SYNC_SCHEMA, ...SUFI_SCHEMA, ...SESSION_SCHEMA, ...USAGE_SCHEMA, ...REPORT_SCHEMA, ...CONSENT_SCHEMA]) sql.exec(s);
         sql.exec("INSERT OR REPLACE INTO app_config (key, value, updated_at) VALUES ('schema', ?, ?)", SCHEMA_MARK, new Date().toISOString()).toArray();
       });
       const done = sql.exec("SELECT value FROM app_config WHERE key = 'legacy_import'").toArray()[0];
@@ -367,6 +373,48 @@ export class UserData {
     return jsonRes({ ok: true });
   }
 
+  // ---------- Deleting, asked by worker.js, the admin or the night ----------
+  async eraseWork(what, request, userId) {
+    if (what === "everything") return this.eraseEverything(userId);
+    const legacy = (await this.account(userId))?.legacy === 1, q = await request.json();
+    await this.prepare(legacy);
+    if (what === "consents") return jsonRes({ ok: true, rows: this.consents.rows(), whole: await whole(this.consents.rows()) });
+    if (what === "busy") return jsonRes({ ok: true, riding: this.erase.busy(), counts: this.erase.counts(), waiting: await this.erase.state(userId) });
+    this.writing++;
+    try {
+      if (what === "records") return await this.erase.records(userId, { ...q, legacy });
+      if (what === "undo") return await this.erase.undo(userId);
+      if (what === "forget") {
+        await this.erase.forget(userId, legacy);
+        return jsonRes({ ok: true });
+      }
+      return errRes("Not found", 404);
+    } finally {
+      this.writing--;
+      this.settle();
+    }
+  }
+
+  /** The files first: as long as one is left, this can be done again. */
+  async eraseEverything(userId) {
+    this.hangUp(() => true);
+    for (;;) {
+      const { objects } = await this.env.MEDIA.list({ prefix: `u/${userId}/`, limit: 500 });
+      if (!objects.length) break;
+      await this.env.MEDIA.delete(objects.map((o) => o.key));
+    }
+    await this.state.storage.deleteAlarm();
+    await this.state.storage.deleteAll();
+    this.meter.open.clear();
+    this.ready = this.remembered = false;
+    this.session = this.plan = null;
+    this.sessionChecks++;
+    this.sessions = new Sessions(this.state.storage.sql);
+    this.answers = new Lru(60, 6e6);
+    this.parts = new Lru(160, 6e6);
+    return jsonRes({ ok: true });
+  }
+
   /** Asked by worker.js only; no request from outside reaches these addresses. */
   async sessionWork(what, request) {
     await this.prepare(request.headers.get("X-Internal-Legacy") === "1");
@@ -400,7 +448,13 @@ export class UserData {
     }
     this.writing++;
     try {
-      return await this.shares.rider(what, q);
+      const res = await this.shares.rider(what, q);
+      // Started just now: whoever rides has agreed to be seen by the owner.
+      if (what === "start" && res.ok) {
+        const [ride] = this.state.storage.sql.exec("SELECT id, rider_name FROM rides WHERE status = 'open' AND rider_name IS NOT NULL ORDER BY created_at DESC LIMIT 1").toArray();
+        if (ride) await this.consents.rider(ride.id, ride.rider_name, q);
+      }
+      return res;
     } finally {
       this.writing--;
       this.settle();
@@ -551,6 +605,14 @@ export class UserData {
       return this.help.ask(q.key, q.kind);
     }
     if (path.startsWith("/internal/files/")) return this.files(path.split("/")[3], request, userId);
+    if (path.startsWith("/internal/erase/")) return this.eraseWork(path.split("/")[3], request, userId);
+    if (path === "/internal/report-answer") {
+      await this.prepare(false);
+      const q = await request.json();
+      this.reports.answered(q.id, q.answer);
+      this.announce("reports");
+      return jsonRes({ ok: true });
+    }
     if (path === "/internal/sign-out-everywhere") return this.signOutEverywhere();
     if (path === "/internal/keys") return this.handOutKeys();
     if (path.startsWith("/internal/session/")) return this.sessionWork(path.split("/")[3], request);
@@ -614,6 +676,10 @@ export class UserData {
     let feature = featureFor(path, request.method);
     const service = paidService(path);
     if (service && policy.stopped.includes(service)) return errRes(service === "claude" ? "Sufi and photo reading are paused until next month." : "Map search is paused until next month. Trips are recorded as always.", 503, { paused: true });
+    let metric = googleMetric(url);
+    // Without opening hours it is another kind, with a larger free part.
+    if (metric === "google.places_more" && policy.stopped.includes(metric)) metric = "google.places_near";
+    if (metric && policy.stopped.includes(metric)) return errRes("Google's free searches of this month are used up. Google Maps itself still works.", 503, { paused: true });
     // Counted from the start, so that many at the same moment cannot all be the last one.
     const mine = [], ask = (f) => {
       const no = this.refuse(policy, f, admin);
@@ -631,7 +697,7 @@ export class UserData {
 
   async run(request, url, { policy, admin, media, keys, feature, may }) {
     const who = request.headers.get("X-Internal-User");
-    const make = () => /^\/api\/shares(\/|$)/.test(url.pathname) ? this.shares.owner(request, url, who) : /^\/api\/people(\/|$)/.test(url.pathname) ? this.people.owner(request, url, who) : url.pathname === "/api/help" ? this.help.owner(request, who) : handleUserRequest(request, {
+    const make = () => url.pathname === "/api/consents" ? this.consents.owner(request, url) : /^\/api\/feedback(\/|$)/.test(url.pathname) ? this.writeTo(request, url, who) : /^\/api\/erase(\/|$)/.test(url.pathname) ? this.erase.owner(request, url, who, { current: policy.current, legacy: this.session?.legacy === true, admin }) : /^\/api\/shares(\/|$)/.test(url.pathname) ? this.shares.owner(request, url, who) : /^\/api\/people(\/|$)/.test(url.pathname) ? this.people.owner(request, url, who) : url.pathname === "/api/help" ? this.help.owner(request, who) : handleUserRequest(request, {
       DB: this.db,
       MEDIA: media,
       CREDENTIALS_MASTER_KEY: this.env.CREDENTIALS_MASTER_KEY,
@@ -640,9 +706,11 @@ export class UserData {
       admin: admin === true,
       meter: this.meter,
       limits: policy.limits,
-      navigation: admin || !policy.enforced || policy.features.navigation.on,
+      navigation: (admin || !policy.enforced || policy.features.navigation.on) && !policy.stopped.includes("google.navigation"),
+      stopped: policy.stopped,
       // Known only once the request has been read.
       may,
+      answers: () => this.reports.unread(),
       ...keys,
     });
     if (request.method === "GET") {
@@ -670,6 +738,12 @@ export class UserData {
       out.headers.set("X-News", text.length > HEADER_MAX ? JSON.stringify({ ...news, changed: null }) : text);
     }
     return out;
+  }
+
+  async writeTo(request, url, who) {
+    const res = await this.reports.owner(request, url, who);
+    if (request.method !== "GET" && res.ok) this.announce("reports");
+    return res;
   }
 
   wasUsed(feature) {

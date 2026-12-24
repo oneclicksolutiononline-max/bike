@@ -36,15 +36,6 @@ class _SetupGuideState extends State<SetupGuide> with WidgetsBindingObserver {
 
   late final List<_GuideStep> _steps = [
     (
-      icon: CupertinoIcons.location_fill,
-      title: 'Track your trips',
-      text:
-          'My Bike uses location only between Start and End, to draw your route and count kilometres.',
-      action: 'Allow location',
-      isDone: () => _granted(Permission.locationWhenInUse),
-      run: () => _ask(Permission.locationWhenInUse),
-    ),
-    (
       icon: CupertinoIcons.bell_fill,
       title: 'See the trip on your lock screen',
       text:
@@ -61,15 +52,6 @@ class _SetupGuideState extends State<SetupGuide> with WidgetsBindingObserver {
       action: 'Allow in background',
       isDone: GpsTracker.batteryUnrestricted,
       run: GpsTracker.askBatteryUnrestricted,
-    ),
-    (
-      icon: CupertinoIcons.camera_fill,
-      title: 'Read bills from a photo',
-      text:
-          'Take a photo of a petrol slip or garage bill and the form fills itself.',
-      action: 'Allow camera',
-      isDone: () => _granted(Permission.camera),
-      run: () => _ask(Permission.camera),
     ),
     (
       icon: CupertinoIcons.lock_fill,

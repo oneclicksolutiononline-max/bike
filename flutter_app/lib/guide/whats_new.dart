@@ -9,14 +9,18 @@ import 'guide.dart';
 /// What the guide after an update shows. With a new version that brings
 /// something to show: raise [version] and replace the steps.
 class WhatsNew {
-  static const version = 31400;
+  static const version = 31900;
   static const seenKey = 'mb_guide_seen';
 
   static const lines = [
-    'After this one updates are small: only what changed is downloaded',
-    'Several people on one vehicle: everyone starts and ends their own trips and has their own account',
-    'Help after a crash: the phone asks whether you are all right, then calls your family and sends them the place',
-    'A widget for the home screen of your phone: how far the petrol lasts, and a trip with one tap',
+    'It went to reserve? Tap the pencil beside the litres and set the petrol right',
+    'Trips the phone noticed by itself: how many there are, and what each one was',
+    'You decide: every permission in plain words, and taken back with one tap',
+    'The whole app looks calmer and finer',
+    'Your own bike stands in the studio on Home, without what was behind it',
+    'Share a trip as a picture, with your line and the kilometres',
+    'The story of your month, page by page',
+    'Something wrong or missing? Write to My Bike and get the answer in the app',
   ];
   static const adminLines = <String>[];
 
@@ -24,10 +28,12 @@ class WhatsNew {
         const GuideStep(
             'tab_profile', 'Your page', 'What is new is on your page. Tap it.',
             tab: 0, tap: true),
-        const GuideStep('row_people', 'People',
-            'Give everyone who uses your bike a link of their own. You see what each has used and paid.'),
-        const GuideStep('row_help', 'Help after a crash',
-            'Enter whom to call. It is off until you do. "Try it" shows what happens, and nobody is called.'),
+        const GuideStep('row_approvals', 'My approvals',
+            'Everything you agreed to stands here, with the day. Read it, take it back, or save it as a PDF.'),
+        const GuideStep('row_report', 'Report a problem',
+            'Write what is wrong or what you wish for. Photos help. The answer comes back here.'),
+        const GuideStep('row_backup', 'Backup and restore',
+            'Switch on the weekly backup, and it is made by itself.'),
         const GuideStep('row_guide', 'What is new',
             'You can open this guide again here whenever you like.'),
       ];

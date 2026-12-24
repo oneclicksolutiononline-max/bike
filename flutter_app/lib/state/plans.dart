@@ -41,6 +41,11 @@ class Plans extends ChangeNotifier {
   }
 
   bool may(String feature) {
+    // Google's free directions of this month are used up; its own app is free.
+    if (feature == 'navigation' &&
+        ((_data['stopped'] as List?)?.contains('google.navigation') ?? false)) {
+      return false;
+    }
     if (!enforced) return true;
     if (_over) {
       return (_data['without'] as List?)?.contains(feature) ?? true;

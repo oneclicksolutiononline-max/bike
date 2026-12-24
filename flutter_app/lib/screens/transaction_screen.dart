@@ -25,6 +25,14 @@ Widget transactionTile(BuildContext context, BikeStore store, Map t) {
   final photos = (t['photos'] as List?) ?? const [];
   return RowTile(
     icon: transactionIcon(t['kind']),
+    tint: isIn
+        ? p.success
+        : switch (t['kind']) {
+            'fuel' =>
+              p.isDark ? const Color(0xFFC9CCD2) : const Color(0xFF3A3D43),
+            'maintenance' => BikeColors.primary,
+            _ => p.muted,
+          },
     title: Fmt.capitalize(t['title']),
     subtitle: switch (t['kind']) {
       'fuel' =>
@@ -42,7 +50,7 @@ Widget transactionTile(BuildContext context, BikeStore store, Map t) {
           style: TextStyle(
               fontSize: Type.body,
               letterSpacing: -0.3,
-              fontWeight: FontWeight.w600,
+              fontWeight: FontWeight.w700,
               color: isIn ? p.success : p.text,
               fontFeatures: const [FontFeature.tabularFigures()])),
     ]),

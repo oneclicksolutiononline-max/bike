@@ -39,6 +39,10 @@ class ProfileForm extends ChangeNotifier {
     if (firstName.text.trim().isEmpty) return 'Enter your name.';
     if (surname.text.trim().isEmpty) return 'Enter your surname.';
     if (birthDate == null) return 'Choose your date of birth.';
+    final now = DateTime.now();
+    if (birthDate!.isAfter(DateTime(now.year - 18, now.month, now.day))) {
+      return 'My Bike is for people of 18 or older.';
+    }
     if (phone.text.replaceAll(RegExp(r'\D'), '').length < 6) {
       return 'Enter your mobile number.';
     }

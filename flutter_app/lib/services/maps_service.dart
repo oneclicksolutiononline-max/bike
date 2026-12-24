@@ -1,6 +1,7 @@
 import 'package:geolocator/geolocator.dart';
 import '../api_client.dart';
 import '../l10n/tongue.dart';
+import 'consents.dart';
 import 'gps_warmup.dart';
 import 'updater_service.dart';
 
@@ -231,6 +232,9 @@ class MapsService {
   /// Where the phone is, or null when location is off or not allowed.
   static Future<Position?> whereAmI({bool ask = false}) async {
     if (GpsWarmup.fresh case final p?) return p;
+    if (!(ask ? await Consents.need('location') : Consents.has('location'))) {
+      return null;
+    }
     try {
       if (!await Geolocator.isLocationServiceEnabled()) return null;
       var ok = await Geolocator.checkPermission();

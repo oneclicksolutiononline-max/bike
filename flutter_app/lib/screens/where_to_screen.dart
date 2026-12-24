@@ -5,6 +5,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 import 'package:uuid/uuid.dart';
 import '../l10n/app_localizations.dart';
+import '../services/consents.dart';
 import '../services/maps_service.dart';
 import '../theme.dart';
 import '../utils.dart';
@@ -145,6 +146,7 @@ class _WhereToScreenState extends State<WhereToScreen> {
       if (mounted) setState(() => _hears = false);
       return;
     }
+    if (!await Consents.need('voice')) return;
     if (!await _speech.initialize(onStatus: (s) {
       if (mounted && s != 'listening') setState(() => _hears = false);
     })) {
@@ -170,12 +172,12 @@ class _WhereToScreenState extends State<WhereToScreen> {
     setState(() {
       _error = null;
       _found = null;
-      if (q.length < 2) _suggested = null;
-      _busy = q.length > 1;
+      if (q.length < 3) _suggested = null;
+      _busy = q.length > 2;
     });
     // Google counts each question, so it waits for a short pause in typing.
-    if (q.length < 2) return;
-    _debounce = Timer(const Duration(milliseconds: 260), () => _suggest(q));
+    if (q.length < 3) return;
+    _debounce = Timer(const Duration(milliseconds: 400), () => _suggest(q));
   }
 
   Future<void> _suggest(String q) async {
@@ -279,6 +281,7 @@ class _WhereToScreenState extends State<WhereToScreen> {
                 borderRadius: BorderRadius.circular(18),
                 style: TextStyle(
                     fontFamily: BikeTheme.fontFamily,
+                    fontFamilyFallback: BikeTheme.fontFamilyFallback,
                     fontSize: Type.heading,
                     color: p.text),
               ),
@@ -445,7 +448,7 @@ class UsualCard extends StatelessWidget {
       onTap: onTap,
       child: Panel(
         margin: EdgeInsets.zero,
-        color: p.isDark ? const Color(0xFF1C2530) : const Color(0xFF14202B),
+        color: p.isDark ? const Color(0xFF24262A) : const Color(0xFF1B1D21),
         child: Row(children: [
           Container(
             width: 46,

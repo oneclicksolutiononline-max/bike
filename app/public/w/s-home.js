@@ -28,7 +28,7 @@ export default function Home() {
 const Fig = ({ name, v, tone }) => html`<div class=${`fig ${tone || ""}`}><b>${v}</b><span>${name}</span></div>`;
 export const Face = ({ u }) => html`<span class="face">${u.photo_key ? html`<img src=${media(u.photo_key)} alt="" />` : own((u.name || u.email || "?")[0].toUpperCase())}</span>`;
 export const PersonRow = ({ u }) => html`<a class="row" href=${`/studio/people/${u.id}`}><${Face} u=${{ ...u, photo_key: null }} /><span class="grow"><b>${own(u.name || u.email)}</b><small>${own(u.name ? u.email : "")}</small></span>
-  <span class="tags">${u.admin && html`<${Mark} tone="ink">Admin<//>`}${u.suspended_at && html`<${Mark} tone="bad">Paused<//>`}${u.plan?.on && html`<${Mark} tone="good">${PLAN[u.plan.plan_id]}<//>`}</span><span class="end"><small>${u.last_seen_day ? shortDate(u.last_seen_day) : "Not known"}</small></span><${Icon} n="chevron" s=${16} c="go" /></a>`;
+  <span class="tags">${u.admin && html`<${Mark} tone="ink">Admin<//>`}${u.closed_at ? html`<${Mark} tone="bad">Being deleted<//>` : u.suspended_at && html`<${Mark} tone="bad">Paused<//>`}${u.plan?.on && html`<${Mark} tone="good">${PLAN[u.plan.plan_id]}<//>`}</span><span class="end"><small>${u.last_seen_day ? shortDate(u.last_seen_day) : "Not known"}</small></span><${Icon} n="chevron" s=${16} c="go" /></a>`;
 
 /** What came in above the line and what it cost below it, day by day, like the scale of an instrument. */
 function Scale({ month, days }) {

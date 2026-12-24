@@ -1,5 +1,6 @@
 import 'package:flutter/cupertino.dart' hide Text;
 import 'package:flutter/material.dart' hide Text;
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 import '../l10n/strings.dart';
 import '../l10n/tongue.dart';
@@ -7,6 +8,7 @@ import '../layout.dart';
 import '../state/bike_store.dart';
 import '../theme.dart';
 import '../utils.dart';
+import '../widgets/cockpit.dart';
 import '../widgets/ios_ui.dart';
 import '../widgets/words.dart';
 import 'modals.dart';
@@ -82,6 +84,7 @@ class _BudgetState extends State<_Budget> {
           keyboardType: TextInputType.number,
           style: const TextStyle(
               fontFamily: BikeTheme.fontFamily,
+              fontFamilyFallback: BikeTheme.fontFamilyFallback,
               fontSize: 30,
               letterSpacing: -1,
               fontWeight: FontWeight.w700),
@@ -148,3 +151,148 @@ void _openMileage(BuildContext context, Map sign) => showBikeSheet<void>(
           style: TextStyle(
               fontSize: Type.small, height: 1.4, color: context.palette.muted)),
     ]));
+
+/// What is really in the tank, when the bike says something else than the app:
+/// it went to reserve, or the rider knows the litres.
+Future<void> openTank(BuildContext context, BikeStore store) =>
+    showBikeSheet<void>(context, 'Petrol in the tank', _Tank(store: store));
+
+class _Tank extends StatefulWidget {
+  final BikeStore store;
+  const _Tank({required this.store});
+
+  @override
+  State<_Tank> createState() => _TankState();
+}
+
+class _TankState extends State<_Tank> {
+  static const _reserveKey = 'mb_reserve_l_';
+  final _litres = TextEditingController(), _since = TextEditingController();
+  bool _reserve = true, _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // The reserve of a bike does not change; it is asked for once.
+    SharedPreferences.getInstance().then((p) {
+      final was = p.getString('$_reserveKey${widget.store.bikeId}');
+      if (mounted && was != null && _litres.text.isEmpty) {
+        setState(() => _litres.text = was);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _litres.dispose();
+    _since.dispose();
+    super.dispose();
+  }
+
+  /// Litres now, or null while something is missing.
+  double? get _now {
+    final l = AppStrings.parseNum(_litres.text)?.toDouble();
+    if (l == null || l < 0) return null;
+    final kmpl = widget.store.mileageKmpl;
+    final km = _reserve ? AppStrings.parseNum(_since.text) ?? 0 : 0;
+    return kmpl == null || kmpl <= 0 ? l : (l - km / kmpl).clamp(0, l);
+  }
+
+  Future<void> _save(double litres) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    final store = widget.store;
+    if (_reserve) {
+      (await SharedPreferences.getInstance())
+          .setString('$_reserveKey${store.bikeId}', _litres.text.trim());
+    }
+    final r = await store.sync.submit(
+        id: const Uuid().v4(),
+        type: 'tank',
+        method: 'PUT',
+        path: '/api/bikes/${store.bikeId}/fuel',
+        body: {
+          'litres': (litres * 1000).round() / 1000,
+          'at': DateTime.now().toUtc().toIso8601String()
+        });
+    if (!mounted) return;
+    if (!r.ok) {
+      setState(() => _busy = false);
+      return showSnack(context, r.error, error: true);
+    }
+    showSnack(
+        context,
+        r.kept
+            ? 'Saved on this phone. It will sync when you are online.'
+            : 'The petrol is set right');
+    Navigator.pop(context);
+    await store.refresh();
+  }
+
+  Widget _number(String key, TextEditingController c, String label) =>
+      TextField(
+          key: ValueKey(key),
+          controller: c,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          onChanged: (_) => setState(() {}),
+          style: const TextStyle(
+              fontSize: Type.section, fontWeight: FontWeight.w600),
+          decoration: InputDecoration(labelText: tr(label)));
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette, store = widget.store;
+    final said = store.fuelAnalytics['estimated_fuel_ml'] as num?;
+    final now = _now, kmpl = store.mileageKmpl;
+    final much = said == null || now == null ? 0 : said / 1000 - now;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      if (said != null)
+        Text(
+            'My Bike works out ${Fmt.litres(said)} L. If the bike says something else, set it right here.',
+            style: TextStyle(fontSize: Type.body, height: 1.4, color: p.muted)),
+      const SizedBox(height: 14),
+      AppSegmented<bool>(options: const {
+        true: 'It went to reserve',
+        false: 'I know the litres'
+      }, value: _reserve, onChanged: (v) => setState(() => _reserve = v)),
+      const SizedBox(height: 12),
+      _number(
+          'tank_l',
+          _litres,
+          _reserve
+              ? 'Reserve of your bike in litres'
+              : 'Litres in the tank now'),
+      if (_reserve) ...[
+        const SizedBox(height: 10),
+        _number('tank_km', _since, 'Kilometres since then (optional)'),
+      ],
+      const SizedBox(height: 12),
+      if (now != null)
+        Panel(
+          margin: EdgeInsets.zero,
+          child: FigureStrip([
+            (
+              value: '${now.toStringAsFixed(2)} L',
+              label: 'In the tank now',
+              color: null,
+              icon: null
+            ),
+            if (kmpl != null)
+              (
+                value: '${(now * kmpl).round()} km',
+                label: 'Lasts for about',
+                color: null,
+                icon: null
+              ),
+          ]),
+        ),
+      if (much >= 1)
+        InfoStrip(
+            'The app was ${much.toStringAsFixed(1)} L too high. Either a ride was not recorded, or your bike gives fewer kilometres a litre. Fill the tank full twice and switch on Full tank: then it is measured.'),
+      const SizedBox(height: 14),
+      FilledButton(
+          onPressed: _busy || now == null ? null : () => _save(now),
+          child: Text(_busy ? 'Saving' : 'Set it right')),
+    ]);
+  }
+}

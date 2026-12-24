@@ -28,7 +28,12 @@ import '../../layout.dart';
 import '../admin/admin_screen.dart';
 import '../plan_screens.dart';
 import '../../services/home_widget.dart';
+import '../about_screen.dart';
+import '../approvals_screen.dart';
 import '../crash_help.dart';
+import '../delete_screen.dart';
+import '../legal_screen.dart';
+import '../report_screen.dart';
 import '../people.dart';
 
 /// The person first, then their bike and papers, then the app's settings.
@@ -45,6 +50,7 @@ class ProfileTab extends StatefulWidget {
   final ValueNotifier<ThemeMode> themeMode;
   final ValueChanged<ThemeMode> onThemeChanged;
   final VoidCallback onLogout;
+  final VoidCallback? onFresh;
   final ScrollController scroll;
 
   const ProfileTab({
@@ -59,6 +65,7 @@ class ProfileTab extends StatefulWidget {
     required this.themeMode,
     required this.onThemeChanged,
     required this.onLogout,
+    this.onFresh,
     required this.scroll,
   });
 
@@ -100,6 +107,15 @@ class _ProfileTabState extends State<ProfileTab> {
     ThemeMode.dark: 'Dark',
     ThemeMode.system: 'Same as phone',
   };
+
+  void _delete() => pushPage(
+      context,
+      'Delete my data',
+      DeleteScreen(
+          store: store,
+          account: account,
+          onFresh: widget.onFresh ?? store.refresh,
+          onGone: widget.onLogout));
 
   Future<void> _syncNow(BuildContext context) async {
     await store.sync.flush(force: true);
@@ -392,7 +408,7 @@ class _ProfileTabState extends State<ProfileTab> {
                     value: ok.data == true,
                     activeTrackColor: BikeColors.activeGreen,
                     onChanged: (v) async {
-                      await AiConsent.set(v);
+                      await AiConsent.set(v, store.api);
                       if (mounted) setState(() {});
                     }))),
       ]),
@@ -416,6 +432,24 @@ class _ProfileTabState extends State<ProfileTab> {
                 title: 'Share My Bike',
                 chevron: true,
                 onTap: () => shareMyBike(context, store.api.baseUrl))),
+        GuideTarget(
+            id: 'row_about',
+            child: RowTile(
+                icon: CupertinoIcons.book,
+                title: 'About My Bike',
+                subtitle: 'How everything works, step by step, also to print',
+                chevron: true,
+                onTap: () =>
+                    pushPage(context, 'About My Bike', const AboutScreen()))),
+        GuideTarget(
+            id: 'row_report',
+            child: RowTile(
+                icon: CupertinoIcons.chat_bubble_text,
+                title: 'Report a problem',
+                subtitle: 'Or say what you would like',
+                chevron: true,
+                onTap: () => pushPage(
+                    context, 'Report a problem', ReportScreen(store: store)))),
         GuideTarget(
             id: 'row_guide',
             child: RowTile(
@@ -457,6 +491,31 @@ class _ProfileTabState extends State<ProfileTab> {
                 chevron: true,
                 onTap: () => pushPage(context, 'Backup and restore',
                     BackupScreen(store: store)))),
+        GuideTarget(
+            id: 'row_delete',
+            child: RowTile(
+                icon: CupertinoIcons.trash,
+                title: 'Delete my data',
+                subtitle: 'Start afresh, or delete your account',
+                chevron: true,
+                onTap: _delete)),
+        GuideTarget(
+            id: 'row_approvals',
+            child: RowTile(
+                icon: CupertinoIcons.checkmark_seal,
+                title: 'My approvals',
+                subtitle: 'What you agreed to, and taking it back',
+                chevron: true,
+                onTap: () => pushPage(context, 'My approvals',
+                    ApprovalsScreen(api: store.api, onDelete: _delete)))),
+        GuideTarget(
+            id: 'row_legal',
+            child: RowTile(
+                icon: CupertinoIcons.shield,
+                title: 'Privacy and terms',
+                chevron: true,
+                onTap: () => pushPage(
+                    context, 'Privacy and terms', const LegalScreen()))),
       ]),
       if (account.isAdmin)
         Section(

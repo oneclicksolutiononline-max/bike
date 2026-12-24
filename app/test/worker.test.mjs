@@ -1573,3 +1573,35 @@ test("a drop in mileage is only said when it is one", () => {
   assert.equal(mileageDrop([...usual, tank(45, "2026-10-20")], today), null, "long ago");
   assert.equal(mileageDrop([], today), null);
 });
+
+test("a forgotten trip offers the ways that are ridden again and again", async () => {
+  const { env, db } = await setupEnv();
+  const cookie = await authCookie(env);
+  const { json: made } = await callApi(env, "POST", "/api/bikes", { cookie, body: { name: "Shine", expected_mileage_kmpl: 50, default_fuel_price: 100 } });
+  const bikeId = made.bike?.id ?? made.id;
+  const usual = async () => (await callApi(env, "GET", `/api/rides/usual?bike_id=${bikeId}`, { cookie })).json.routes;
+  assert.deepEqual(await usual(), []);
+  const HOME = [18.55, 73.79], WORK = [18.59, 73.73], SHOP = [18.52, 73.85];
+  let n = 0;
+  const ridden = (a, b, from, to, m, daysAgo, line = "_p~iF~ps|U_ulLnnqC") => db.prepare(`INSERT INTO rides (id, bike_id, business_date, start_at, end_at, start_place, end_place, distance_m, status, start_lat, start_lng, end_lat, end_lng, track_polyline, created_at, updated_at)
+    VALUES (?, ?, '2026-01-01', ?, ?, ?, ?, ?, 'closed', ?, ?, ?, ?, ?, '', '')`).run(`r${++n}`, bikeId, new Date(Date.now() - daysAgo * 864e5).toISOString(), new Date(Date.now() - daysAgo * 864e5).toISOString(), from, to, m, a[0], a[1], b[0], b[1], line);
+  for (const d of [2, 3, 4, 5]) ridden([HOME[0] + d * 1e-4, HOME[1]], WORK, d % 2 ? "Baner" : "Baner Road", "Hinjawadi", 11000 + d * 100, d);
+  for (const d of [2.3, 3.3]) ridden(WORK, HOME, "Hinjawadi", "Baner", 12000, d);
+  ridden(HOME, SHOP, "Baner", "Shivajinagar", 9000, 1);
+  ridden(HOME, SHOP, "Baner", "Aundh", 30000, 20);
+  await callApi(env, "POST", "/api/places", { cookie, body: { label: "Work", kind: "work", lat: WORK[0], lng: WORK[1] } });
+  const routes = await usual();
+  assert.deepEqual(routes.map((r) => [r.from, r.to, r.trips, r.last]), [["Baner", "Shivajinagar", 1, true], ["Baner Road", "Work", 4, false], ["Work", "Baner", 2, false]]);
+  assert.equal(routes[1].distance_m, 11300);
+  assert.equal(routes[1].to_kind, "work");
+  assert.ok(routes[1].track_polyline);
+  // Chosen: the kilometres as said, the ends and the line of that way.
+  const add = await callApi(env, "POST", "/api/rides/add", { cookie, body: { bike_id: bikeId, distance_km: 11.3, client_id: "x1", same_way_as: routes[1].ride_id } });
+  assert.equal(add.status, 201, add.text);
+  const r = add.json.ride;
+  assert.deepEqual([r.distance_m, r.end_place, r.end_lat, r.track_polyline, r.est_fuel_cost_paise, r.close_method], [11300, "Hinjawadi", WORK[0], "_p~iF~ps|U_ulLnnqC", 2260, "added_later"]);
+  assert.equal((await usual())[0].trips, 5, "it is now the last one, and counts");
+  // By hand as always, and never the way of another vehicle.
+  const plain = await callApi(env, "POST", "/api/rides/add", { cookie, body: { bike_id: bikeId, distance_km: 5, same_way_as: "nothing" } });
+  assert.deepEqual([plain.status, plain.json.ride.track_polyline], [201, null]);
+});

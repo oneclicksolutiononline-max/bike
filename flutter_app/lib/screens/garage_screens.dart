@@ -8,18 +8,29 @@ import '../utils.dart';
 import '../widgets/bike_visuals.dart';
 import '../widgets/cockpit.dart';
 import '../widgets/ios_ui.dart';
+import '../widgets/shell_actions.dart';
 import 'garage_sheets.dart';
 import 'modals.dart';
 import 'signs.dart';
 import '../widgets/words.dart';
 import '../l10n/tongue.dart';
 import 'plan_screens.dart' show allow;
+import 'report_screen.dart';
 
 /// List row for one alert; opens the page where it can be dealt with.
 Widget alertTile(BuildContext context, BikeStore store, Map a) {
   final isDoc = a['kind'] == 'document';
   final sign = a['kind'] == 'budget' || a['kind'] == 'mileage';
   final sev = '${a['severity']}';
+  if (a['kind'] == 'answer') {
+    return RowTile(
+        icon: CupertinoIcons.chat_bubble_text,
+        title: '${a['title']}',
+        subtitle: '${a['subtitle']}',
+        chevron: true,
+        onTap: () =>
+            pushPage(context, 'Report a problem', ReportScreen(store: store)));
+  }
   return RowTile(
     icon: sign
         ? signIcon(a['kind'])
@@ -455,9 +466,10 @@ class _AddButton extends StatelessWidget {
   const _AddButton({required this.tooltip, required this.onPressed});
 
   @override
-  Widget build(BuildContext context) => IconButton(
-        tooltip: tr(tooltip),
-        onPressed: onPressed,
-        icon: Icon(CupertinoIcons.add, color: context.palette.accent, size: 25),
+  Widget build(BuildContext context) => HeadButton(
+        size: 34,
+        icon: CupertinoIcons.add,
+        label: tooltip,
+        onTap: onPressed,
       );
 }

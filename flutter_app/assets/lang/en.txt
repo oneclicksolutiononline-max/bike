@@ -1874,3 +1874,280 @@ A widget for the home screen of your phone: how far the petrol lasts, and a trip
 Give everyone who uses your bike a link of their own. You see what each has used and paid.
 Enter whom to call. It is off until you do. "Try it" shows what happens, and nobody is called.
 What is new is on your page. Tap it.
+Look of the map
+The map on Home is clear: its look is in a small list, and the kilometres of today stand below it
+Google Maps for free
+Only what is free
+Google gives a part free every month. With this on nothing beyond it is asked for: My Bike stops a little earlier, and the phone opens Google Maps itself, which costs nothing. Showing the map is always free, satellite and 3D too.
+Google's free searches of this month are used up. Google Maps itself still works.
+{}: {} of {} free ones used. Stopped until next month, so that it costs nothing.
+{} of {} free ones used. Stopped until next month, so that it costs nothing.
+Places nearby search with opening hours
+Everything that is due for your bike is in sight on Home, without sliding
+About My Bike
+How everything works, step by step, also to print
+Print or save the booklet
+Show the picture large
+Page (A4)
+Portrait
+Landscape
+Print
+Save or send as PDF
+The file is fetched once, about 5 MB. It is always the booklet of your version.
+The booklet could not be fetched. Check the internet and try again.
+A booklet about the whole app: every part step by step, with pictures, in English, Hindi and Marathi. Read it here or print it on A4
+Updates are small now: only what changed is downloaded
+How everything in the app works, step by step and with pictures. You can print it too.
+Delete my data
+Start afresh, or delete your account
+You need the internet to delete something.
+Delete my account
+Start afresh
+Your account is deleted
+Your account is closed
+You start afresh now
+Delete the old records for good?
+Nobody can bring them back then, My Bike neither.
+The old records are deleted
+Your old records wait until {}
+You can have them back until then. What you entered since stays as well.
+Your old records are back
+Bring them back
+Delete them for good now
+What is here
+No records yet
+Make a backup first
+One file with everything, only for you
+End the trip first.
+Because you pay for My Bike, your data is kept safe for {#} more days and you can take it back. If you want it gone at once, you can say so.
+You can take it back for {#} days. After that nobody can, My Bike neither.
+All records go, your account stays
+Everything goes, and every phone is signed out
+This account runs My Bike, so it cannot be deleted. Its records can.
+Everything goes: your profile, vehicles, trips, money, papers and photos.
+Every phone is signed out, and links you gave stop.
+What stays: payments you made, because the law asks for it, and that a free trial was used. They do not name you.
+Trips, petrol, bills, expenses, income, services, travel history and talks with Sufi go.
+Your account, name, language and settings stay.
+Changed your mind? Sign in again within {#} days and everything is back.
+Changed your mind? This page brings everything back for {#} days.
+{#} entries have not been sent from this phone yet. They cannot be brought back.
+Keep my vehicles
+With their papers, people and meter
+Delete for good at once
+Nobody can bring it back then
+Write DELETE to confirm
+Have your account back?
+You deleted it. Until {} everything can still come back.
+Bring everything back
+Begin with a new account
+This account was deleted by My Bike. Write to My Bike if that is wrong.
+AutoPay is still on. Stop the plan first, so that nothing more is charged.
+A trip is still open. End it first.
+There is nothing left to bring back.
+That took too long. Sign in again.
+Went one of your usual ways? Tap it.
+Or enter how far it was. The rest is worked out for you.
+Ridden {#} times
+Last trip
+Being deleted
+Records deleted
+Account deleted
+Brought back
+Bring it back
+Delete data
+Deleted
+The account is being deleted
+The records are deleted
+By you
+By the person
+For good on {}
+This person pays for a plan, so their data is kept safe. Only they can delete it.
+Everything is there again, as it was before.
+Only the records, the account stays
+The whole account with everything in it
+Keep the vehicles
+Gone after 7 days, until then it can come back
+For good at once
+This account is already being deleted.
+Your data is yours: start afresh or delete your account, and take it back within days
+Forgot to start a trip? Tap one of your usual ways, and the kilometres are filled in
+Start afresh with no records, or delete your account. Both can be taken back for some days.
+Report a problem
+Or say what you would like
+Privacy and terms
+By going on you agree to privacy and terms
+Something is wrong
+I have an idea
+Something else
+What happened, and what did you do before?
+Write what is wrong or what you would like.
+Remove the photo
+Sending
+Saved on this phone. It is sent once you are online.
+Thank you. The answer comes here.
+Sent with it: version {} of My Bike and the kind of your phone, {}. Nothing else of yours.
+What you sent
+Answer of My Bike
+My Bike has answered you
+1 answer
+{#} answers
+Tell My Bike when the app has a fault
+It says what broke, in which version and on which kind of phone. Names, places and numbers are taken out first.
+Every week by itself
+Weekly backup
+You choose a password once. The files are kept in Download, My Bike, on this phone.
+Not made yet. It is made when you open My Bike. The three newest are kept in Download, My Bike, also when the app is removed. Remember the password.
+Last made on {}. It is made when you open My Bike. The three newest are kept in Download, My Bike, also when the app is removed. Remember the password.
+The first one is in Download, My Bike
+Switched on. The first one is made on Wi-Fi.
+Switched on. The first one is made when you are online.
+That is enough for today. Write again tomorrow.
+What people write
+Problems, wishes and faults of the app.
+Open
+Faults
+Nobody has written
+What people write in the app or on the website shows up here.
+No faults
+When the app breaks on someone's phone, it says here what broke.
+Answer
+Change the answer
+Your answer
+They see it in the app, with a message on their phone.
+Write an answer.
+Answer by email
+This is done
+Open it again
+From the website
+Problem
+Idea
+{#} times
+The app hung
+The app closed
+Something did not work
+First on {}, last on {}
+For whoever repairs it
+Someone wrote to My Bike.
+The app had a fault in version {}.
+Something wrong or missing? Write to My Bike and get the answer in the app
+A backup every week by itself, kept on your phone
+What is kept, who gets it and how you delete it: read it under Privacy and terms
+Write what is wrong or what you wish for. Photos help. The answer comes back here.
+Switch on the weekly backup, and it is made by itself.
+Add a photo
+Sent
+Do you agree?
+I agree
+I do not agree
+Agreed on {}
+Taken back on {}
+Not agreed
+My approvals
+What you agreed to, and taking it back
+Each one is asked before it is used. Tap one to read it, to agree or to take it back.
+Save my digital approval
+My digital approval
+A PDF with what you agreed to, when, on which phone, and a seal that shows if anything was changed later.
+That did not work. Check the internet and try again.
+Take it back?
+It stops now. You can agree again at any time.
+Taken back
+Take back and delete my account
+What was said
+Nothing in it was changed later.
+Something in it does not fit together.
+Your approval
+My Bike keeps your records only if you agree. Location, camera and everything else is asked for separately, when it is needed.
+I do not agree, sign me out
+My Bike is for people of 18 or older.
+Android then asks for location "all the time" and for physical activity. GPS runs only while you are on the way, and a notification always shows it.
+This approval is not known. Update My Bike.
+You decide: every permission in plain words, and taken back with one tap
+Everything you agreed to stands here, with the day. Read it, take it back, or save it as a PDF.
+Approvals
+Given and taken back by this person. Nothing was changed later.
+These rows do not fit together: something was changed.
+Not asked yet. The version of the app is from before 3.18.
+Location
+Voice
+Camera and photos
+Agreed
+Lent vehicle
+My records in My Bike
+Permissions
+My records
+Trips, petrol, bills and papers, kept for you
+Counts kilometres and petrol, shows the way
+Reads bills and keeps your papers
+Speak instead of typing
+Answers from your own records
+Allowed
+Tap Allow to read what each one is for, and decide. You can take it back later in your profile.
+Needed
+My Bike does not open without these two.
+Your choice
+Without one of these only that thing does not work. My Bike asks again when you use it.
+Open My Bike
+My Bike closes until you allow it again. Your records stay.
+The whole app looks calmer and finer
+Personal {#} km
+Loading
+Your bike in the studio
+Taking the background away. This happens on your phone; the photo is sent nowhere.
+This is how it stands on Home. The number shows your kilometres there. Your photo stays as it is.
+The bike could not be told from what is behind it. Take the photo from the side, in good light, with the whole bike in view.
+Google Play services have to bring what is needed for this first. Check the internet and try again.
+There is no room left on this phone.
+Show it on Home
+Keep the photo as it is
+Put it in the studio
+Show the photo as it is
+Share this trip
+Show from where to where
+Leave it off when the picture goes to many people.
+Share the picture
+Share the route as a GPX file
+The picture could not be made.
+on the way
+km/h average
+Story of the month
+Page by page, and as a picture to share
+Your {}
+{#} km. See how the month was.
+In {} you rode
+About as far as from Mumbai to Delhi
+About as far as from Mumbai to Goa
+About as far as from Mumbai to Pune
+Your biggest day
+Petrol for your trips
+{} for each km
+{} less than in {}
+{} more than in {}
+Your work left you
+After petrol and wear of the bike
+km in {}
+Biggest day
+Your own bike stands in the studio on Home, without what was behind it
+Share a trip as a picture, with your line and the kilometres
+The story of your month, page by page
+Petrol in the tank
+My Bike works out {} L. If the bike says something else, set it right here.
+It went to reserve
+I know the litres
+Reserve of your bike in litres
+Litres in the tank now
+Kilometres since then (optional)
+In the tank now
+The app was {} L too high. Either a ride was not recorded, or your bike gives fewer kilometres a litre. Fill the tank full twice and switch on Full tank: then it is measured.
+Set it right
+The petrol is set right
+It went to reserve, or the litres are wrong
+Before this fill: {} L. Not right?
+Enter the litres.
+That is more than fits into the tank.
+Say for each one what it was.
+trips. Say for each one what it was.
+Lasts for about
+It went to reserve? Tap the pencil beside the litres and set the petrol right
+Trips the phone noticed by itself: how many there are, and what each one was

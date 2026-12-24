@@ -11,6 +11,7 @@ import '../theme.dart';
 import '../utils.dart';
 import '../widgets/ios_ui.dart';
 import 'camera_screen.dart';
+import 'signs.dart' show openTank;
 import 'modals.dart' show showBikeSheet;
 import 'profile_fields.dart' show PickField;
 import '../widgets/words.dart';
@@ -499,6 +500,19 @@ class _FuelFormState extends _MoneyFormState<_FuelForm> {
                 activeTrackColor: BikeColors.activeGreen,
                 onChanged: (v) => setState(() => full = v)),
           ]),
+          // A part fill comes on top of what the app thinks is there.
+          if (!full && widget.store.fuelAnalytics['estimated_fuel_ml'] != null)
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton(
+                  style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                  onPressed: () async {
+                    await openTank(context, widget.store);
+                    if (mounted) setState(() {});
+                  },
+                  child: Text(
+                      'Before this fill: ${Fmt.litres(widget.store.fuelAnalytics['estimated_fuel_ml'] as num?)} L. Not right?')),
+            ),
           gap(4),
           dateField(),
           gap(),

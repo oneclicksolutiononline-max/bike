@@ -41,6 +41,18 @@ class FakeApi extends BikeApi {
         _person('p2', 'Asha', 31000, 6500, -6500),
       ]);
 
+  /// Phones that are signed in.
+  final List<Map<String, dynamic>> devices = [];
+
+  /// The ways that are ridden again and again, once a test wants them.
+  bool usualWays = false;
+
+  /// An answered report, once a test wants it.
+  bool feedback = false;
+
+  /// What /api/erase says about old records that wait.
+  Map<String, dynamic>? eraseWaiting;
+
   /// Where the server says the bike stands.
   Map<String, dynamic>? parked;
   List<Map<String, dynamic>> signs = const [], ask = const [];
@@ -177,6 +189,22 @@ class FakeApi extends BikeApi {
     'expected_mileage_kmpl': 55,
   };
 
+  /// More that is due, after the two that are always there.
+  final List<Map<String, dynamic>> moreDue = [];
+  static Map<String, dynamic> dueOf(int n) => {
+        'id': 'm$n',
+        'kind': n.isEven ? 'document' : 'service',
+        'severity': n == 1 ? 'error' : 'warning',
+        'title': n == 1
+            ? 'Brake shoes and cable, front and rear'
+            : 'Insurance policy $n',
+        'subtitle': n == 1 ? '412 km late · 9 days late' : 'Expires in $n days',
+        'bike_name': 'Shine 125',
+        'section': n.isEven ? 'documents' : 'services',
+        'ref_id': 'x$n',
+        'life': .3,
+      };
+
   List<Map<String, dynamic>> get alerts => [
         {
           'id': 'a1',
@@ -203,6 +231,7 @@ class FakeApi extends BikeApi {
           'ref_id': 'dPUC',
           'life': 0.12,
         },
+        ...moreDue,
       ];
 
   @override
@@ -533,6 +562,110 @@ class FakeApi extends BikeApi {
       return {'ok': true, 'ride': lentDone};
     }
     if (path == '/api/help') return {'ok': true, ...help};
+    if (path.startsWith('/api/rides/usual')) {
+      return {
+        'ok': true,
+        'routes': [
+          if (usualWays) ...[
+            {
+              'ride_id': 'w1',
+              'from': 'Shivajinagar',
+              'from_kind': null,
+              'to': 'Baner',
+              'to_kind': 'home',
+              'distance_m': 9200,
+              'trips': 3,
+              'last': true,
+              'track_polyline': 'ocbpBo`vaMgE~{BwQfpA_Xn}@_q@~WwQfw@wj@~W_Xnd@'
+            },
+            {
+              'ride_id': 'w2',
+              'from': 'Baner',
+              'from_kind': 'home',
+              'to': 'Hinjawadi',
+              'to_kind': 'work',
+              'distance_m': 12400,
+              'trips': 24,
+              'last': false,
+              'track_polyline':
+                  '__hpB_diaMwQfEwQvj@cB~p@ka@~W_q@vQwQfw@wj@~WgE~p@'
+            },
+            {
+              'ride_id': 'w3',
+              'from': 'Hinjawadi',
+              'from_kind': 'work',
+              'to': 'Baner',
+              'to_kind': 'home',
+              'distance_m': 12700,
+              'trips': 22,
+              'last': false,
+              'track_polyline':
+                  'w`npB_q`aMfE_q@vj@_XvQgw@~p@wQja@_XbB_q@vQwj@vQgE'
+            },
+            {
+              'ride_id': 'w4',
+              'from': 'Baner',
+              'from_kind': 'home',
+              'to': 'Aundh',
+              'to_kind': null,
+              'distance_m': 4300,
+              'trips': 6,
+              'last': false,
+              'track_polyline': '__hpB_diaMnKwj@_X_q@fEwcA'
+            },
+          ]
+        ]
+      };
+    }
+    if (path == '/api/backup/export') {
+      return {
+        'ok': true,
+        'version': 2,
+        'data': {'bikes': const [], 'media_files': const []}
+      };
+    }
+    if (path == '/api/feedback') {
+      return {
+        'ok': true,
+        'reports': [
+          if (feedback)
+            {
+              'id': 'rep_1',
+              'kind': 'idea',
+              'text': 'A darker map for the night would be nice.',
+              'photos': const [],
+              'created_at': '2026-12-20T09:00:00.000Z',
+              'answer': 'Good idea. It comes with one of the next versions.',
+              'answered_at': '2026-12-21T09:00:00.000Z',
+              'read_at': null,
+            }
+        ]
+      };
+    }
+    if (path == '/api/erase') {
+      return {
+        'ok': true,
+        'days': 7,
+        'paying': false,
+        'riding': false,
+        'can_close': true,
+        'waiting': eraseWaiting,
+        'counts': {
+          'trips': eraseWaiting == null ? 212 : 0,
+          'petrol': eraseWaiting == null ? 31 : 0,
+          'bills': eraseWaiting == null ? 9 : 0,
+          'expenses': eraseWaiting == null ? 24 : 0,
+          'income': eraseWaiting == null ? 48 : 0,
+          'services': eraseWaiting == null ? 4 : 0,
+          'journeys': eraseWaiting == null ? 17 : 0,
+          'documents': 3,
+          'photos': eraseWaiting == null ? 41 : 3,
+          'vehicles': 1,
+          'people': 2,
+        }
+      };
+    }
+    if (path == '/api/auth/devices') return {'ok': true, 'devices': devices};
     if (path.startsWith('/api/people?')) {
       return {
         'ok': true,
@@ -555,13 +688,13 @@ class FakeApi extends BikeApi {
           {
             'id': 'f1',
             'kind': 'petrol',
-            'business_date': isoAt(1, 9, 0).substring(0, 10),
+            'business_date': isoAt(-1, 9, 0).substring(0, 10),
             'amount_paise': 20000
           },
           {
             'id': 'm1',
             'kind': 'gave',
-            'business_date': isoAt(3, 9, 0).substring(0, 10),
+            'business_date': isoAt(-3, 9, 0).substring(0, 10),
             'amount_paise': 5000,
             'note': 'cash'
           },

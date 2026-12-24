@@ -1,6 +1,7 @@
 import 'package:flutter/cupertino.dart' hide Text;
 import 'package:flutter/material.dart' hide Text;
 import 'package:intl/intl.dart' show DateFormat;
+import '../../guide/guide.dart';
 import '../../l10n/app_localizations.dart';
 import '../../services/export_service.dart';
 import '../../state/bike_store.dart';
@@ -8,10 +9,11 @@ import '../../utils.dart';
 import '../../widgets/bike_visuals.dart';
 import '../../widgets/cockpit.dart';
 import '../../widgets/ios_ui.dart';
+import '../../widgets/shell_actions.dart';
 import '../../theme.dart';
 import '../modals.dart';
+import '../month_story.dart';
 import '../../widgets/words.dart';
-import '../../l10n/tongue.dart';
 import '../../widgets/freshness.dart';
 import '../../layout.dart';
 import '../plan_screens.dart' show allow;
@@ -58,6 +60,20 @@ import '../plan_screens.dart' show allow;
     }
   }
   return (values: values, labels: List.generate(count, label));
+}
+
+/// One line of a report, with a small sign for what it is.
+Widget _line(BuildContext context, IconData icon, String title, String value,
+    {String? subtitle, Color? tint}) {
+  final p = context.palette;
+  return RowTile(
+      icon: icon,
+      tint: tint ??
+          (p.isDark ? const Color(0xFFC9CCD2) : const Color(0xFF3A3D43)),
+      tintSize: 30,
+      title: title,
+      subtitle: subtitle,
+      value: value);
 }
 
 class ReportsTab extends StatelessWidget {
@@ -112,15 +128,10 @@ class ReportsTab extends StatelessWidget {
         title: l.tabReports,
         controller: scroll,
         onRefresh: store.refresh,
-        trailing: IconButton(
-          tooltip: tr(l.exportReport),
-          onPressed: store.report == null ? null : () => _export(context, l),
-          icon: Icon(CupertinoIcons.share,
-              color: store.report == null
-                  ? context.palette.muted
-                  : context.palette.accent,
-              size: 23),
-        ),
+        trailing: HeadButton(
+            icon: CupertinoIcons.share,
+            label: l.exportReport,
+            onTap: store.report == null ? null : () => _export(context, l)),
         lead: 7,
         children: [
           FreshnessMark(store: store, section: DataSection.reports),
@@ -185,35 +196,58 @@ class ReportsTab extends StatelessWidget {
             label: 'Distance',
             value: Fmt.km(n('total_distance_m')),
             unit: 'km',
-            note:
-                '${n('total_rides') ?? 0} trips · Personal ${Fmt.km(n('personal_distance_m'))} · Work ${Fmt.km(n('work_distance_m'))} km'),
+            tags: [
+              '${n('total_rides') ?? 0} ${n('total_rides') == 1 ? 'trip' : 'trips'}',
+              'Personal ${Fmt.km(n('personal_distance_m'))} km',
+              'Work ${Fmt.km(n('work_distance_m'))} km',
+            ]),
         if (buckets != null) ...[
           const SizedBox(height: 16),
           DistanceChart(values: buckets.values, labels: buckets.labels),
         ],
       ])),
       Panel(
-          child: FigureRow([
-        (value: Fmt.rsWhole(income), label: 'Income', color: p.money(income)),
-        (value: Fmt.rsWhole(spent), label: 'Spent', color: null),
+          child: FigureStrip([
+        (
+          value: Fmt.rsWhole(income),
+          label: 'Income',
+          color: p.money(income),
+          icon: null
+        ),
+        (value: Fmt.rsWhole(spent), label: 'Spent', color: null, icon: null),
         (
           value: Fmt.rsWhole(income - spent),
           label: 'Balance',
-          color: p.money(income - spent)
+          color: p.money(income - spent),
+          icon: null
         ),
       ])),
+      if (store.reportPeriod == 'monthly' && (n('total_distance_m') ?? 0) > 0)
+        GuideTarget(
+          id: 'reports_story',
+          child: Section(children: [
+            RowTile(
+                icon: CupertinoIcons.play_fill,
+                tint: BikeColors.primary,
+                title: 'Story of the month',
+                subtitle: 'Page by page, and as a picture to share',
+                chevron: true,
+                onTap: () => _story(context)),
+          ]),
+        ),
       const SizedBox(height: 4),
       Section(header: 'Income', children: [
         if (jobs) ...[
-          RowTile(
-              title: 'Paid jobs, before fees',
-              value: Fmt.rs(n('gross_receipts_paise'))),
-          RowTile(title: 'Platform fees', value: Fmt.rs(n('deductions_paise'))),
+          _line(context, CupertinoIcons.briefcase, 'Paid jobs, before fees',
+              Fmt.rs(n('gross_receipts_paise')),
+              tint: p.success),
+          _line(context, CupertinoIcons.percent, 'Platform fees',
+              Fmt.rs(n('deductions_paise'))),
         ],
-        RowTile(
-            title: jobs ? 'Other income' : 'Received',
-            value: Fmt.rs(n('other_income_paise'))),
-        RowTile(title: 'Total income', value: Fmt.rs(income)),
+        _line(context, CupertinoIcons.arrow_down_left,
+            jobs ? 'Other income' : 'Received', Fmt.rs(n('other_income_paise')),
+            tint: p.success),
+        _line(context, CupertinoIcons.equal, 'Total income', Fmt.rs(income)),
         // An older answer kept on this phone has no profit of its own.
         if (jobs && work == null) ...[
           RowTile(
@@ -228,22 +262,35 @@ class ReportsTab extends StatelessWidget {
       ]),
       if (work != null) _profit(context, work),
       Section(header: 'Spending', children: [
-        RowTile(
-            title: 'Petrol bought',
-            subtitle: '${Fmt.litres(n('total_fuel_ml'))} L',
-            value: Fmt.rs(n('total_fuel_paise'))),
-        RowTile(
-            title: 'Petrol used on trips',
-            subtitle: 'Estimate, not added to the total',
-            value: Fmt.rs(n('est_fuel_used_paise'))),
-        RowTile(title: 'Maintenance', value: Fmt.rs(n('total_maint_paise'))),
-        RowTile(
-            title: 'Other expenses', value: Fmt.rs(n('total_ride_exp_paise'))),
+        _line(context, Icons.local_gas_station_outlined, 'Petrol bought',
+            Fmt.rs(n('total_fuel_paise')),
+            subtitle: '${Fmt.litres(n('total_fuel_ml'))} L'),
+        _line(context, CupertinoIcons.drop, 'Petrol used on trips',
+            Fmt.rs(n('est_fuel_used_paise')),
+            subtitle: 'Estimate, not added to the total'),
+        _line(context, CupertinoIcons.wrench, 'Maintenance',
+            Fmt.rs(n('total_maint_paise')),
+            tint: BikeColors.primary),
+        _line(context, CupertinoIcons.tag, 'Other expenses',
+            Fmt.rs(n('total_ride_exp_paise'))),
         if ((n('total_doc_paise') ?? 0) > 0)
-          RowTile(title: 'Documents', value: Fmt.rs(n('total_doc_paise'))),
-        RowTile(title: 'Total spent', value: Fmt.rs(n('total_spend_paise'))),
+          _line(context, CupertinoIcons.doc_text, 'Documents',
+              Fmt.rs(n('total_doc_paise'))),
+        _line(context, CupertinoIcons.equal, 'Total spent',
+            Fmt.rs(n('total_spend_paise'))),
       ]),
     ];
+  }
+
+  Future<void> _story(BuildContext context) async {
+    final s = await MonthStory.load(
+        store, Fmt.ymd(store.reportAnchor).substring(0, 7));
+    if (!context.mounted) return;
+    s == null
+        ? showSnack(
+            context, 'That did not work. Check the internet and try again.',
+            error: true)
+        : await openStory(context, s);
   }
 
   /// What paid work left, and when it pays best.
@@ -261,47 +308,59 @@ class ReportsTab extends StatelessWidget {
         };
     return Section(
       header: 'What your work really left',
-      footer: missing == 0
-          ? null
-          : missing == 1
-              ? 'On 1 day no work trip was recorded. Its petrol is not taken off.'
-              : 'On $missing days no work trip was recorded. Their petrol is not taken off.',
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
-          child: FigureRow([
+          child: FigureStrip([
             (
               value: Fmt.rsWhole(real),
               label: 'Real profit',
-              color: context.palette.money(real)
+              color: context.palette.money(real),
+              icon: null
             ),
-            (value: rate('per_hour_paise'), label: 'an hour', color: null),
-            (value: rate('per_km_paise'), label: 'a km', color: null),
+            (
+              value: rate('per_hour_paise'),
+              label: 'an hour',
+              color: null,
+              icon: null
+            ),
+            (
+              value: rate('per_km_paise'),
+              label: 'a km',
+              color: null,
+              icon: null
+            ),
           ]),
         ),
-        RowTile(title: 'Received', value: Fmt.rs(n('received_paise'))),
-        RowTile(
-            title: 'Petrol on work trips',
-            value: '− ${Fmt.rs(n('petrol_paise'))}'),
+        _line(context, CupertinoIcons.arrow_down_left, 'Received',
+            Fmt.rs(n('received_paise')),
+            tint: context.palette.success),
+        _line(context, Icons.local_gas_station_outlined, 'Petrol on work trips',
+            '− ${Fmt.rs(n('petrol_paise'))}'),
         if (wear > 0)
-          RowTile(
-              title: 'Wear of the bike',
+          _line(context, CupertinoIcons.wrench, 'Wear of the bike',
+              '− ${Fmt.rs(wear)}',
               subtitle: 'From what service has cost so far',
-              value: '− ${Fmt.rs(wear)}'),
+              tint: BikeColors.primary),
         if ((n('costs_paise') ?? 0) > 0)
-          RowTile(
-              title: 'Toll, parking and other',
-              value: '− ${Fmt.rs(n('costs_paise'))}'),
+          _line(context, CupertinoIcons.tag, 'Toll, parking and other',
+              '− ${Fmt.rs(n('costs_paise'))}'),
         for (final s in slots)
           if (s['per_hour_paise'] != null)
-            RowTile(
-                icon: s['slot'] == w['best_slot']
+            _line(
+                context,
+                s['slot'] == w['best_slot']
                     ? CupertinoIcons.star_fill
                     : CupertinoIcons.clock,
-                title: name(s['slot']),
+                name(s['slot']),
+                '${Fmt.rsWhole(s['per_hour_paise'] as num)} an hour',
                 subtitle:
                     s['slot'] == w['best_slot'] ? 'Pays best for you' : null,
-                value: '${Fmt.rsWhole(s['per_hour_paise'] as num)} an hour'),
+                tint: s['slot'] == w['best_slot'] ? BikeColors.primary : null),
+        if (missing > 0)
+          InfoStrip(missing == 1
+              ? 'On 1 day no work trip was recorded. Its petrol is not taken off.'
+              : 'On $missing days no work trip was recorded. Their petrol is not taken off.'),
       ],
     );
   }

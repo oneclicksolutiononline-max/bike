@@ -27,6 +27,13 @@ export async function serve(port = 0) {
   const outside = globalThis.fetch;
   globalThis.fetch = (url, opt) => (String(url).startsWith("https://api.github.com/") ? Promise.resolve(new Response(RELEASES)) : outside(url, opt));
   const env = { ...made.env, ASSETS: assets };
+  const asha = made.people[0], now = new Date().toISOString(), shot = "report/22222222-2222-4222-8222-222222222222.webp";
+  await made.env.MEDIA.put(`u/${asha.id}/${shot}`, fs.readFileSync(path.join(PUBLIC, "mybike.webp")), { httpMetadata: { contentType: "image/webp" } });
+  for (const [i, purpose, choice] of [[1, "account", "given"], [2, "location", "given"], [3, "ai", "taken_back"]]) await made.objectOf(asha.id).consents.add({ id: `seen-${i}-0000`, purpose, choice, version: "1", lang: "mr", at: now, phone_at: null, app_version: "3.18.0", device: "Pixel 7" });
+  const write = made.accounts.prepare("INSERT OR IGNORE INTO reports (id, user_id, kind, text, photos_json, email, app_version, device, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
+  write.run("rep_1", asha.id, "problem", "The map stays white when I open a trip.\nIt began after the last update.", JSON.stringify([shot]), null, "3.17.0", "Pixel 7", now);
+  write.run("rep_2", null, "web", "How can I delete my account?", "[]", "someone@example.com", null, null, now);
+  made.accounts.prepare("INSERT OR IGNORE INTO app_errors (id, version, kind, error, stack, device, android, first_at, last_at, n) VALUES ('3.17.0-a', '3.17.0', 'dart', 'TypeError: Null check operator used on a null value', '#0 HomeTab.build (package:my_bike/screens/home.dart:120:9)', 'Pixel 7', '15', ?, ?, 4)").run(now, now);
   const server = http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url, `http://${req.headers.host}`);

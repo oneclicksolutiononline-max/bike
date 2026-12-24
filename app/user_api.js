@@ -290,6 +290,10 @@ async function countsNow(env, ride) {
 const moveFills = (env, bikeId, after, m) => env.DB.prepare(
   "UPDATE fuel_logs SET gps_total_m = MAX(0, gps_total_m + ?) WHERE bike_id = ? AND filled_at > ? AND odo_m IS NULL AND gps_total_m IS NOT NULL"
 ).bind(m, bikeId, after);
+/** The same for what the rider saw in the tank. */
+const moveSeen = (env, bikeId, after, m) => env.DB.prepare(
+  "UPDATE bikes SET seen_fuel_odo_m = MAX(0, seen_fuel_odo_m + ?) WHERE id = ? AND seen_fuel_at > ?"
+).bind(m, bikeId, after);
 
 /** Trips are numbered from 1 each day, in the order they started. */
 async function getTripNo(env, ride) {
@@ -676,7 +680,13 @@ function computeFuelAnalytics(bike, fuelLogsDesc, latestOdoM) {
     }
     return Math.round(ml - (kmpl ? Math.max(0, latestOdoM - at) / kmpl : 0));
   };
-  if (known(latestOdoM) && lastFullLog && tankCapMl) {
+  // What the rider saw in the tank counts until it is filled to the top again.
+  const seenAt = known(bike.seen_fuel_ml) && known(bike.seen_fuel_odo_m) ? bike.seen_fuel_at || "" : null;
+  if (known(latestOdoM) && seenAt !== null && !(lastFullLog && (lastFullLog.filled_at || "") > seenAt)) {
+    const since = placed.filter((l) => (l.filled_at || "") > seenAt);
+    estFuelMl = leftFrom(bike.seen_fuel_ml, bike.seen_fuel_odo_m, since);
+    estBasis = !kmpl ? "no_mileage_yet" : "seen_by_rider";
+  } else if (known(latestOdoM) && lastFullLog && tankCapMl) {
     const after = placed.filter((l) => l.pos > lastFullLog.pos || (l.pos === lastFullLog.pos && (l.filled_at || "") > (lastFullLog.filled_at || "")));
     estFuelMl = leftFrom(tankCapMl, lastFullLog.pos, after);
     estBasis = !kmpl ? "no_mileage_yet" : measuredMileageKmpl ? "full_tank_measured" : "full_tank_estimated_mileage";
@@ -868,6 +878,42 @@ async function learnPlaces(env, { here, at }) {
   return out.sort((a, b) => b.score - a.score).slice(0, 12).map(({ score: _score, ...p }) => p);
 }
 
+/**
+ * The ways this vehicle goes again and again, for a trip that nobody started in the app: the
+ * last one first, then the usual ones of this time of day, then the others by how often.
+ */
+async function usualRoutes(env, bikeId, at) {
+  const since = new Date(Date.now() - 183 * 864e5).toISOString(), now = clockOf(at);
+  const trips = (await env.DB.prepare(`SELECT id, start_at, start_place, end_place, distance_m, start_lat, start_lng, end_lat, end_lng, substr(track_polyline, 1, 24) AS head
+    FROM rides WHERE bike_id = ? AND status != 'open' AND rider_name IS NULL AND distance_m >= 300 AND start_at >= ? ORDER BY start_at DESC LIMIT 600`).bind(bikeId, since).all()).results || [];
+  const saved = (await env.DB.prepare("SELECT label, kind, lat, lng FROM saved_places").all()).results || [];
+  const end = (lat, lng, name) => {
+    const at = lat === null || lat === undefined ? null : { lat, lng }, known = at && saved.find((x) => apart(x, at) <= SAME_PLACE_M);
+    return { at, name: known?.label || String(name || "").trim() || null, kind: known?.kind || null };
+  };
+  const same = (a, b) => (a.at && b.at ? apart(a.at, b.at) <= SAME_PLACE_M : !!a.name && a.name.toLowerCase() === b.name?.toLowerCase());
+  const routes = [];
+  trips.forEach((t, i) => {
+    const first = t.start_lat === null ? firstPoint(t.head) : null;
+    const from = end(first?.lat ?? t.start_lat, first?.lng ?? t.start_lng, t.start_place), to = end(t.end_lat, t.end_lng, t.end_place);
+    let r = routes.find((x) => same(x.from, from) && same(x.to, to) && Math.abs(x.trips[0].distance_m - t.distance_m) <= Math.max(500, x.trips[0].distance_m * 0.25));
+    if (!r) {
+      // Only ways that can be told apart by their names.
+      if (!from.name || !to.name) return;
+      routes.push((r = { from, to, last: i === 0, trips: [] }));
+    }
+    r.trips.push(t);
+  });
+  const gap = (t) => { const g = Math.abs(clockOf(t.start_at).minute - now.minute); return Math.min(g, 1440 - g); };
+  const score = (r) => r.trips.reduce((n, t) => n + (gap(t) <= 90 ? 3 : 1) * (Date.parse(at) - Date.parse(t.start_at) < 30 * 864e5 ? 2 : 1), 0);
+  const best = routes.filter((r) => r.last || r.trips.length >= 2).sort((a, b) => b.last - a.last || score(b) - score(a)).slice(0, 6);
+  return Promise.all(best.map(async (r) => {
+    const m = median(r.trips.map((t) => t.distance_m)), one = r.trips.find((t) => t.distance_m === m);
+    const line = (await env.DB.prepare("SELECT track_polyline FROM rides WHERE id = ?").bind(one.id).first())?.track_polyline;
+    return { ride_id: one.id, from: r.from.name, from_kind: r.from.kind, to: r.to.name, to_kind: r.to.kind, distance_m: m, trips: r.trips.length, last: r.last, last_date: toIstDateStr(r.trips[0].start_at), track_polyline: line || null };
+  }));
+}
+
 /** How this trip compares with earlier ones between the same two places. */
 async function usualFor(env, ride) {
   const from = ride.start_lat !== null ? { lat: ride.start_lat, lng: ride.start_lng } : firstPoint(ride.track_polyline);
@@ -1004,6 +1050,8 @@ async function addRide(env, body, track = null) {
   if (!bike) return { error: "Bike not found.", status: 404 };
   const m = kmToM(body.distance_km);
   if (!(m >= 50 && m <= 3000e3)) return { error: "Enter how many kilometres it was." };
+  // Ridden the same way as an earlier trip: its two ends and its line on the map are known.
+  const like = body.same_way_as ? await env.DB.prepare("SELECT start_place, end_place, start_lat, start_lng, end_lat, end_lng, track_polyline FROM rides WHERE id = ? AND bike_id = ?").bind(String(body.same_way_as), bike.id).first() : null;
   const at = body.at ? new Date(body.at) : new Date();
   if (Number.isNaN(at.getTime()) || at.getTime() > Date.now() + 10 * 60e3 || at.getUTCFullYear() < 2000) return { error: "Choose a day that has been." };
   const ts = nowIso(), start = at.toISOString(), id = uid("ride");
@@ -1019,10 +1067,11 @@ async function addRide(env, body, track = null) {
       status, close_method, stops_json, note, version, created_at, updated_at
     ) VALUES (?, ?, 'owner', ?, ?, ?, 'gps_only', ?, ?, ?, 0, ?, 'manual_review', 'closed', ?, ?, ?, ?, ?, 'closed', 'added_later', '[]', ?, 1, ?, ?)`).bind(
     id, bike.id, clientId, toIstDateStr(start), ["personal", "rapido", "other_work"].includes(body.ride_purpose) ? body.ride_purpose : "personal",
-    start, text(body.start_place), text(body.end_place), m, fa.active_mileage_kmpl ?? null, rate, fa.mileage_basis, fuel.est_fuel_ml, fuel.est_fuel_cost_paise,
+    start, text(body.start_place ?? like?.start_place), text(body.end_place ?? like?.end_place), m, fa.active_mileage_kmpl ?? null, rate, fa.mileage_basis, fuel.est_fuel_ml, fuel.est_fuel_cost_paise,
     text(body.note), ts, ts)];
   // It was ridden before the fills that came after it, so those stand that much further on.
-  if (!latest || start >= latest.reading_at) stmts.push(moveFills(env, bike.id, start, m));
+  if (!latest || start >= latest.reading_at) stmts.push(moveFills(env, bike.id, start, m), moveSeen(env, bike.id, start, m));
+  if (like) stmts.push(env.DB.prepare("UPDATE rides SET start_lat = ?, start_lng = ?, end_lat = ?, end_lng = ?, track_polyline = ? WHERE id = ?").bind(like.start_lat, like.start_lng, like.end_lat, like.end_lng, like.track_polyline, id));
   if (track) stmts.push(env.DB.prepare(`UPDATE rides SET end_at = ?, end_time_known = 1, start_lat = ?, start_lng = ?, end_lat = ?, end_lng = ?, elapsed_sec = ?, moving_sec = ?,
     track_polyline = ?, gps_distance_m = distance_m, distance_source = 'gps', close_method = 'by_itself' WHERE id = ?`).bind(
     track.end_at, track.start_lat, track.start_lng, track.end_lat, track.end_lng, Math.round((Date.parse(track.end_at) - Date.parse(track.start_at)) / 1000), track.moving_sec, track.track_polyline, id));
@@ -1045,7 +1094,7 @@ async function removeRide(env, ride) {
     env.DB.prepare("UPDATE income_entries SET ride_id = NULL WHERE ride_id = ?").bind(rideId),
     env.DB.prepare("UPDATE fuel_logs SET ride_id = NULL WHERE ride_id = ?").bind(rideId),
     ...endingOf(env.DB, rideId, nowIso()),
-    ...(["added_later", "by_itself"].includes(ride.close_method) && await countsNow(env, ride) ? [moveFills(env, ride.bike_id, ride.start_at, -(ride.distance_m || 0))] : []),
+    ...(["added_later", "by_itself"].includes(ride.close_method) && await countsNow(env, ride) ? [moveFills(env, ride.bike_id, ride.start_at, -(ride.distance_m || 0)), moveSeen(env, ride.bike_id, ride.start_at, -(ride.distance_m || 0))] : []),
     env.DB.prepare("DELETE FROM rides WHERE id = ?").bind(rideId),
   ]);
   await logAudit(env, "ride", rideId, "delete", { ...ride, track_polyline: undefined, planned_polyline: undefined }, null, "Deleted in app");
@@ -2223,6 +2272,22 @@ async function respond(request, env, strict = false) {
       }
 
       // What petrol may cost in a month; nothing takes the limit away.
+      // What is really in the tank, said by the rider, for example after it went to reserve.
+      if (/^\/api\/bikes\/[^/]+\/fuel$/.test(path) && method === "PUT") {
+        const body = await request.json(), bike = await env.DB.prepare("SELECT * FROM bikes WHERE id = ?").bind(path.split("/")[3]).first();
+        if (!bike) return errRes("Bike not found.", 404);
+        const ml = body.litres === null || body.litres === "" ? null : lToMl(body.litres);
+        if (ml === null || !Number.isFinite(ml) || ml < 0) return errRes("Enter the litres.");
+        if (ml > (bike.tank_capacity_ml || 60000)) return errRes("That is more than fits into the tank.", 422);
+        // Sent later from a phone without internet: it was true where the bike stood then.
+        const sent = Date.parse(body.at), at = Number.isFinite(sent) && sent <= Date.now() ? new Date(sent).toISOString() : nowIso();
+        const now = await getCurrentOdoM(env, bike, await getLatestReading(env, bike.id));
+        const since = await env.DB.prepare("SELECT COALESCE(SUM(distance_m), 0) AS m FROM rides WHERE bike_id = ? AND status != 'open' AND start_at > ?").bind(bike.id, at).first();
+        await env.DB.prepare("UPDATE bikes SET seen_fuel_ml = ?, seen_fuel_odo_m = ?, seen_fuel_at = ?, updated_at = ? WHERE id = ?")
+          .bind(ml, Math.max(0, now - (since?.m || 0)), at, nowIso(), bike.id).run();
+        return jsonRes({ ok: true, seen_fuel_ml: ml, seen_fuel_at: at });
+      }
+
       if (/^\/api\/bikes\/[^/]+\/budget$/.test(path) && method === "PUT") {
         const id = path.split("/")[3], { rs } = await request.json(), none = rs === null || rs === undefined || rs === "";
         const paise = none ? null : rsToPaise(rs);
@@ -2397,6 +2462,8 @@ async function respond(request, env, strict = false) {
           upcoming,
           ask,
           signs: signsOf(bike, monthFuel.amt, monthPrefix, fuelAnalytics.cycles, today),
+          // How many answers of My Bike have not been read.
+          answers: env.answers?.() ?? null,
           alert_count: alerts.length,
           open_conflicts_count: conflicts,
           recent_activity: activity,
@@ -2564,6 +2631,10 @@ async function respond(request, env, strict = false) {
           tools: { json: jsonRes, error: errRes, uid, dayOf: toIstDateStr, addRide: (b, track) => addRide(env, b, track), removeRide: (r) => removeRide(env, r) },
         });
         if (answer) return answer;
+      }
+
+      if (path === "/api/rides/usual" && method === "GET") {
+        return jsonRes({ ok: true, routes: await usualRoutes(env, url.searchParams.get("bike_id") || "", nowIso()) });
       }
 
       if (path.match(/^\/api\/rides\/[^/]+$/) && method === "GET") {
@@ -3603,7 +3674,7 @@ async function respond(request, env, strict = false) {
         }
         const circle = (radius) => ({ circle: { center: { latitude: here.lat, longitude: here.lng }, radius } });
         // During a trip it matters whether a place is open and can be called. Google charges more for that.
-        const more = near && url.searchParams.get("more") === "1";
+        const more = near && url.searchParams.get("more") === "1" && !env.stopped?.includes("google.places_more");
         const resp = await fetch(`https://places.googleapis.com/v1/places:${near ? "searchNearby" : "searchText"}`, {
           method: "POST",
           headers: {

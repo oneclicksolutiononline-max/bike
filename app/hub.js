@@ -2,6 +2,7 @@
 // at the budgets, tells the Super Admin's open app, and once a day checks payments and asks the
 // providers for their own numbers. Between that it sleeps and costs nothing.
 import { HUB, daily, review } from "./admin.js";
+import { sweep } from "./erase.js";
 import { errRes, jsonRes, logEvent, todayIst, withKeys } from "./user_api.js";
 
 const SOON_MS = 2000;
@@ -42,6 +43,13 @@ export class Hub {
         this.set("daily", todayIst());
         this.set("daily_result", JSON.stringify(await daily(this.env)));
         this.set("due", "1");
+      }
+      // On its own: what people asked to be deleted does not depend on anything else going well.
+      if (this.get("swept") !== todayIst() && new Date(Date.now() + 198e5).getUTCHours() >= 3) {
+        const { left } = await sweep(this.env);
+        if (!left) this.set("swept", todayIst());
+        else if (Number(this.get("sweeps") || 0) < 5) { this.set("sweeps", String(Number(this.get("sweeps") || 0) + 1)); next = Date.now() + 3600000; }
+        else { this.set("swept", todayIst()); this.set("sweeps", "0"); }
       }
       if (this.get("due") === "1") {
         this.set("due", "0");

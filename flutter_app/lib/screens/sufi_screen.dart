@@ -9,6 +9,7 @@ import '../widgets/motion.dart';
 import '../widgets/shell_actions.dart';
 import '../widgets/words.dart';
 import '../l10n/tongue.dart';
+import '../services/consents.dart';
 import '../services/ai_consent.dart';
 import '../layout.dart';
 
@@ -98,6 +99,7 @@ class _SufiScreenState extends State<SufiScreen> {
       await _speech.stop();
       return;
     }
+    if (!await Consents.need('voice')) return;
     final ok = await _speech.initialize(
         onStatus: (s) {
           if (mounted && s == SpeechToText.doneStatus) {
@@ -512,7 +514,7 @@ class _SufiScreenState extends State<SufiScreen> {
                   size: 23,
                   color: _listening ? p.danger : p.muted)),
           Material(
-            color: p.text,
+            color: BikeColors.primary,
             shape: const CircleBorder(),
             clipBehavior: Clip.antiAlias,
             child: IconButton(
@@ -522,7 +524,7 @@ class _SufiScreenState extends State<SufiScreen> {
                 onPressed: chat.thinking ? null : () => _ask(_text.text),
                 icon: Icon(CupertinoIcons.arrow_up,
                     size: 21,
-                    color: chat.thinking ? p.bg.withValues(alpha: .4) : p.bg)),
+                    color: chat.thinking ? Colors.white54 : Colors.white)),
           ),
         ]),
       ),

@@ -269,6 +269,19 @@ export function projection(days, today) {
   return n < 3 ? null : Math.round((soFar * all) / n);
 }
 
+/** Of the free part that Google gives every month this much is used; the rest is for what is counted late. */
+export const FREE_PART = 0.9;
+
+/** What Google gives free this month and how much of it is used: {metric, name, units, free}. Showing a map is always free. */
+export function freeOf(used, prices, day, region) {
+  const sum = {};
+  for (const u of used) if (u.day.slice(0, 7) === day.slice(0, 7)) sum[u.metric] = (sum[u.metric] || 0) + Number(u.units);
+  return Object.keys(METRICS).filter((m) => m.startsWith("google.")).map((metric) => {
+    const p = priceOn(prices, metric, day, region);
+    return p && { metric, name: METRICS[metric][1], units: sum[metric] || 0, free: Number(p.free_units) };
+  }).filter(Boolean);
+}
+
 /** Which marks of a budget have been passed. */
 export const marksPassed = (spent, budget, marks) => (budget > 0 ? marks.filter((m) => spent * 100 >= budget * m) : []);
 

@@ -129,5 +129,7 @@ dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
     // The phone's motion sensing, for the travel history. The version the location plugin brings.
     implementation("com.google.android.gms:play-services-location:21.2.0")
+    // Takes the background off the photo of a vehicle, on the phone (CutOut.kt).
+    implementation("com.google.android.gms:play-services-mlkit-subject-segmentation:16.0.0-beta1")
     testImplementation("junit:junit:4.13.2")
 }

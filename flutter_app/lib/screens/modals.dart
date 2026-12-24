@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:flutter/cupertino.dart' hide Text;
 import 'package:flutter/material.dart' hide Text;
 import 'package:flutter/services.dart';
@@ -7,6 +8,7 @@ import '../api_client.dart';
 import '../core/calc.dart';
 import '../l10n/app_localizations.dart';
 import '../l10n/strings.dart';
+import 'studio_screen.dart';
 import '../theme.dart';
 import '../utils.dart';
 import '../widgets/ios_ui.dart';
@@ -15,6 +17,8 @@ import 'camera_screen.dart';
 import '../widgets/media_image.dart';
 import '../widgets/words.dart';
 import '../l10n/tongue.dart';
+import '../services/consents.dart';
+import '../services/studio.dart';
 import '../services/sync_engine.dart';
 import '../services/ai_consent.dart';
 
@@ -633,6 +637,7 @@ Future<void> openVoiceSheet(BuildContext context, BikeApi api,
           setS(() => listening = false);
           return;
         }
+        if (!await Consents.need('voice')) return;
         final ok = await speech.initialize();
         if (!ok) {
           if (ctx.mounted) showSnack(ctx, l.micDenied, error: true);
@@ -795,7 +800,7 @@ class _BikePhotoState extends State<_BikePhoto> {
   late String? _key = widget.bike['photo_key']?.toString();
   bool _busy = false;
 
-  Future<void> _save(Future<String?> Function() keyOf) async {
+  Future<bool> _save(Future<String?> Function() keyOf) async {
     setState(() => _busy = true);
     String? error;
     try {
@@ -806,9 +811,10 @@ class _BikePhotoState extends State<_BikePhoto> {
     } catch (_) {
       error = 'The photo could not be uploaded.';
     }
-    if (!mounted) return;
+    if (!mounted) return false;
     setState(() => _busy = false);
     error == null ? widget.onSaved() : showSnack(context, error, error: true);
+    return error == null;
   }
 
   Future<void> _pick() async {
@@ -816,8 +822,21 @@ class _BikePhotoState extends State<_BikePhoto> {
     if (f == null || !mounted) return;
     final cut = await cropPhoto(context, f, ratio: 4 / 5, width: 1080);
     if (cut == null || !mounted) return;
-    await _save(() =>
-        widget.api.uploadFile(cut, 'bike', bikeId: '${widget.bike['id']}'));
+    if (await _save(() =>
+        widget.api.uploadFile(cut, 'bike', bikeId: '${widget.bike['id']}'))) {
+      await _studio();
+    }
+  }
+
+  /// The background is taken off, and the person decides on what they see.
+  Future<void> _studio() async {
+    if (_key == null || !mounted) return;
+    await Navigator.of(context, rootNavigator: true).push<bool>(
+        CupertinoPageRoute(
+            title: 'Your bike in the studio',
+            fullscreenDialog: true,
+            builder: (_) => StudioScreen(api: widget.api, photo: _key!)));
+    if (mounted) setState(() {});
   }
 
   @override
@@ -848,6 +867,17 @@ class _BikePhotoState extends State<_BikePhoto> {
                 onPressed: _busy ? null : _pick,
                 child: Text(
                     _key == null ? 'Use my own bike photo' : 'Change photo')),
+            if (_key != null && Platform.isAndroid)
+              Studio.of(_key) == null
+                  ? TextButton(
+                      onPressed: _busy ? null : _studio,
+                      child: const Text('Put it in the studio'))
+                  : TextButton(
+                      onPressed: () async {
+                        await Studio.leave(_key!);
+                        if (mounted) setState(() {});
+                      },
+                      child: const Text('Show the photo as it is')),
             if (_key != null)
               TextButton(
                   onPressed: _busy ? null : () => _save(() async => null),

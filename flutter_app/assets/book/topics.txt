@@ -1,0 +1,64 @@
+# The order of the booklet. "= chapter", then: topic | pictures | pages of the app it explains
+= first
+about | - | About My Bike; Print or save the booklet
+start | start |
+bike | bike, vehicles | Your bike; Vehicles
+studio | studio | Your bike in the studio
+home | home |
+widget | widget |
+= trips
+trip_start | trip_start |
+riding | riding, riding_more |
+near | near |
+trip_help | trip_help | Help
+trip_end | trip_end | End trip
+forgot | forgot | Forgot to start the trip?; Remark
+trips | trips, trip_detail | Edit trip; Months
+share_trip | share_trip | Share this trip
+history | history, journey_ask | Travel history; Add a journey; Edit the journey; How much did you pay?
+parked | parked |
+= way
+where_to | where_to | Where to?
+route | route |
+pumps | pumps |
+map | map |
+= entry
+add | add | Add
+voice | voice |
+sufi | sufi | Chats and memory
+search | search |
+= money
+petrol | petrol | Add petrol
+fuel_left | home | Petrol in the tank
+budget | budget | Petrol budget; Mileage is down
+maintenance | maintenance | Add maintenance
+expense | expense, income | Add expense; Add income
+job | job, offer |
+transactions | transactions | Transaction
+reports | reports |
+story | story |
+= care
+service | service, service_add | Service; Add service
+documents | documents, document_add | Documents; Add document
+alerts | alerts | Alerts
+saved | saved | Saved
+= family
+share_vehicle | share_vehicle, lent | Share vehicle
+people | people, person | People; Add a person
+own_link | own_link | I paid for petrol
+crash | crash | Help after a crash
+= account
+profile | profile, details | My details; Blood group; Country
+language | language | Language; Appearance
+lock | lock | App lock
+phones | phones | Signed-in phones
+backup | backup | Backup and restore; Restore
+delete | delete, delete_sure | Delete my data
+approvals | allow, approvals | My approvals; Do you agree?
+legal | legal | Privacy and terms
+offline | double | Waiting to sync; Find double entries
+updates | updates, share_app | Updates; Share My Bike
+= trouble
+report | report | Report a problem
+fix_trips | - |
+fix_app | - |

@@ -663,29 +663,26 @@ class _HomeTabState extends State<HomeTab> {
     if (!shown && _here == null) return Panel(child: info);
     return Panel(
       padding: EdgeInsets.zero,
-      child: SizedBox(
-        // Never so high that a small or split screen shows only map.
-        height: (Room.of(context).height * .34).clamp(200, 340).toDouble(),
-        child: Stack(fit: StackFit.expand, children: [
-          RideMap(
-              segments: shown ? _route : const [],
-              here: shown ? null : _here,
-              still: true,
-              padding: const EdgeInsets.only(bottom: 80)),
-          const Positioned(left: 12, top: 12, child: MapLookPicker()),
-          Positioned(
-            left: 10,
-            right: 10,
-            bottom: 10,
-            child: Container(
-              padding: const EdgeInsets.fromLTRB(14, 9, 9, 9),
-              decoration: BoxDecoration(
-                  color: p.glass, borderRadius: BorderRadius.circular(18)),
-              child: info,
-            ),
-          ),
-        ]),
-      ),
+      child: Column(children: [
+        SizedBox(
+          // Never so high that a small or split screen shows only map.
+          height: (Room.of(context).height * .3).clamp(180, 320).toDouble(),
+          child: Stack(fit: StackFit.expand, children: [
+            RideMap(
+                segments: shown ? _route : const [],
+                here: shown ? null : _here,
+                still: true,
+                // The way stays clear of the button.
+                padding: const EdgeInsets.only(top: 48)),
+            const PositionedDirectional(
+                end: 10, top: 10, child: MapLookPicker()),
+          ]),
+        ),
+        // Under the map, so that nothing of it is covered.
+        Padding(
+            padding: const EdgeInsetsDirectional.fromSTEB(16, 13, 12, 13),
+            child: info),
+      ]),
     );
   }
 

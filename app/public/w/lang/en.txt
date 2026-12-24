@@ -1874,3 +1874,4 @@ A widget for the home screen of your phone: how far the petrol lasts, and a trip
 Give everyone who uses your bike a link of their own. You see what each has used and paid.
 Enter whom to call. It is off until you do. "Try it" shows what happens, and nobody is called.
 What is new is on your page. Tap it.
+Look of the map

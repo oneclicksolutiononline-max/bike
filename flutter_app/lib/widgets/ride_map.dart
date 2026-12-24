@@ -24,12 +24,13 @@ typedef GeoPoint = ({double lat, double lng});
 const hasGoogleMap = bool.fromEnvironment('GOOGLE_MAPS');
 
 enum MapLook {
-  map('Map'),
-  satellite('Satellite'),
-  tilted('3D');
+  map('Map', CupertinoIcons.map),
+  satellite('Satellite', CupertinoIcons.globe),
+  tilted('3D', CupertinoIcons.cube);
 
   final String label;
-  const MapLook(this.label);
+  final IconData icon;
+  const MapLook(this.label, this.icon);
 }
 
 /// How the rider likes the map. Null until they choose.
@@ -60,48 +61,75 @@ class MapLooks {
   }
 }
 
-/// Map, Satellite or 3D.
+/// One small button with the look of the map; its list has the others.
 class MapLookPicker extends StatelessWidget {
+  /// Changed in tests, which have no key for Google's map.
+  @visibleForTesting
+  static bool available = hasGoogleMap;
   const MapLookPicker({super.key});
 
   @override
   Widget build(BuildContext context) {
-    if (!hasGoogleMap) return const SizedBox.shrink();
+    if (!available) return const SizedBox.shrink();
     final p = context.palette;
     return ValueListenableBuilder(
       valueListenable: MapLooks.chosen,
       builder: (context, _, __) {
         final now = MapLooks.of(context);
-        return Container(
-          padding: const EdgeInsets.all(3),
-          decoration: BoxDecoration(
-              color: p.glass, borderRadius: BorderRadius.circular(22)),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            for (final v in MapLook.values.where(MapLooks.may))
-              Semantics(
-                button: true,
-                selected: v == now,
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () => MapLooks.choose(v),
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 220),
-                    height: 38,
-                    alignment: Alignment.center,
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    decoration: BoxDecoration(
-                        color: v == now ? p.text : p.text.withValues(alpha: 0),
-                        borderRadius: BorderRadius.circular(19)),
+        final looks = MapLook.values.where(MapLooks.may).toList();
+        if (looks.length < 2) return const SizedBox.shrink();
+        return PopupMenuButton<MapLook>(
+          tooltip: tr('Look of the map'),
+          onSelected: MapLooks.choose,
+          position: PopupMenuPosition.under,
+          offset: const Offset(0, 6),
+          color: p.surface,
+          surfaceTintColor: Colors.transparent,
+          elevation: 8,
+          constraints: const BoxConstraints(minWidth: 180),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+          itemBuilder: (_) => [
+            for (final v in looks)
+              PopupMenuItem(
+                value: v,
+                height: 50,
+                child: Row(children: [
+                  Icon(v.icon, size: 20, color: p.text),
+                  const SizedBox(width: 12),
+                  Expanded(
                     child: Text(v.label,
-                        textScaler: TextScaler.noScaling,
                         style: TextStyle(
-                            fontSize: Type.small,
-                            fontWeight: FontWeight.w600,
-                            color: v == now ? p.bg : p.text)),
+                            fontSize: Type.body,
+                            fontWeight:
+                                v == now ? FontWeight.w700 : FontWeight.w500,
+                            color: p.text)),
                   ),
-                ),
+                  if (v == now)
+                    Icon(CupertinoIcons.checkmark_alt,
+                        size: 20, color: p.accent),
+                ]),
               ),
-          ]),
+          ],
+          child: Container(
+            height: 44,
+            padding: const EdgeInsetsDirectional.only(start: 13, end: 11),
+            // Not see-through: a satellite picture behind it is busy.
+            decoration: BoxDecoration(
+                color: p.surface, borderRadius: BorderRadius.circular(22)),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Icon(now.icon, size: 18, color: p.text),
+              const SizedBox(width: 7),
+              Text(now.label,
+                  textScaler: TextScaler.noScaling,
+                  style: TextStyle(
+                      fontSize: Type.small,
+                      fontWeight: FontWeight.w600,
+                      color: p.text)),
+              const SizedBox(width: 5),
+              Icon(CupertinoIcons.chevron_down, size: 13, color: p.muted),
+            ]),
+          ),
         );
       },
     );

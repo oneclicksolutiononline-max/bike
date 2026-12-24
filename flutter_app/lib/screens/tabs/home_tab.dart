@@ -725,22 +725,16 @@ class _HomeTabState extends State<HomeTab> {
     }
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       title,
+      // All of them in sight, side by side where they fit. What is left over
+      // in the last line has it to itself.
       LayoutBuilder(builder: (context, box) {
-        final width = due.length == 1 ? box.maxWidth : 222.0;
-        return SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          clipBehavior: Clip.none,
-          child: IntrinsicHeight(
-            child:
-                Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              for (final (i, a) in due.indexed)
-                Padding(
-                  padding: EdgeInsetsDirectional.only(start: i == 0 ? 0 : 10),
-                  child: SizedBox(width: width, child: _dueCard(context, a)),
-                ),
-            ]),
-          ),
-        );
+        final least = 150 * MediaQuery.textScalerOf(context).scale(1);
+        final beside =
+            ((box.maxWidth + 10) / (least + 10)).floor().clamp(1, 4).toInt();
+        return Column(children: [
+          for (var from = 0; from < due.length; from += beside)
+            _dueLine(context, due.skip(from).take(beside).toList()),
+        ]);
       }),
     ]);
   }
@@ -753,7 +747,17 @@ class _HomeTabState extends State<HomeTab> {
         child: Icon(icon, size: 22, color: Colors.white),
       );
 
-  Widget _dueCard(BuildContext context, Map a) {
+  Widget _dueLine(BuildContext context, List<Map> line) => IntrinsicHeight(
+        child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          for (final (i, a) in line.indexed) ...[
+            if (i > 0) const SizedBox(width: 10),
+            Expanded(child: _dueCard(context, a, narrow: line.length > 1)),
+          ],
+        ]),
+      );
+
+  /// [narrow]: next to another one, so its words stand under the picture.
+  Widget _dueCard(BuildContext context, Map a, {required bool narrow}) {
     final p = context.palette;
     final doc = a['kind'] == 'document';
     final sign = a['kind'] == 'budget' || a['kind'] == 'mileage';
@@ -767,39 +771,48 @@ class _HomeTabState extends State<HomeTab> {
     final life = budget > 0
         ? 1 - ((a['used_paise'] as num?) ?? 0) / budget
         : (a['life'] as num?)?.toDouble();
+    final icon = _tile(
+        sign
+            ? signIcon(a['kind'])
+            : doc
+                ? CupertinoIcons.doc_fill
+                : CupertinoIcons.wrench_fill,
+        color);
+    final words =
+        Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text('${a['title']}'.replaceFirst(RegExp(r' \([A-Z_]+\)$'), ''),
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(
+              fontSize: Type.body,
+              height: 1.2,
+              letterSpacing: -.3,
+              fontWeight: FontWeight.w700)),
+      const SizedBox(height: 3),
+      Text('${a['subtitle']}'.split(' · ').first,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+              fontSize: Type.small,
+              height: 1.25,
+              fontWeight: late ? FontWeight.w600 : null,
+              color: late ? p.danger : p.muted)),
+    ]);
     return Panel(
       padding: const EdgeInsets.all(14),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Row(children: [
-          _tile(
-              sign
-                  ? signIcon(a['kind'])
-                  : doc
-                      ? CupertinoIcons.doc_fill
-                      : CupertinoIcons.wrench_fill,
-              color),
-          const SizedBox(width: 12),
-          Expanded(
-            child:
-                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('${a['title']}'.replaceFirst(RegExp(r' \([A-Z_]+\)$'), ''),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                      fontSize: Type.body,
-                      letterSpacing: -.3,
-                      fontWeight: FontWeight.w700)),
-              const SizedBox(height: 1),
-              Text('${a['subtitle']}'.split(' · ').first,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                      fontSize: Type.small,
-                      fontWeight: late ? FontWeight.w600 : null,
-                      color: late ? p.danger : p.muted)),
-            ]),
-          ),
-        ]),
+        if (narrow) ...[
+          Align(alignment: AlignmentDirectional.centerStart, child: icon),
+          const SizedBox(height: 11),
+          words,
+        ] else
+          Row(children: [
+            icon,
+            const SizedBox(width: 12),
+            Expanded(child: words),
+          ]),
+        // Bars and buttons of cards side by side are on one line.
+        const Spacer(),
         const SizedBox(height: 14),
         if (life != null) ...[
           GrowBar(
@@ -809,9 +822,10 @@ class _HomeTabState extends State<HomeTab> {
               track: p.track),
           const SizedBox(height: 12),
         ],
-        const Spacer(),
         OutlinedButton(
-          style: OutlinedButton.styleFrom(minimumSize: const Size(64, 44)),
+          style: OutlinedButton.styleFrom(
+              minimumSize: const Size(64, 44),
+              padding: const EdgeInsets.symmetric(horizontal: 8)),
           onPressed: () => sign
               ? openSign(context, store, a)
               : doc

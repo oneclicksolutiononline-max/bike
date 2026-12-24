@@ -177,6 +177,22 @@ class FakeApi extends BikeApi {
     'expected_mileage_kmpl': 55,
   };
 
+  /// More that is due, after the two that are always there.
+  final List<Map<String, dynamic>> moreDue = [];
+  static Map<String, dynamic> dueOf(int n) => {
+        'id': 'm$n',
+        'kind': n.isEven ? 'document' : 'service',
+        'severity': n == 1 ? 'error' : 'warning',
+        'title': n == 1
+            ? 'Brake shoes and cable, front and rear'
+            : 'Insurance policy $n',
+        'subtitle': n == 1 ? '412 km late · 9 days late' : 'Expires in $n days',
+        'bike_name': 'Shine 125',
+        'section': n.isEven ? 'documents' : 'services',
+        'ref_id': 'x$n',
+        'life': .3,
+      };
+
   List<Map<String, dynamic>> get alerts => [
         {
           'id': 'a1',
@@ -203,6 +219,7 @@ class FakeApi extends BikeApi {
           'ref_id': 'dPUC',
           'life': 0.12,
         },
+        ...moreDue,
       ];
 
   @override

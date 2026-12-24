@@ -29,7 +29,7 @@ sufi | sufi | Chats and memory
 search | search |
 = money
 petrol | petrol | Add petrol
-fuel_left | home |
+fuel_left | home | Petrol in the tank
 budget | budget | Petrol budget; Mileage is down
 maintenance | maintenance | Add maintenance
 expense | expense, income | Add expense; Add income

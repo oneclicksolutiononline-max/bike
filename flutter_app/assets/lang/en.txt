@@ -2131,3 +2131,23 @@ Biggest day
 Your own bike stands in the studio on Home, without what was behind it
 Share a trip as a picture, with your line and the kilometres
 The story of your month, page by page
+Petrol in the tank
+My Bike works out {} L. If the bike says something else, set it right here.
+It went to reserve
+I know the litres
+Reserve of your bike in litres
+Litres in the tank now
+Kilometres since then (optional)
+In the tank now
+The app was {} L too high. Either a ride was not recorded, or your bike gives fewer kilometres a litre. Fill the tank full twice and switch on Full tank: then it is measured.
+Set it right
+The petrol is set right
+It went to reserve, or the litres are wrong
+Before this fill: {} L. Not right?
+Enter the litres.
+That is more than fits into the tank.
+Say for each one what it was.
+trips. Say for each one what it was.
+Lasts for about
+It went to reserve? Tap the pencil beside the litres and set the petrol right
+Trips the phone noticed by itself: how many there are, and what each one was

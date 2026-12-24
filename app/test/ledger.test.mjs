@@ -233,3 +233,32 @@ test("a person's database from version 3.7 gets the new columns and keeps every 
   assert.ok(storage.db.prepare("PRAGMA index_list(maintenance_bills)").all().some((c) => c.name === "idx_bills_client_id" && c.unique));
   assert.ok(storage.db.prepare("PRAGMA table_info(idempotency_keys)").all().some((c) => c.name === "path"));
 });
+
+test("what the rider saw in the tank counts from there, until it is filled to the top", async () => {
+  const { call, bike } = await ready();
+  const left = async () => (await call("GET", "/api/dashboard")).json.fuel_analytics;
+  const day = (n) => iso(Date.now() - n * DAY_MS);
+  const fill = (l, at, full = false) => call("POST", "/api/fuel", { bike_id: bike, qty_l: l, rate: 100, filled_at: at, is_full_tank: full });
+  const ride = (id, km, at) => call("POST", "/api/rides/add", { bike_id: bike, distance_km: km, client_id: id, at });
+  assert.equal((await fill(9, day(6), true)).status, 201);
+  assert.equal((await left()).estimated_fuel_ml, 12000);
+  // It went to reserve, long before the sum said so.
+  assert.equal((await call("PUT", `/api/bikes/${bike}/fuel`, { litres: 1.1, at: day(3) })).status, 200);
+  let f = await left();
+  assert.deepEqual([f.estimated_fuel_ml, f.estimated_basis, f.estimated_range_km], [1100, "seen_by_rider", 55]);
+  // A trip from before that is entered now took nothing out of what was seen; one after it does.
+  assert.equal((await ride("before", 20, day(4))).status, 201);
+  assert.equal((await left()).estimated_fuel_ml, 1100);
+  assert.equal((await ride("after", 5, day(2.5))).status, 201);
+  assert.equal((await left()).estimated_fuel_ml, 1000);
+  // A part fill comes on top of it, and not on top of the old sum.
+  await fill(2, day(2));
+  assert.equal((await left()).estimated_fuel_ml, 3000);
+  // Filled to the top: the tank itself is known again.
+  await fill(8, day(1), true);
+  f = await left();
+  assert.deepEqual([f.estimated_fuel_ml, f.estimated_basis === "seen_by_rider"], [12000, false]);
+  for (const litres of [null, -1, "x"]) assert.equal((await call("PUT", `/api/bikes/${bike}/fuel`, { litres })).status, 400);
+  assert.equal((await call("PUT", `/api/bikes/${bike}/fuel`, { litres: 30 })).status, 422);
+  assert.equal((await call("PUT", "/api/bikes/none/fuel", { litres: 1 })).status, 404);
+});

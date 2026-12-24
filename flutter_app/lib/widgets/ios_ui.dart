@@ -334,7 +334,9 @@ class InfoStrip extends StatelessWidget {
       margin: const EdgeInsets.all(12),
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
       decoration: BoxDecoration(
-          color: BikeColors.primary.withValues(alpha: p.isDark ? .14 : .07),
+          color: Color.alphaBlend(
+              BikeColors.primary.withValues(alpha: p.isDark ? .14 : .07),
+              p.surface),
           borderRadius: BorderRadius.circular(12)),
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Icon(CupertinoIcons.info_circle, size: 17, color: p.accent),

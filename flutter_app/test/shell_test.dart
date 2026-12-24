@@ -138,6 +138,39 @@ void main() {
     await t.pumpWidget(const SizedBox());
   });
 
+  testWidgets('the petrol is set right from Home after it went to reserve',
+      (t) async {
+    final app = await _open(t);
+    await t.tap(find.bySemanticsLabel('Petrol in the tank'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('My Bike works out 6.70 L'), findsOneWidget);
+    await t.enterText(find.byKey(const ValueKey('tank_l')), '1.5');
+    await t.enterText(find.byKey(const ValueKey('tank_km')), '27.6');
+    await t.pumpAndSettle();
+    // 27.6 km at 55.2 a litre are half a litre.
+    expect(find.text('1.00 L'), findsOneWidget);
+    expect(find.text('55 km'), findsOneWidget);
+    expect(find.textContaining('5.7 L too high'), findsOneWidget);
+    await t.ensureVisible(find.text('Set it right'));
+    await t.tap(find.text('Set it right'));
+    await t.pumpAndSettle();
+    expect(app.api.bodies['/api/bikes/bike_1/fuel']!['litres'], 1.0);
+    // The reserve of the bike is remembered, and the litres can be said too.
+    await t.tap(find.bySemanticsLabel('Petrol in the tank'));
+    await t.pumpAndSettle();
+    expect(find.text('1.5'), findsOneWidget);
+    await t.tap(find.text('I know the litres'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byKey(const ValueKey('tank_l')), '4');
+    await t.pumpAndSettle();
+    await t.ensureVisible(find.text('Set it right'));
+    await t.tap(find.text('Set it right'));
+    await t.pumpAndSettle();
+    expect(app.api.bodies['/api/bikes/bike_1/fuel']!['litres'], 4);
+    await t.pump(const Duration(seconds: 5));
+    await t.pumpWidget(const SizedBox());
+  });
+
   testWidgets('the day stays under the heading while its trips go by',
       (t) async {
     await _open(t);

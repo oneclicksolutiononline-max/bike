@@ -148,6 +148,7 @@ class Journeys extends ChangeNotifier {
           'I am there',
           'Not today',
           'How did you go?',
+          'trips. Say for each one what it was.',
         ])
           w: tr(w)
       });

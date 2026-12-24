@@ -71,10 +71,12 @@ Future<bool> _send(BuildContext context, BikeStore store, String method,
 /// Says how a journey was made. Everything but the bike and walking is asked
 /// what it cost; that can be left empty.
 Future<void> answerJourney(BuildContext context, BikeStore store,
-    Journeys journeys, Map j, String mode) async {
+    Journeys journeys, Map j, String mode,
+    {String? purpose}) async {
   final body = <String, dynamic>{
     'mode': mode,
-    if (mode == 'bike') 'bike_id': store.bikeId
+    if (mode == 'bike') 'bike_id': store.bikeId,
+    if (purpose != null) 'ride_purpose': purpose,
   };
   if (!_free(mode)) {
     final paid = await showBikeSheet<({num? rs, String note})>(
@@ -163,11 +165,36 @@ class _FareState extends State<_Fare> {
       ]);
 }
 
-/// On Home after a journey: with one tap it is settled.
-class AskCard extends StatelessWidget {
+/// On Home after journeys: every one that nobody has told about yet, and what
+/// each of them was. One is open at a time; the others stand below it.
+class AskCard extends StatefulWidget {
   final BikeStore store;
   final Journeys journeys;
   const AskCard({super.key, required this.store, required this.journeys});
+
+  /// More than these are only counted.
+  static const shown = 5;
+
+  @override
+  State<AskCard> createState() => _AskCardState();
+}
+
+class _AskCardState extends State<AskCard> {
+  /// The one that is open; the newest at first.
+  String? _open;
+
+  /// It was the bike, and what for is still asked.
+  bool _bike = false;
+
+  BikeStore get store => widget.store;
+  Journeys get journeys => widget.journeys;
+
+  Future<void> _none(Map<String, dynamic> j) async {
+    journeys.said(j);
+    if (!await _send(context, store, 'DELETE', Journeys.keyOf(j), const {})) {
+      journeys.said(j, yes: false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -175,23 +202,9 @@ class AskCard extends StatelessWidget {
       builder: (context, _) {
         final all = journeys.open(store);
         if (all.isEmpty) return const SizedBox.shrink();
-        final p = context.palette, j = all.first, way = _way(j);
-        final began = j['start_lat'] is num && j['start_lng'] is num
-            ? (
-                lat: (j['start_lat'] as num).toDouble(),
-                lng: (j['start_lng'] as num).toDouble()
-              )
-            : null;
-        final own = ownBike(began, store.parked);
-        final modes = [
-          if (own != OwnBike.no) 'bike',
-          'auto',
-          'bus',
-          'train',
-          'taxi',
-          'other',
-          if (own == OwnBike.no) 'bike',
-        ];
+        final p = context.palette, many = all.length > 1;
+        final open = all.firstWhere((j) => Journeys.keyOf(j) == _open,
+            orElse: () => all.first);
         return Padding(
           padding: const EdgeInsets.only(bottom: 10),
           child: Panel(
@@ -200,58 +213,179 @@ class AskCard extends StatelessWidget {
             child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Text('How did you go?',
-                      style: TextStyle(
-                          fontSize: Type.section,
-                          letterSpacing: -.5,
-                          fontWeight: FontWeight.w700)),
-                  const SizedBox(height: 3),
-                  Text([_span(j), if (way.isNotEmpty) way].join('\n'),
-                      style: TextStyle(
-                          fontSize: Type.small, height: 1.4, color: p.muted)),
-                  const SizedBox(height: 12),
-                  Wrap(spacing: 8, runSpacing: 0, children: [
-                    for (final m in modes)
-                      ActionChip(
-                          avatar: Icon(journeyIcon(m),
-                              size: 18,
-                              color: m == 'bike' && own == OwnBike.likely
-                                  ? Colors.black
-                                  : p.text),
-                          backgroundColor: m == 'bike' && own == OwnBike.likely
-                              ? BikeColors.primary
-                              : null,
-                          labelStyle: m == 'bike' && own == OwnBike.likely
-                              ? const TextStyle(
-                                  color: Colors.black,
-                                  fontWeight: FontWeight.w700)
-                              : null,
-                          label: Text(journeyModes[m]!),
-                          onPressed: () =>
-                              answerJourney(context, store, journeys, j, m)),
-                  ]),
                   Row(children: [
-                    if (all.length > 1)
-                      Expanded(
-                          child: Text('${all.length - 1} more after this',
-                              style: TextStyle(
-                                  fontSize: Type.small, color: p.muted)))
-                    else
-                      const Spacer(),
-                    TextButton(
-                        onPressed: () async {
-                          journeys.said(j);
-                          if (!await _send(context, store, 'DELETE',
-                              Journeys.keyOf(j), const {})) {
-                            journeys.said(j, yes: false);
-                          }
-                        },
-                        child: const Text('Not a journey')),
+                    const Expanded(
+                      child: Text('How did you go?',
+                          style: TextStyle(
+                              fontSize: Type.section,
+                              letterSpacing: -.5,
+                              fontWeight: FontWeight.w700)),
+                    ),
+                    if (many) Pill('${all.length} trips', large: true),
                   ]),
+                  if (many)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 3),
+                      child: Text('Say for each one what it was.',
+                          style:
+                              TextStyle(fontSize: Type.small, color: p.muted)),
+                    ),
+                  for (final (i, j) in all.take(AskCard.shown).indexed) ...[
+                    if (i > 0) const Divider(height: 1),
+                    j == open
+                        ? _question(context, j, many ? i + 1 : null)
+                        : _waiting(context, j, i + 1),
+                  ],
+                  if (all.length > AskCard.shown)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      child: Text(
+                          '${all.length - AskCard.shown} more after this',
+                          style:
+                              TextStyle(fontSize: Type.small, color: p.muted)),
+                    ),
                 ]),
           ),
         );
       });
+
+  Widget _number(BuildContext context, int n, bool on) {
+    final p = context.palette;
+    return Container(
+      width: 26,
+      height: 26,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+          color: on
+              ? p.tint(BikeColors.primary)
+              : p.isDark
+                  ? p.fill
+                  : const Color(0xFFF0F1F3),
+          shape: BoxShape.circle),
+      child: Text('$n',
+          textScaler: TextScaler.noScaling,
+          style: TextStyle(
+              fontSize: Type.small,
+              fontWeight: FontWeight.w700,
+              color: on ? p.accent : p.muted)),
+    );
+  }
+
+  Widget _about(BuildContext context, Map j) {
+    final p = context.palette, way = _way(j);
+    final at = DateTime.tryParse('${j['start_at']}')?.toLocal();
+    final day = at == null ? null : Fmt.ymd(at);
+    return Text(
+        own([
+          tr(_span(j)),
+          if (way.isNotEmpty) way,
+          if (day != null && day != Fmt.todayYmd()) tr(Fmt.dayTitle(day)),
+        ].join('\n')),
+        style: TextStyle(fontSize: Type.small, height: 1.4, color: p.muted));
+  }
+
+  Widget _waiting(BuildContext context, Map<String, dynamic> j, int n) =>
+      Semantics(
+        button: true,
+        child: InkWell(
+          onTap: () => setState(() {
+            _open = Journeys.keyOf(j);
+            _bike = false;
+          }),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 11),
+            child: Row(children: [
+              _number(context, n, false),
+              const SizedBox(width: 11),
+              Expanded(child: _about(context, j)),
+              Icon(CupertinoIcons.chevron_down,
+                  size: 15, color: context.palette.muted),
+            ]),
+          ),
+        ),
+      );
+
+  Widget _question(BuildContext context, Map<String, dynamic> j, int? n) {
+    final p = context.palette;
+    final began = j['start_lat'] is num && j['start_lng'] is num
+        ? (
+            lat: (j['start_lat'] as num).toDouble(),
+            lng: (j['start_lng'] as num).toDouble()
+          )
+        : null;
+    final near = ownBike(began, store.parked);
+    final modes = [
+      if (near != OwnBike.no) 'bike',
+      'auto',
+      'bus',
+      'train',
+      'taxi',
+      'other',
+      if (near == OwnBike.no) 'bike',
+    ];
+    Widget chip(IconData? icon, String label, bool likely, VoidCallback go) =>
+        ActionChip(
+            avatar: icon == null
+                ? null
+                : Icon(icon, size: 18, color: likely ? Colors.black : p.text),
+            backgroundColor: likely ? BikeColors.primary : null,
+            side: likely ? BorderSide.none : null,
+            labelStyle: likely
+                ? const TextStyle(
+                    color: Colors.black, fontWeight: FontWeight.w700)
+                : null,
+            label: Text(label),
+            onPressed: go);
+    return Padding(
+      padding: EdgeInsets.only(top: n == null ? 3 : 11),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          if (n != null) ...[
+            _number(context, n, true),
+            const SizedBox(width: 11),
+          ],
+          Expanded(child: _about(context, j)),
+        ]),
+        const SizedBox(height: 12),
+        if (_bike) ...[
+          const Text('What was it for?',
+              style:
+                  TextStyle(fontSize: Type.body, fontWeight: FontWeight.w600)),
+          const SizedBox(height: 6),
+          Wrap(spacing: 8, children: [
+            for (final x in const ['personal', 'rapido', 'other_work'])
+              chip(null, Fmt.purpose(x), x == store.lastPurpose, () {
+                setState(() => _bike = false);
+                answerJourney(context, store, journeys, j, 'bike', purpose: x);
+              }),
+          ]),
+        ] else
+          Wrap(spacing: 8, children: [
+            for (final m in modes)
+              chip(
+                  journeyIcon(m),
+                  journeyModes[m]!,
+                  m == 'bike' && near == OwnBike.likely,
+                  () => m == 'bike'
+                      ? setState(() {
+                          _open = Journeys.keyOf(j);
+                          _bike = true;
+                        })
+                      : answerJourney(context, store, journeys, j, m)),
+          ]),
+        Align(
+          alignment: AlignmentDirectional.centerEnd,
+          child: _bike
+              ? TextButton(
+                  onPressed: () => setState(() => _bike = false),
+                  child: const Text('Back'))
+              : TextButton(
+                  onPressed: () => unawaited(_none(j)),
+                  child: const Text('Not a journey')),
+        ),
+      ]),
+    );
+  }
 }
 
 /// The travel history of a month, its switch, and what it all cost.

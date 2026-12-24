@@ -172,12 +172,14 @@ class JourneyService : Service(), LocationListener {
     private fun ask(way: List<JourneyMath.P>) {
         channel(CHANNEL_ASK, JourneyLog.word(this, "How did you go?"), NotificationManager.IMPORTANCE_DEFAULT)
         val clock = DateFormat.getTimeInstance(DateFormat.SHORT, Locale.ENGLISH)
-        val text = String.format(Locale.US, "%.1f km, %s – %s", JourneyMath.distance(way) / 1000, clock.format(Date(way.first().t)), clock.format(Date(way.last().t)))
+        // Several can wait, for example after a stop at the pump.
+        val waiting = JourneyLog.finished(this).size
+        val last = String.format(Locale.US, "%.1f km, %s – %s", JourneyMath.distance(way) / 1000, clock.format(Date(way.first().t)), clock.format(Date(way.last().t)))
         try {
             (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).notify(
                 NOTE_ASK,
                 NotificationCompat.Builder(this, CHANNEL_ASK).setSmallIcon(R.drawable.ic_stat_bike).setContentTitle(JourneyLog.word(this, "How did you go?"))
-                    .setContentText(text).setAutoCancel(true).setContentIntent(toApp()).build(),
+                    .setContentText(if (waiting > 1) "$waiting ${JourneyLog.word(this, "trips. Say for each one what it was.")}" else last).setAutoCancel(true).setContentIntent(toApp()).build(),
             )
         } catch (_: SecurityException) {
             // Notifications are off; the app asks when it is opened.

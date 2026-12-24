@@ -123,6 +123,7 @@ Bike, auto, bus or train: your whole day in one list, with what it cost. The pho
 - Open {Trips}, then {Travel history}.
 - Switch on {Follow my journeys} and allow location all the time.
 - After a journey the question comes: How did you go? Tap {My bike}, {Auto}, {Bus} or another.
+- If it was the bike, say what for: personal, Rapido or other work. When several trips wait, you see how many, and each is asked about.
 - For a fare, enter what you paid.
 - Tap an entry to change or delete it. The plus sign adds one by hand.
 ! The exact way is kept for 60 days. After that one line for each journey stays as a record.
@@ -204,6 +205,7 @@ The large number on Home is worked out from the petrol in the tank and your own 
 - Below the bike you read what the last trip took.
 - Is the number wrong? Fill the tank to the top and enter it with {Full tank}. It is right again from there.
 - For a trip that is missing use {Forgot to start?}.
+- Does the bike say something else, for example it went to reserve? Tap the pencil beside the litres and set it right.
 ! It is an estimate. Traffic, a passenger and the load change it, so do not ride down to the last kilometre.
 # budget Petrol budget and mileage
 Set what petrol may cost in a month. The app tells you before it is used up, and it notices when the bike suddenly takes more petrol.

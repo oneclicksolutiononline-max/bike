@@ -20,6 +20,7 @@ import 'lend.dart';
 import 'modals.dart';
 import 'money_forms.dart';
 import 'trip_detail_screen.dart';
+import 'signs.dart' show openTank;
 import 'where_to_screen.dart';
 import '../widgets/motion.dart';
 import '../widgets/words.dart';
@@ -402,6 +403,12 @@ class RideActions {
                     'Fare, fees and distance', addJob),
               ]),
             Section(header: 'Bike', children: [
+              if (store.fuelAnalytics['estimated_fuel_ml'] != null)
+                row(
+                    CupertinoIcons.drop_fill,
+                    'Petrol in the tank',
+                    'It went to reserve, or the litres are wrong',
+                    (c) => openTank(c, store)),
               if (!rideInProgress)
                 row(CupertinoIcons.person_badge_plus, 'Share vehicle',
                     'Give it to someone and see where it is', lend),

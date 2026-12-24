@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart' hide Text;
 import '../api_client.dart';
 import '../guide/guide.dart';
@@ -32,6 +33,9 @@ class BikeHero extends StatelessWidget {
   final Widget action;
   final VoidCallback? onTapBike;
 
+  /// The litres are not what the bike says.
+  final VoidCallback? onFuel;
+
   const BikeHero({
     super.key,
     required this.api,
@@ -45,6 +49,7 @@ class BikeHero extends StatelessWidget {
     this.beside,
     required this.action,
     this.onTapBike,
+    this.onFuel,
   });
 
   /// Room for the heading, which stands above the page and does not move.
@@ -134,21 +139,24 @@ class BikeHero extends StatelessWidget {
                     child: FittedBox(
                         fit: BoxFit.scaleDown,
                         alignment: AlignmentDirectional.centerStart,
-                        child: Text.rich(TextSpan(children: [
-                          if (withRange && rangeKm != null) ...[
-                            TextSpan(
-                                text: '${rangeKm!.round()} km', style: bold),
-                            TextSpan(
-                                text: litres == null
-                                    ? ' left'
-                                    : ' left, $litres'),
-                          ] else if (withRange)
-                            TextSpan(text: _caption)
-                          else if (litres != null) ...[
-                            TextSpan(text: litres, style: bold),
-                            const TextSpan(text: ' in the tank'),
-                          ],
-                        ]))),
+                        child: _setRight(
+                            p,
+                            Text.rich(TextSpan(children: [
+                              if (withRange && rangeKm != null) ...[
+                                TextSpan(
+                                    text: '${rangeKm!.round()} km',
+                                    style: bold),
+                                TextSpan(
+                                    text: litres == null
+                                        ? ' left'
+                                        : ' left, $litres'),
+                              ] else if (withRange)
+                                TextSpan(text: _caption)
+                              else if (litres != null) ...[
+                                TextSpan(text: litres, style: bold),
+                                const TextSpan(text: ' in the tank'),
+                              ],
+                            ])))),
                   ),
                   if (odoM != null) ...[
                     const SizedBox(width: 10),
@@ -181,6 +189,24 @@ class BikeHero extends StatelessWidget {
             ),
         ]));
   }
+
+  /// A small pencil beside the petrol, and the whole of it can be tapped.
+  Widget _setRight(BikePalette p, Widget petrol, {Color? color}) =>
+      onFuel == null || fuelMl == null
+          ? petrol
+          : Pressable(
+              label: 'Petrol in the tank',
+              onTap: onFuel,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  petrol,
+                  const SizedBox(width: 6),
+                  Icon(CupertinoIcons.pencil,
+                      size: 15, color: color ?? p.accent),
+                ]),
+              ),
+            );
 
   // ---------- Light ----------
   Widget _showroom(BuildContext context, double k, [Cut? cut]) {
@@ -371,10 +397,13 @@ class BikeHero extends StatelessWidget {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 _number(80 * k, Colors.white),
-                                Text(_caption,
-                                    style: const TextStyle(
-                                        fontSize: Type.label,
-                                        color: Colors.white)),
+                                _setRight(
+                                    context.palette,
+                                    Text(_caption,
+                                        style: const TextStyle(
+                                            fontSize: Type.label,
+                                            color: Colors.white)),
+                                    color: Colors.white),
                               ]),
                         ),
                         if (odoM != null)

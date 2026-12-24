@@ -130,9 +130,50 @@ void main() {
         ApiResult(400, false, const {'error': 'No'});
     await t.tap(find.text('My bike'));
     await t.pumpAndSettle();
+    expect(app.api.writes, isEmpty, reason: 'what for is asked first');
+    await t.tap(find.text('Rapido'));
+    await t.pumpAndSettle();
     expect(app.api.bodies['/api/journeys/j9'],
-        {'mode': 'bike', 'bike_id': 'bike_1'});
+        {'mode': 'bike', 'bike_id': 'bike_1', 'ride_purpose': 'rapido'});
     expect(find.text('How did you go?'), findsOneWidget);
+    await _close(t, app);
+  });
+
+  testWidgets('several: how many there are, and each is asked about',
+      (t) async {
+    Map<String, dynamic> one(int n, int hour, int m) => {
+          ...asked(18.5),
+          'id': 'jrn_$n',
+          'client_id': 'k$n',
+          'start_at': '2026-12-23T0$hour:00:00.000Z',
+          'end_at': '2026-12-23T0$hour:20:00.000Z',
+          'distance_m': m,
+        };
+    final app = await _open(
+        t,
+        FakeApi()
+          ..parked = stands
+          ..ask = [one(1, 3, 1200), one(2, 5, 2300), one(3, 7, 3400)]);
+    expect(find.text('3 trips'), findsOneWidget);
+    for (final km in ['1.2 km', '2.3 km', '3.4 km']) {
+      expect(find.textContaining(km), findsOneWidget);
+    }
+    // One is open at a time. The second is chosen, and only it is settled.
+    expect(find.text('My bike'), findsOneWidget);
+    await t.drag(
+        find.byType(Scrollable).hitTestable().first, const Offset(0, -260));
+    await t.pumpAndSettle();
+    await t.tap(find.textContaining('2.3 km'));
+    await t.pumpAndSettle();
+    expect(find.text('My bike'), findsOneWidget);
+    await t.tap(find.text('My bike'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Personal'));
+    await t.pumpAndSettle();
+    expect(app.api.bodies.keys.where((k) => k.startsWith('/api/journeys')),
+        ['/api/journeys/k2']);
+    expect(find.text('2 trips'), findsOneWidget);
+    expect(find.textContaining('2.3 km'), findsNothing);
     await _close(t, app);
   });
 

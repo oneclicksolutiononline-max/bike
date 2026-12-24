@@ -9,18 +9,18 @@ import 'guide.dart';
 /// What the guide after an update shows. With a new version that brings
 /// something to show: raise [version] and replace the steps.
 class WhatsNew {
-  static const version = 31800;
+  static const version = 31900;
   static const seenKey = 'mb_guide_seen';
 
   static const lines = [
+    'It went to reserve? Tap the pencil beside the litres and set the petrol right',
+    'Trips the phone noticed by itself: how many there are, and what each one was',
     'You decide: every permission in plain words, and taken back with one tap',
     'The whole app looks calmer and finer',
     'Your own bike stands in the studio on Home, without what was behind it',
     'Share a trip as a picture, with your line and the kilometres',
     'The story of your month, page by page',
     'Something wrong or missing? Write to My Bike and get the answer in the app',
-    'A backup every week by itself, kept on your phone',
-    'What is kept, who gets it and how you delete it: read it under Privacy and terms',
   ];
   static const adminLines = <String>[];
 

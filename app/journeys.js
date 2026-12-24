@@ -80,7 +80,7 @@ export async function handleJourneys({ env, path, method, request, url, today, t
     return find(id);
   };
   /** Makes the trip of a journey with the bike, or takes it away again. */
-  const match = async (j, bikeId) => {
+  const match = async (j, bikeId, purpose) => {
     const ride = j.ride_id ? await env.DB.prepare("SELECT * FROM rides WHERE id = ?").bind(j.ride_id).first() : null;
     if (j.mode !== "bike") {
       if (ride) await removeRide(ride);
@@ -88,7 +88,7 @@ export async function handleJourneys({ env, path, method, request, url, today, t
     }
     if (ride) return j;
     const bike = bikeId || j.bike_id || (await env.DB.prepare("SELECT id FROM bikes WHERE is_active = 1 ORDER BY created_at LIMIT 1").first())?.id;
-    const made = await addRide({ bike_id: bike, distance_km: j.distance_m / 1000, at: j.start_at, note: j.note, start_place: j.start_place, end_place: j.end_place, client_id: `journey_${j.id}_${Date.now()}` }, j);
+    const made = await addRide({ bike_id: bike, distance_km: j.distance_m / 1000, at: j.start_at, note: j.note, start_place: j.start_place, end_place: j.end_place, ride_purpose: purpose, client_id: `journey_${j.id}_${Date.now()}` }, j);
     if (made.error) return made;
     await settleByTrip(env, made.ride);
     return save(j.id, { ride_id: made.ride.id, bike_id: bike, fare_paise: null });
@@ -108,7 +108,7 @@ export async function handleJourneys({ env, path, method, request, url, today, t
       distance_m, moving_sec, track_polyline, mode, fare_paise, note, created_at, updated_at) VALUES (?, 'owner', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(
       id, clientId, word(body.bike_id, 60), dayOf(start.toISOString()), start.toISOString(), end.toISOString(), change.start_place ?? null, change.end_place ?? null, sLat, sLng, eLat, eLng,
       change.distance_m, num(body.moving_sec), line, change.mode, change.fare_paise ?? null, change.note ?? null, ts, ts).run();
-    const j = await match(await find(id), word(body.bike_id, 60));
+    const j = await match(await find(id), word(body.bike_id, 60), body.ride_purpose);
     if (j.error) { await env.DB.prepare("DELETE FROM journeys WHERE id = ?").bind(id).run(); return error(j.error, j.status); }
     return json({ ok: true, journey: shown(j) }, 201);
   }
@@ -154,7 +154,7 @@ export async function handleJourneys({ env, path, method, request, url, today, t
   if (method !== "PUT") return null;
   const body = await request.json(), change = changesOf(body);
   if (typeof change === "string") return error(change);
-  const was = { mode: j.mode, fare_paise: j.fare_paise }, next = await match(await save(j.id, change), word(body.bike_id, 60));
+  const was = { mode: j.mode, fare_paise: j.fare_paise }, next = await match(await save(j.id, change), word(body.bike_id, 60), body.ride_purpose);
   if (next.error) { await save(j.id, was); return error(next.error, next.status); }
   return json({ ok: true, journey: shown(next) });
 }

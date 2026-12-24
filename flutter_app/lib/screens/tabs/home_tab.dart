@@ -374,6 +374,7 @@ class _HomeTabState extends State<HomeTab> {
       odoM: store.currentOdoM,
       todayM: dash['today_completed_m'] as num?,
       note: _lastUse(),
+      onFuel: () => openTank(context, store),
       beside: GuideTarget(
           id: 'home_forgot',
           child: TextButton(

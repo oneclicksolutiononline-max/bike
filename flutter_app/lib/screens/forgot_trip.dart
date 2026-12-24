@@ -144,6 +144,7 @@ class _ForgotTripState extends State<_ForgotTrip> {
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
           style: const TextStyle(
               fontFamily: BikeTheme.fontFamily,
+              fontFamilyFallback: BikeTheme.fontFamilyFallback,
               fontSize: 34,
               letterSpacing: -1.2,
               fontWeight: FontWeight.w700),

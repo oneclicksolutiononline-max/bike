@@ -33,6 +33,7 @@ class _LanguageScreenState extends State<LanguageScreen> {
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 13),
         style: TextStyle(
             fontFamily: BikeTheme.fontFamily,
+            fontFamilyFallback: BikeTheme.fontFamilyFallback,
             fontSize: Type.heading,
             color: p.text),
         onChanged: (v) => setState(() => _find = v),

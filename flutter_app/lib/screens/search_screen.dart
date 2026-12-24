@@ -7,6 +7,7 @@ import '../state/bike_store.dart';
 import '../theme.dart';
 import '../utils.dart';
 import '../widgets/ios_ui.dart';
+import 'about_screen.dart';
 import 'journeys.dart';
 import 'parked.dart';
 import 'signs.dart';
@@ -171,6 +172,12 @@ class _SearchScreenState extends State<SearchScreen> {
       title: 'Saved parts and garages',
       words: 'items vendors shops list',
       open: (c) => pushPage(c, 'Saved', SavedListsScreen(store: store))
+    ),
+    (
+      icon: CupertinoIcons.book_fill,
+      title: 'About My Bike',
+      words: 'help guide how booklet manual print pdf learn',
+      open: (c) => pushPage(c, 'About My Bike', const AboutScreen())
     ),
     (
       icon: CupertinoIcons.bell_fill,
@@ -418,6 +425,7 @@ class _SearchScreenState extends State<SearchScreen> {
                     placeholder: tr('Trips, bills, places, settings'),
                     style: TextStyle(
                         fontFamily: BikeTheme.fontFamily,
+                        fontFamilyFallback: BikeTheme.fontFamilyFallback,
                         fontSize: Type.heading,
                         color: p.text),
                     padding:

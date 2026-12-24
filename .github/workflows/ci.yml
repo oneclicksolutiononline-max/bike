@@ -36,6 +36,8 @@ jobs:
         run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" node app/test/ride-page.browser.mjs
       - name: The page of someone with a link of their own
         run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" node app/test/people-page.browser.mjs
+      - name: The booklet, as it will be printed
+        run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" node scripts/book/make_pdf.mjs "$RUNNER_TEMP/book"
 
   flutter-checks:
     name: Flutter Format, Analyze, Tests & Debug Build

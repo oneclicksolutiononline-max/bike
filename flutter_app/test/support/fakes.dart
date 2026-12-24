@@ -41,6 +41,9 @@ class FakeApi extends BikeApi {
         _person('p2', 'Asha', 31000, 6500, -6500),
       ]);
 
+  /// Phones that are signed in.
+  final List<Map<String, dynamic>> devices = [];
+
   /// Where the server says the bike stands.
   Map<String, dynamic>? parked;
   List<Map<String, dynamic>> signs = const [], ask = const [];
@@ -550,6 +553,7 @@ class FakeApi extends BikeApi {
       return {'ok': true, 'ride': lentDone};
     }
     if (path == '/api/help') return {'ok': true, ...help};
+    if (path == '/api/auth/devices') return {'ok': true, 'devices': devices};
     if (path.startsWith('/api/people?')) {
       return {
         'ok': true,
@@ -572,13 +576,13 @@ class FakeApi extends BikeApi {
           {
             'id': 'f1',
             'kind': 'petrol',
-            'business_date': isoAt(1, 9, 0).substring(0, 10),
+            'business_date': isoAt(-1, 9, 0).substring(0, 10),
             'amount_paise': 20000
           },
           {
             'id': 'm1',
             'kind': 'gave',
-            'business_date': isoAt(3, 9, 0).substring(0, 10),
+            'business_date': isoAt(-3, 9, 0).substring(0, 10),
             'amount_paise': 5000,
             'note': 'cash'
           },

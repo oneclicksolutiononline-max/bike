@@ -166,6 +166,9 @@ class RideMap extends StatefulWidget {
     this.pins,
   });
 
+  /// Draws the map in the pictures of the booklet, which have no internet.
+  static fm.TileBuilder? drawn;
+
   @override
   State<RideMap> createState() => _RideMapState();
 }
@@ -706,7 +709,8 @@ class _StreetRideState extends State<_StreetRide> {
             urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
             userAgentPackageName: 'com.mybike.my_bike',
             maxNativeZoom: 19,
-            tileBuilder: p.isDark ? fm.darkModeTileBuilder : null,
+            tileBuilder:
+                RideMap.drawn ?? (p.isDark ? fm.darkModeTileBuilder : null),
           ),
           fm.PolylineLayer(polylines: [
             // A way planned by Google may only be drawn on Google's map.
@@ -751,21 +755,22 @@ class _StreetRideState extends State<_StreetRide> {
         ],
       ),
       // Credit required by the map's licence.
-      Positioned(
-        left: 0,
-        bottom: v.padding.bottom,
-        child: const IgnorePointer(
-          child: ColoredBox(
-            color: Color(0xB3FFFFFF),
-            child: Padding(
-              padding: EdgeInsets.fromLTRB(6, 2, 10, 3),
-              child: Text('© OpenStreetMap contributors',
-                  textScaler: TextScaler.noScaling,
-                  style: TextStyle(fontSize: Type.tiny, color: Colors.black)),
+      if (RideMap.drawn == null)
+        Positioned(
+          left: 0,
+          bottom: v.padding.bottom,
+          child: const IgnorePointer(
+            child: ColoredBox(
+              color: Color(0xB3FFFFFF),
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(6, 2, 10, 3),
+                child: Text('© OpenStreetMap contributors',
+                    textScaler: TextScaler.noScaling,
+                    style: TextStyle(fontSize: Type.tiny, color: Colors.black)),
+              ),
             ),
           ),
         ),
-      ),
     ]);
   }
 }

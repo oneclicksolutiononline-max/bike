@@ -275,6 +275,7 @@ class _Painter extends CustomPainter {
               text: format(v),
               style: TextStyle(
                   fontFamily: BikeTheme.fontFamily,
+                  fontFamilyFallback: BikeTheme.fontFamilyFallback,
                   fontSize: Type.tiny,
                   color: p.muted)),
           textDirection: way)

@@ -1884,3 +1884,17 @@ Google's free searches of this month are used up. Google Maps itself still works
 {} of {} free ones used. Stopped until next month, so that it costs nothing.
 Places nearby search with opening hours
 Everything that is due for your bike is in sight on Home, without sliding
+About My Bike
+How everything works, step by step, also to print
+Print or save the booklet
+Show the picture large
+Page (A4)
+Portrait
+Landscape
+Print
+Save or send as PDF
+The file is fetched once, about 5 MB. It is always the booklet of your version.
+The booklet could not be fetched. Check the internet and try again.
+A booklet about the whole app: every part step by step, with pictures, in English, Hindi and Marathi. Read it here or print it on A4
+Updates are small now: only what changed is downloaded
+How everything in the app works, step by step and with pictures. You can print it too.

@@ -28,6 +28,7 @@ import '../../layout.dart';
 import '../admin/admin_screen.dart';
 import '../plan_screens.dart';
 import '../../services/home_widget.dart';
+import '../about_screen.dart';
 import '../crash_help.dart';
 import '../people.dart';
 
@@ -416,6 +417,15 @@ class _ProfileTabState extends State<ProfileTab> {
                 title: 'Share My Bike',
                 chevron: true,
                 onTap: () => shareMyBike(context, store.api.baseUrl))),
+        GuideTarget(
+            id: 'row_about',
+            child: RowTile(
+                icon: CupertinoIcons.book,
+                title: 'About My Bike',
+                subtitle: 'How everything works, step by step, also to print',
+                chevron: true,
+                onTap: () =>
+                    pushPage(context, 'About My Bike', const AboutScreen()))),
         GuideTarget(
             id: 'row_guide',
             child: RowTile(

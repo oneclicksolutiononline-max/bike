@@ -279,6 +279,7 @@ class _WhereToScreenState extends State<WhereToScreen> {
                 borderRadius: BorderRadius.circular(18),
                 style: TextStyle(
                     fontFamily: BikeTheme.fontFamily,
+                    fontFamilyFallback: BikeTheme.fontFamilyFallback,
                     fontSize: Type.heading,
                     color: p.text),
               ),

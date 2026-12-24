@@ -80,6 +80,10 @@ extension BikePaletteX on BuildContext {
 class BikeTheme {
   static const fontFamily = 'Inter';
 
+  /// For the letters that Inter does not have. A phone has its own font for
+  /// them; this name is known only where the booklet's pictures are drawn.
+  static const fontFamilyFallback = ['BookIndic', 'BookArabic'];
+
   static ThemeData light() => _build(Brightness.light);
   static ThemeData dark() => _build(Brightness.dark);
 
@@ -88,6 +92,7 @@ class BikeTheme {
     final radius = BorderRadius.circular(12);
     const buttonText = TextStyle(
         fontFamily: fontFamily,
+        fontFamilyFallback: fontFamilyFallback,
         fontSize: Type.body,
         fontWeight: FontWeight.w600,
         letterSpacing: -0.3);
@@ -106,6 +111,7 @@ class BikeTheme {
     TextStyle cup(double size, FontWeight w, [double spacing = -0.4]) =>
         TextStyle(
             fontFamily: fontFamily,
+            fontFamilyFallback: fontFamilyFallback,
             fontSize: size,
             fontWeight: w,
             letterSpacing: spacing,
@@ -115,6 +121,7 @@ class BikeTheme {
       useMaterial3: true,
       brightness: b,
       fontFamily: fontFamily,
+      fontFamilyFallback: fontFamilyFallback,
       colorScheme: scheme,
       scaffoldBackgroundColor: p.bg,
       splashFactory: NoSplash.splashFactory,
@@ -206,6 +213,7 @@ class BikeTheme {
         side: BorderSide.none,
         labelStyle: TextStyle(
             fontFamily: fontFamily,
+            fontFamilyFallback: fontFamilyFallback,
             fontSize: Type.caption,
             fontWeight: FontWeight.w500,
             color: p.text),

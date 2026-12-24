@@ -389,6 +389,7 @@ class _HomeTabState extends State<HomeTab> {
                 padding: EdgeInsets.zero,
                 textStyle: const TextStyle(
                     fontFamily: BikeTheme.fontFamily,
+                    fontFamilyFallback: BikeTheme.fontFamilyFallback,
                     fontSize: Type.small,
                     fontWeight: FontWeight.w600)),
             onPressed: () => widget.actions.forgotTrip(context),
@@ -934,6 +935,7 @@ class _HomeTabState extends State<HomeTab> {
                         padding: EdgeInsets.zero,
                         textStyle: const TextStyle(
                             fontFamily: BikeTheme.fontFamily,
+                            fontFamilyFallback: BikeTheme.fontFamilyFallback,
                             fontSize: Type.small,
                             fontWeight: FontWeight.w600)),
                     onPressed: () => openBudget(context, store),

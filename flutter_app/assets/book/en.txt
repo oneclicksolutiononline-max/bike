@@ -1,0 +1,355 @@
+@ title My Bike
+@ sub The complete guide
+@ promise Every part of the app, step by step, with pictures of the real screens.
+@ contents Contents
+@ steps How to do it
+@ can What you can do with it
+@ check Go through these
+@ tip Good to know
+@ page Page
+@ new New in this version
+@ made Made for version {}
+@ by One Click Solution
+@ print This booklet is part of the app: Profile, {About My Bike}.
+= first First steps
+# about What My Bike is
+My Bike is one place for everything about your vehicle: where you rode, what the petrol cost, which service is due, which paper runs out, and what your work with it earned. You ride as always; the app writes it down and works it out.
+- Record trips by GPS, also with the phone locked.
+- See at any time how many kilometres the petrol in the tank will last.
+- Keep petrol, repairs, expenses and income, with photos of the bills.
+- Be reminded in time of service, PUC and insurance.
+- Share the vehicle with family or a driver, each with their own account.
+- This booklet is in the app: in your profile, {About My Bike}. {Print or save the booklet} puts it on A4, upright or across.
+! Your records belong to you. Each account has its own private space, and nobody else can see it.
+# start Sign in and set up
+You sign in with your Google account. There is no new password to remember, and your records are there again on every phone where you sign in.
+- Open the app and choose the language at the top right.
+- Tap {Continue with Google} and pick your account.
+- New here? Enter your name and the few details that are asked for.
+- Allow location and notifications when you are asked. Trips cannot be recorded without location.
+- Add your bike: name, tank size and mileage are enough to start.
+! Every step of the setup can be skipped. You can do it later from your profile.
+# bike Your vehicle
+The better the app knows your vehicle, the more exactly it works out petrol and cost. You can keep several vehicles and switch between them.
+- Tap the name of the bike at the top of Home, or open {Vehicles} in your profile.
+- Tap {Edit}, or the plus sign for another vehicle.
+- Enter tank size, mileage and the petrol price. If you do not know the mileage, enter what the maker says; it corrects itself with your fills.
+- Choose how distance is counted: {GPS only}, {Meter} or {Both}.
+- Tap {Save changes}. The ticked vehicle is used on every page.
+! Meter broken? Choose {GPS only}. Everything then works without a single meter reading.
+# home The Home page
+Home answers the questions of the day at one glance. The large number is how far the petrol will take you.
+- The bar under the bike shows the tank, beside it the litres and the total kilometres.
+- {Slide to start} begins a trip, {Share} lends the vehicle.
+- {Where to?} finds a place and the way to it.
+- Below: where your bike stands, the map of today, what is due next, and the money of this month.
+- At the top right: Sufi, search, alerts and your profile. The plus sign at the bottom adds anything.
+! Pull the page down to refresh it. Without internet you see the last known state.
+# widget The widget on your home screen
+See the petrol and start a trip without opening the app first. The widget stands on the home screen of your phone.
+- Open your profile and tap {Widget for the home screen}.
+- Confirm on your phone that it is to be added.
+- If nothing happens, hold an empty place on the home screen, choose Widgets, then My Bike.
+- Tap {Start trip} on it to begin a trip at once.
+! With the app lock on, the widget shows only its button, because anyone can see the home screen.
+= trips Trips
+# trip_start Start a trip
+One slide starts the recording. From then on the phone may be locked or in your pocket.
+- Turn on location on your phone.
+- On Home, slide {Slide to start} all the way to the right. A tap is not enough, so nothing starts by mistake.
+- Wait a moment until GPS is found. In the open it takes a few seconds.
+- Ride. You can lock the phone or use other apps.
+! A notification stays while a trip is recorded. That is what keeps it going; do not switch it off.
+# riding During the trip
+The map stays clear while you ride. One line below shows the distance and how far the petrol lasts.
+- Tap the small arrow in that line for everything: time, average speed, petrol so far and kilometres left.
+- {Pause} stops counting, for example on a ferry or a train. {Resume} goes on.
+- {Where to?} adds directions to a trip that is already running.
+- If you moved the map, tap the round button to come back to where you are.
+! Look at the phone only when you stand still.
+# near Petrol, food and help near you
+During a trip the app finds what you need close by, with the distance and whether it is ahead of you or behind.
+- Tap {Petrol}, {Food}, {Hospital} or another button above the line.
+- Swipe through the cards. Each shows its distance, whether it is open, and its rating.
+- Tap {Directions} to be led there, or the phone sign to call.
+- Tap the button again to close it.
+! If nothing is found, look for it in Google Maps from the same place.
+# trip_help Help in an emergency
+Everything for a bad moment is behind one red button. Nothing is called or sent until you press it yourself.
+- During a trip tap {Help}.
+- {Call 112} reaches police, fire and ambulance, {Call 108} an ambulance.
+- {Send where I am} prepares a message with your place for your emergency contact.
+- {Nearest hospital}, {Nearest police station} and {Puncture or breakdown} show the way.
+! Enter your emergency contact now: Profile, {My details}. In an emergency there is no time for it.
+# trip_end End the trip
+The trip is saved with its route, time, speed and petrol. The tank on Home goes down by what it took.
+- Tap {End}, then {End trip}.
+- The trip opens with its number, map and figures.
+- Tap {Edit} to change the places, the purpose or the distance.
+- Was it work? Choose the purpose, and add what you earned with {Add income from this trip}.
+! Forgot to end it? End it later and correct the distance with {Edit}.
+# forgot Forgot to start?
+A trip you did not record is not lost. The distance is enough; petrol and cost are worked out.
+- On Home tap {Forgot to start?}.
+- Enter the kilometres.
+- Look at the petrol, the cost and what is left after it.
+- Choose a remark or write your own, and the time if it was not just now.
+- Tap {Save trip}.
+! Do it the same day. The petrol left is right only when no trip is missing.
+# trips Your trips
+Every trip is kept by day and month, with totals. Open one to see its whole story.
+- Open the tab {Trips}. The arrows or the calendar change the month.
+- Tap a trip for its map, times, average and highest speed, stops and petrol.
+- Tap the map to see it on the whole screen.
+- {Edit} corrects it, {Delete trip} removes it. Its petrol entries and expenses stay.
+! The curve shows your speed along the way, so you can see where the traffic was.
+# history Travel history
+Bike, auto, bus or train: your whole day in one list, with what it cost. The phone notices a journey by itself and asks how you went. It is off until you switch it on.
+- Open {Trips}, then {Travel history}.
+- Switch on {Follow my journeys} and allow location all the time.
+- After a journey the question comes: How did you go? Tap {My bike}, {Auto}, {Bus} or another.
+- For a fare, enter what you paid.
+- Tap an entry to change or delete it. The plus sign adds one by hand.
+! The exact way is kept for 60 days. After that one line for each journey stays as a record.
+# parked Where the bike stands
+After a trip the app remembers where you left the bike and leads you back to it.
+- End the trip where you park.
+- Away from the bike, Home shows how far it is.
+- Tap that card for the way on foot.
+- You can add a note, such as the pillar or the floor.
+! Parked it without a trip? Save the place where you are from the same page.
+= way Finding the way
+# where_to Where to?
+Find a place by name, by voice, or from the places you often go to.
+- On Home tap {Where to?}.
+- Type at least three letters, or tap the microphone and say it.
+- Choose the place from the list.
+- Save your home and work once. After that one tap is enough.
+! The app learns from your trips: before you usually leave, that place is offered on Home.
+# route Choose the way
+You see the ways for a two-wheeler with time, distance and petrol cost before you leave.
+- Compare the ways. {Fastest} and {Shortest} are marked, and so is time lost in traffic.
+- Tap the one you want.
+- Tap {Start trip}. The trip is recorded and you are led there at the same time.
+- Or choose {Directions in Google Maps}.
+! The petrol cost is worked out from your own mileage and petrol price.
+# pumps The nearest petrol pump
+When the tank runs low, find the closest pump in two taps.
+- On Home tap {Petrol} beside Home and Work, or use the plus sign, {Petrol pumps near me}.
+- The closest is at the top.
+- Tap it to see the way and start.
+! After filling, enter the petrol at once. The kilometres left are then right again.
+# map The map on Home
+The map shows the way you rode today. Below it stand the kilometres and the number of trips.
+- Tap the small button on the map to change how it looks.
+- Choose {Map}, {Satellite} or {3D}.
+- The round arrow below opens all trips.
+! Your choice is kept, also for the map during a trip.
+= entry Adding things quickly
+# add The plus sign
+Everything that can be added is behind the orange plus sign, on every page.
+- Tap the plus sign at the bottom right.
+- {Scan any bill}: take a photo, and the form fills itself in.
+- {Voice entry}: say it, and the right form opens filled in.
+- Or choose {Petrol}, {Maintenance}, {Income}, {Other expense}, {Service reminder} or {Document}.
+- Check what was filled in, then save.
+! A photo stays with the entry. The bill is at hand years later.
+# voice Voice entry
+Say what you spent, in English, Hindi or Marathi. The app understands the amount, the litres and the rate.
+- Tap the plus sign, then {Voice entry}.
+- Tap the microphone and speak, for example: 500 rupees petrol today.
+- Or type it into the box.
+- Tap {Fill form automatically}, check it and save.
+! Nothing is saved before you have seen the form.
+# sufi Sufi, your assistant
+Sufi knows your trips, petrol, money, services and papers. Ask as you would ask a person, in your own language.
+- Tap the orange star. It is on every page.
+- Type or speak, for example: How much did I spend on petrol this month?
+- Sufi can also prepare an entry. It is saved only when you tap Save.
+- The list at the top right holds earlier chats and what Sufi remembers.
+! Your records are sent to Claude AI for the answer only if you have allowed it: Profile, {Use Claude AI}.
+# search Search everything
+One search finds trips, bills, parts, garages, papers and pages of the app.
+- Tap the magnifying glass.
+- One letter is enough to begin.
+- Tap a result to open it.
+! Looking for a setting? Search for it by name.
+= money Petrol and money
+# petrol Add petrol
+Every fill makes the mileage and the kilometres left more exact.
+- Tap the plus sign, then {Petrol}.
+- Enter two of the three: amount, rate, litres. The third is worked out.
+- Switch on {Full tank} if it was filled to the top.
+- If you like, add the pump, the meter reading and a photo of the bill.
+- Tap {Save}.
+! Fill to the top now and then. Between two full tanks your true mileage is measured.
+# fuel_left How far the petrol lasts
+The large number on Home is worked out from the petrol in the tank and your own mileage. It goes down with every trip, also while you ride.
+- Enter each fill, and record every trip.
+- Below the bike you read what the last trip took.
+- Is the number wrong? Fill the tank to the top and enter it with {Full tank}. It is right again from there.
+- For a trip that is missing use {Forgot to start?}.
+! It is an estimate. Traffic, a passenger and the load change it, so do not ride down to the last kilometre.
+# budget Petrol budget and mileage
+Set what petrol may cost in a month. The app tells you before it is used up, and it notices when the bike suddenly takes more petrol.
+- On Home, below the money of the month, tap {Set a petrol budget}.
+- Enter the amount for a month and save.
+- You are told when four fifths are used, and when it is over.
+- If a full tank gives clearly less than usual, a card appears on Home. Tap {What to look at}: tyres, air filter, chain, brakes.
+! Soft tyres take the most petrol. Check them every two weeks.
+# maintenance Repairs and service bills
+Keep each repair with its parts, labour and bill. Later you see what was changed, when, and at what price.
+- Tap the plus sign, then {Maintenance}.
+- Use {Scan bill to fill in}, or enter part, quantity and price.
+- {Add another item} for more parts. Add labour and discount below.
+- Enter the garage and the meter reading if you like, then save.
+! Parts and garages are remembered. The next time they are offered as you type.
+# expense Other expenses and income
+Parking, toll and washing are expenses. Fares, rent and other money that came in are income.
+- Tap the plus sign, then {Other expense} or {Income}.
+- Enter the amount and tap what it was for.
+- Change the date if it was not today, and add a photo if you have one.
+- Tap {Save}.
+! During a trip the entry belongs to that trip, and counts in its profit.
+# job Paid rides and the offer calculator
+For Rapido, delivery and other work with the bike: see what is really left after fees and petrol.
+- During a trip open the plus sign and choose {Paid job}.
+- Enter fare, fees, tips and the kilometres to the customer, paid, and back.
+- The app shows the net earnings at once.
+- Before you accept an offer, use {Offer calculator}: enter the fare and the kilometres, and see whether it is worth it.
+! The empty way back costs petrol too. Enter it, or the profit looks better than it is.
+# transactions All transactions
+Every rupee in and out, by day and month.
+- Open the tab {Transactions}. The arrows change the month.
+- Filter by petrol, service, other or income.
+- Tap an entry to see it, correct it, look at its bill or delete it.
+! A paper clip means that a photo of the bill is saved with it.
+# reports Reports
+See kilometres, income, expenses and what is left, for a day, a week, a month, a year or any days you choose.
+- Open the tab {Reports} and choose the time.
+- Scroll down for income, expenses, petrol and what your work really earned an hour and a kilometre.
+- Tap the share sign at the top to export it as PDF or Excel.
+! The best hours show when your work pays most.
+= care Care of the vehicle
+# service Service reminders
+Engine oil, chain, brakes: the app reminds you by date or by kilometres, whichever comes first, also while it is closed.
+- Tap the plus sign, then {Service reminder}.
+- Enter the name and when it is due: a date, a meter reading, or both.
+- With {Repeat (days)} or {Repeat (km)} it comes back by itself.
+- When it is done, tap {Done} or {Mark as done} on Home.
+! What is due next is on Home, with a bar that fills up.
+# documents Papers of the vehicle
+RC, insurance and PUC are always with you, and you are reminded before they run out.
+- Open {Documents} in your profile, or the plus sign, {Document}.
+- Use {Scan document}: a photo is enough, and the date is read from it.
+- Check the type, the number and the expiry date, then save.
+- When it is time, tap {Renew} and add the new paper. The old one is kept.
+! Numbers are hidden. Tap a paper to show its number.
+# alerts Alerts
+The bell collects what needs you: a service, a paper, the petrol budget.
+- Tap the bell at the top right.
+- Tap an alert to go straight to where you can settle it.
+- The red number goes away once you have read them.
+! No reminders on your phone? Allow notifications for My Bike in the settings of your phone.
+# saved Saved names
+Parts, garages and pumps that you have used are kept, so that you do not type them again.
+- Open {Saved} in your profile.
+- Look up what a part cost the last time.
+- Delete what you no longer need.
+! Compare the last price before you pay a repair.
+= family Family and others
+# share_vehicle Lend the vehicle once
+Someone takes your bike? Send a link, and see on the map where it is until it is back.
+- On Home tap {Share}, enter who takes it, and tap {Send the link}.
+- They open it, tap Start and ride. They do not need an account, and it does not start without location.
+- You see the place, the route, the distance and the speed.
+- Only you can end the trip, with {End trip}. The link is over then.
+! With My Bike on their phone it goes on when the phone is locked. A browser stops then.
+# people People who use it often
+Give family or a driver a link of their own that stays good. Each has their own trips, petrol and account.
+- Open {People} in your profile and tap {Add a person}.
+- Enter the name and send the link.
+- You see what each has ridden, used and paid, and who owes whom.
+- When money changes hands, tap the person and enter it there.
+- {Make a new link} makes the old one useless, for example when a phone is lost.
+! The petrol of each is worked out from their own kilometres.
+# own_link If you got a link
+You use somebody else's vehicle with your own link. You do not have to sign in.
+- Open your link. It opens in My Bike if the app is installed, otherwise in the browser.
+- Tap {Start the trip}. At the end tap {End trip}.
+- Did you fill petrol? Tap {I paid for petrol} and enter the amount.
+- Your account shows what you used, what you paid and what is open.
+! Keep the link and do not pass it on. Whoever has it can use it.
+# crash Help after a crash
+If the phone feels a hard knock during a trip and nobody moves after it, it rings and asks whether you are all right. Without an answer your family is told.
+- Open {Help after a crash} in your profile.
+- Enter up to three people with phone number and e-mail address. The first one is called.
+- Tap {Save} and allow calls.
+- Tap {Try it}: the phone rings and counts down, and nobody is called.
+- Tap {Send a test e-mail} and ask whether it arrived.
+! It can miss a crash, or ask when nothing has happened. It does not call an ambulance: for that call 112.
+= account Your account and safety
+# profile Your profile
+Your photo in the top right corner leads to you, your vehicles, your papers and all settings.
+- Tap your photo or your letters at the top right.
+- {My details}: name, phone, blood group, licence and emergency contact.
+- Tap the photo to change it. You can move and turn it.
+- Below are your vehicles, papers, services and settings.
+! The emergency contact and the blood group can save a life. Enter them.
+# language Language and appearance
+The whole app speaks English, Hindi, Marathi and Urdu, in light or dark.
+- Open {Language} in your profile and tap yours. It changes at once.
+- Open {Appearance} for light, dark, or like your phone.
+! This booklet can be read in another language than the app.
+# lock App lock
+The app opens only with your fingerprint, your face or the PIN of your phone.
+- Open {App lock} in your profile and switch it on.
+- Confirm that it is you.
+- Choose after how many minutes away it locks again.
+! Trips and directions go on while the app is locked.
+# phones Signed-in phones
+See on which phones your account is open, and close it on one of them from here.
+- Open {Signed-in phones} in your profile.
+- Tap {Sign out} beside a phone you do not know or no longer have.
+- {Sign out everywhere} closes it on all of them.
+! Lost your phone? Do this first, from another one.
+# backup Backup and restore
+Your records are kept on the server. A backup is an extra file that belongs to you alone.
+- Open {Backup and restore} in your profile and tap {Make a backup}.
+- Choose a password and write it down. Without it nobody can open the file.
+- Keep the file somewhere else, for example in your Drive.
+- To bring it back, tap {Choose a backup file}. You first see what would be added.
+! Nothing that is there already is changed or doubled when you restore.
+# offline Without internet
+The app works without internet. Trips and entries are kept on the phone and sent when it is back.
+- Ride and enter things as always.
+- {Sync now} in your profile shows whether something is still waiting.
+- {Waiting to sync} lists it, if there is anything.
+- {Find double entries} looks for bills that were entered twice.
+! Do not remove the app while something is waiting. It would be lost.
+# updates Updates, and passing the app on
+New versions come inside the app. After the first one, only what changed is downloaded.
+- When an update is there, a window shows what is new. Tap {Update now}.
+- The first time, allow My Bike to install updates.
+- To look yourself, open {App updates} in your profile.
+- {Share My Bike} sends the app to somebody: as a link, or the app itself to a phone near you.
+! Your records stay as they are with every update.
+= trouble When something does not work
+# fix_trips Trips and GPS
+Most problems with trips come from the settings of the phone. Go through these, the easiest first.
+- The trip does not start: turn on location, and allow it for My Bike.
+- "Finding GPS" stays: go into the open and wait a minute. Between tall buildings it takes longer.
+- The trip stops with the screen off: in the settings of the phone set the battery use of My Bike to unrestricted.
+- The distance is too short: the signal was lost. Correct it with {Edit}.
+- The kilometres left are wrong: fill the tank to the top and enter it with {Full tank}.
+- The travel history asks nothing: allow location all the time, and physical activity.
+! On phones from Xiaomi, Oppo, Vivo and Realme also allow autostart for My Bike.
+# fix_app The app itself
+If something is not as it should be, one of these usually helps. Your records are safe on the server.
+- An entry is missing: look at {Sync now} in your profile, and turn on the internet.
+- No reminders: allow notifications for My Bike in the settings of the phone.
+- The update does not install: free some storage, and allow installing updates.
+- A bill was read wrongly: correct the form before you save. A straight photo in good light helps.
+- Signing in does not work: check the internet, the date and the time of the phone.
+- New phone: install the app and sign in with the same Google account. Everything is there again.
+! Do not know where something is? Ask Sufi, or search for it.

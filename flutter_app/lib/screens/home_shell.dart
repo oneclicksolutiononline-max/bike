@@ -664,6 +664,7 @@ class _TabBar extends StatelessWidget {
 
   static const _labelStyle = TextStyle(
       fontFamily: BikeTheme.fontFamily,
+      fontFamilyFallback: BikeTheme.fontFamilyFallback,
       fontSize: Type.tiny,
       letterSpacing: -0.15,
       fontWeight: FontWeight.w600);

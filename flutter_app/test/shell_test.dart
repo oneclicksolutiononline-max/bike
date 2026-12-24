@@ -674,8 +674,8 @@ void main() {
     await _tapTab(t, 'Profile');
     await t.scrollUntilVisible(find.text('Appearance'), 200,
         scrollable: find.byType(Scrollable).hitTestable().first);
-    await t.drag(
-        find.byType(Scrollable).hitTestable().first, const Offset(0, -150));
+    await Scrollable.ensureVisible(t.element(find.text('Appearance')),
+        alignment: .5);
     await t.pumpAndSettle();
     await t.tap(find.text('Appearance'));
     await t.pumpAndSettle();

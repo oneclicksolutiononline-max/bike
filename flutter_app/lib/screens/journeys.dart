@@ -143,6 +143,7 @@ class _FareState extends State<_Fare> {
             onSubmitted: (_) => _done(),
             style: const TextStyle(
                 fontFamily: BikeTheme.fontFamily,
+                fontFamilyFallback: BikeTheme.fontFamilyFallback,
                 fontSize: 32,
                 letterSpacing: -1,
                 fontWeight: FontWeight.w700),

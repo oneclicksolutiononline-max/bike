@@ -82,6 +82,7 @@ class _BudgetState extends State<_Budget> {
           keyboardType: TextInputType.number,
           style: const TextStyle(
               fontFamily: BikeTheme.fontFamily,
+              fontFamilyFallback: BikeTheme.fontFamilyFallback,
               fontSize: 30,
               letterSpacing: -1,
               fontWeight: FontWeight.w700),

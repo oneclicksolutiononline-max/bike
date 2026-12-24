@@ -503,6 +503,7 @@ class AppSegmented<T extends Object> extends StatelessWidget {
                     maxLines: 1,
                     style: TextStyle(
                         fontFamily: BikeTheme.fontFamily,
+                        fontFamilyFallback: BikeTheme.fontFamilyFallback,
                         fontSize: Type.small,
                         letterSpacing: -0.2,
                         fontWeight:

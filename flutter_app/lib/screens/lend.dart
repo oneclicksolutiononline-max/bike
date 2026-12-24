@@ -133,7 +133,9 @@ class ShareVehicleButton extends StatelessWidget {
         height: 58,
         padding: const EdgeInsets.symmetric(horizontal: 10),
         decoration: BoxDecoration(
-            color: p.surface, borderRadius: BorderRadius.circular(29)),
+            color: p.surface,
+            border: Border.all(color: p.separator),
+            borderRadius: BorderRadius.circular(29)),
         child: MediaQuery.withClampedTextScaling(
           maxScaleFactor: 1.2,
           child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [

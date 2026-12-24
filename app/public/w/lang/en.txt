@@ -2063,7 +2063,7 @@ I do not agree, sign me out
 My Bike is for people of 18 or older.
 Android then asks for location "all the time" and for physical activity. GPS runs only while you are on the way, and a notification always shows it.
 This approval is not known. Update My Bike.
-You decide: every permission is asked for in plain words, kept as your digital approval, and taken back with one tap
+You decide: every permission in plain words, and taken back with one tap
 Everything you agreed to stands here, with the day. Read it, take it back, or save it as a PDF.
 Approvals
 Given and taken back by this person. Nothing was changed later.
@@ -2090,3 +2090,4 @@ Your choice
 Without one of these only that thing does not work. My Bike asks again when you use it.
 Open My Bike
 My Bike closes until you allow it again. Your records stay.
+Home looks calmer, with a silver map

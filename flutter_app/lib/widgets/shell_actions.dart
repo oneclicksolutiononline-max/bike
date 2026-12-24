@@ -1,5 +1,6 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import '../theme.dart';
 import 'motion.dart';
 
 /// What every page of the tabs can reach: Sufi, search and the person.
@@ -51,6 +52,29 @@ class SufiOrb extends StatelessWidget {
       );
 }
 
+/// The round ground under every button at the top of a page.
+class HeadCircle extends StatelessWidget {
+  final double size;
+  final Widget child;
+  const HeadCircle({super.key, this.size = 44, required this.child});
+
+  static BoxBorder edge(BikePalette p) => Border.all(
+      color: p.isDark ? const Color(0x24FFFFFF) : const Color(0xFFDCDFE3));
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return Container(
+        width: size,
+        height: size,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(color: p.glass, shape: BoxShape.circle),
+        foregroundDecoration:
+            BoxDecoration(shape: BoxShape.circle, border: edge(p)),
+        child: child);
+  }
+}
+
 /// Opens Sufi. Shown at the top of every page.
 class SufiButton extends StatelessWidget {
   final double size;
@@ -61,6 +85,11 @@ class SufiButton extends StatelessWidget {
     final shell = ShellActions.maybeOf(context);
     if (shell == null) return const SizedBox();
     return Pressable(
-        label: 'Ask Sufi', onTap: shell.askSufi, child: SufiOrb(size: size));
+        label: 'Ask Sufi',
+        onTap: shell.askSufi,
+        child: HeadCircle(
+            size: size,
+            child: Icon(CupertinoIcons.sparkles,
+                size: size * .5, color: BikeColors.primary)));
   }
 }

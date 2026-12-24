@@ -13,7 +13,8 @@ class WhatsNew {
   static const seenKey = 'mb_guide_seen';
 
   static const lines = [
-    'You decide: every permission is asked for in plain words, kept as your digital approval, and taken back with one tap',
+    'You decide: every permission in plain words, and taken back with one tap',
+    'Home looks calmer, with a silver map',
     'Something wrong or missing? Write to My Bike and get the answer in the app',
     'A backup every week by itself, kept on your phone',
     'What is kept, who gets it and how you delete it: read it under Privacy and terms',

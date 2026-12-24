@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show ImageFilter;
 import 'package:flutter/cupertino.dart' hide Text;
 import 'package:flutter/material.dart' hide Text;
 import 'package:flutter/services.dart';
@@ -306,14 +307,16 @@ class _HomeTabState extends State<HomeTab> {
   Widget _round(
           BuildContext context, IconData icon, String label, VoidCallback go) =>
       Material(
-        color: context.palette.glass,
+        color: Colors.transparent,
         shape: const CircleBorder(),
         clipBehavior: Clip.antiAlias,
-        child: IconButton(
-            tooltip: tr(label),
-            constraints: const BoxConstraints.tightFor(width: 44, height: 44),
-            onPressed: go,
-            icon: Icon(icon, size: 21, color: context.palette.text)),
+        child: HeadCircle(
+          child: IconButton(
+              tooltip: tr(label),
+              constraints: const BoxConstraints.tightFor(width: 44, height: 44),
+              onPressed: go,
+              icon: Icon(icon, size: 21, color: context.palette.text)),
+        ),
       );
 
   List<Widget> _body(BuildContext context) {
@@ -480,7 +483,7 @@ class _HomeTabState extends State<HomeTab> {
                   child: Pressable(
                     onTap: () => widget.actions.whereTo(context, typing: true),
                     child: Padding(
-                      padding: const EdgeInsets.fromLTRB(18, 18, 8, 18),
+                      padding: const EdgeInsets.fromLTRB(20, 21, 8, 21),
                       child: Row(children: [
                         Icon(CupertinoIcons.search, size: 23, color: p.text),
                         const SizedBox(width: 13),
@@ -502,7 +505,7 @@ class _HomeTabState extends State<HomeTab> {
                     onPressed: () =>
                         widget.actions.whereTo(context, listening: true),
                     icon: Icon(CupertinoIcons.mic, size: 22, color: p.muted)),
-                const SizedBox(width: 6),
+                const SizedBox(width: 9),
               ]),
               DecoratedBox(
                 decoration: BoxDecoration(border: Border(top: line)),
@@ -512,10 +515,18 @@ class _HomeTabState extends State<HomeTab> {
                       children: [
                         Expanded(child: _shortcut('home')),
                         VerticalDivider(
-                            width: 1, thickness: 1, color: p.separator),
+                            width: 1,
+                            thickness: 1,
+                            indent: 15,
+                            endIndent: 15,
+                            color: p.separator),
                         Expanded(child: _shortcut('work')),
                         VerticalDivider(
-                            width: 1, thickness: 1, color: p.separator),
+                            width: 1,
+                            thickness: 1,
+                            indent: 15,
+                            endIndent: 15,
+                            color: p.separator),
                         Expanded(
                             child: _short(
                                 Icons.local_gas_station_outlined,
@@ -580,7 +591,7 @@ class _HomeTabState extends State<HomeTab> {
         label: '$name, $note',
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 11),
+          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 16),
           child: MediaQuery.withClampedTextScaling(
             maxScaleFactor: 1.3,
             child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
@@ -656,8 +667,9 @@ class _HomeTabState extends State<HomeTab> {
         child: Container(
           width: 42,
           height: 42,
-          decoration: BoxDecoration(color: p.text, shape: BoxShape.circle),
-          child: Icon(context.onward, size: 18, color: p.bg),
+          decoration: BoxDecoration(
+              color: p.tint(BikeColors.primary), shape: BoxShape.circle),
+          child: Icon(context.onward, size: 18, color: p.accent),
         ),
       ),
     ]);
@@ -674,6 +686,7 @@ class _HomeTabState extends State<HomeTab> {
                 segments: shown ? _route : const [],
                 here: shown ? null : _here,
                 still: true,
+                silver: true,
                 // The way stays clear of the button.
                 padding: const EdgeInsets.only(top: 48)),
             const PositionedDirectional(
@@ -745,8 +758,9 @@ class _HomeTabState extends State<HomeTab> {
         width: 44,
         height: 44,
         decoration: BoxDecoration(
-            color: color, borderRadius: BorderRadius.circular(14)),
-        child: Icon(icon, size: 22, color: Colors.white),
+            color: context.palette.tint(color),
+            borderRadius: BorderRadius.circular(14)),
+        child: Icon(icon, size: 22, color: color),
       );
 
   Widget _dueLine(BuildContext context, List<Map> line) => IntrinsicHeight(
@@ -764,11 +778,7 @@ class _HomeTabState extends State<HomeTab> {
     final doc = a['kind'] == 'document';
     final sign = a['kind'] == 'budget' || a['kind'] == 'mileage';
     final late = a['severity'] == 'error';
-    final color = late
-        ? BikeColors.danger
-        : doc
-            ? const Color(0xFF2F6F8F)
-            : const Color(0xFFE04710);
+    final color = late ? const Color(0xFFE5452F) : BikeColors.primary;
     final budget = (a['budget_paise'] as num?) ?? 0;
     final life = budget > 0
         ? 1 - ((a['used_paise'] as num?) ?? 0) / budget
@@ -777,8 +787,8 @@ class _HomeTabState extends State<HomeTab> {
         sign
             ? signIcon(a['kind'])
             : doc
-                ? CupertinoIcons.doc_fill
-                : CupertinoIcons.wrench_fill,
+                ? CupertinoIcons.doc_text
+                : CupertinoIcons.wrench,
         color);
     final words =
         Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -819,14 +829,21 @@ class _HomeTabState extends State<HomeTab> {
         if (life != null) ...[
           GrowBar(
               fraction: (1 - life).clamp(0.04, 1.0),
-              height: 7,
+              height: 5,
               color: color,
               track: p.track),
           const SizedBox(height: 12),
         ],
         OutlinedButton(
+          // Slim to look at, and as large as before to touch.
           style: OutlinedButton.styleFrom(
-              minimumSize: const Size(64, 44),
+              minimumSize: const Size(64, 36),
+              tapTargetSize: MaterialTapTargetSize.padded,
+              backgroundColor: Colors.transparent,
+              side: BorderSide(
+                  color: p.isDark
+                      ? const Color(0xFF3A3E45)
+                      : const Color(0xFFD3D7DC)),
               padding: const EdgeInsets.symmetric(horizontal: 8)),
           onPressed: () => sign
               ? openSign(context, store, a)
@@ -854,7 +871,11 @@ class _HomeTabState extends State<HomeTab> {
     final rows = [
       ('Earned', n('income_paise'), p.success),
       ('Petrol', n('fuel_paise'), BikeColors.primary),
-      ('Service', n('maint_paise'), const Color(0xFF2F8FB3)),
+      (
+        'Service',
+        n('maint_paise'),
+        p.isDark ? const Color(0xFFC9CCD2) : const Color(0xFF3A3D43)
+      ),
       if (n('other_paise') > 0) ('Other', n('other_paise'), BikeColors.gray),
     ];
     final most = rows.map((r) => r.$2).fold<num>(1, (a, b) => a > b ? a : b);
@@ -871,28 +892,29 @@ class _HomeTabState extends State<HomeTab> {
         Pressable(
           onTap: () => widget.goTo(2),
           child: Column(children: [
-            Row(children: [
-              Expanded(
-                child: Text('Spent',
-                    style: TextStyle(fontSize: Type.body, color: p.muted)),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: Text('Spent',
+                  style: TextStyle(fontSize: Type.small, color: p.muted)),
+            ),
+            const SizedBox(height: 1),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: CountText(Fmt.rsWhole(spent),
+                    key: ValueKey(_soFar),
+                    style: const TextStyle(
+                        fontSize: Type.display,
+                        height: 1.15,
+                        letterSpacing: -1.1,
+                        fontWeight: FontWeight.w700)),
               ),
-              Flexible(
-                flex: 2,
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: CountText(Fmt.rsWhole(spent),
-                      key: ValueKey(_soFar),
-                      style: const TextStyle(
-                          fontSize: Type.title,
-                          letterSpacing: -1.1,
-                          fontWeight: FontWeight.w700)),
-                ),
-              ),
-            ]),
+            ),
             const SizedBox(height: 6),
             for (final (name, paise, color) in rows)
               Padding(
-                padding: const EdgeInsets.only(top: 9),
+                padding: const EdgeInsets.only(top: 11),
                 child: Row(children: [
                   SizedBox(
                       width: 66,
@@ -905,9 +927,9 @@ class _HomeTabState extends State<HomeTab> {
                   Expanded(
                     child: GrowBar(
                         fraction: paise / most,
-                        height: 20,
-                        radius: 7,
-                        color: color),
+                        height: 6,
+                        color: color,
+                        track: p.isDark ? p.track : const Color(0xFFECEEF0)),
                   ),
                   SizedBox(
                     width: 92,
@@ -1033,17 +1055,27 @@ class _Heading extends StatelessWidget {
             value: p.isDark || light
                 ? SystemUiOverlayStyle.light
                 : SystemUiOverlayStyle.dark,
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 180),
-              padding: EdgeInsets.fromLTRB(
-                  12, MediaQuery.paddingOf(context).top, 12, 0),
-              decoration: BoxDecoration(
-                  color: p.bg.withValues(alpha: over ? 1 : 0),
-                  border: Border(
-                      bottom: BorderSide(
-                          color: p.separator.withValues(alpha: over ? 1 : 0)))),
-              child:
-                  light ? Theme(data: BikeTheme.dark(), child: child!) : child,
+            // Frosted glass: what passes under it is felt, not read.
+            child: ClipRect(
+              child: BackdropFilter(
+                enabled: over,
+                filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 180),
+                  padding: EdgeInsets.fromLTRB(
+                      12, MediaQuery.paddingOf(context).top, 12, 0),
+                  decoration: BoxDecoration(
+                      color: (p.isDark ? p.bg : Colors.white)
+                          .withValues(alpha: over ? .78 : 0),
+                      border: Border(
+                          bottom: BorderSide(
+                              color: p.separator
+                                  .withValues(alpha: over ? .8 : 0)))),
+                  child: light
+                      ? Theme(data: BikeTheme.dark(), child: child!)
+                      : child,
+                ),
+              ),
             ),
           );
         },

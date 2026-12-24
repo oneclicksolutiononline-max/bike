@@ -448,7 +448,7 @@ class UsualCard extends StatelessWidget {
       onTap: onTap,
       child: Panel(
         margin: EdgeInsets.zero,
-        color: p.isDark ? const Color(0xFF1C2530) : const Color(0xFF14202B),
+        color: p.isDark ? const Color(0xFF24262A) : const Color(0xFF1B1D21),
         child: Row(children: [
           Container(
             width: 46,

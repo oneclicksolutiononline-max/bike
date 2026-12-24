@@ -71,10 +71,34 @@ class _SlideActionState extends State<SlideAction>
                 height: _height,
                 clipBehavior: Clip.antiAlias,
                 decoration: BoxDecoration(
-                    color: BikeColors.primary,
+                    gradient: const LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          Color(0xFFFF7A47),
+                          BikeColors.primary,
+                          Color(0xFFF74E12)
+                        ]),
                     borderRadius: BorderRadius.circular(_height / 2)),
                 child: Stack(
                   children: [
+                    // Light from above on its upper edge.
+                    Positioned(
+                      left: 3,
+                      right: 3,
+                      top: 2,
+                      height: _height * .46,
+                      child: DecoratedBox(
+                          decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(_height / 2),
+                              gradient: const LinearGradient(
+                                  begin: Alignment.topCenter,
+                                  end: Alignment.bottomCenter,
+                                  colors: [
+                                    Color(0x4DFFFFFF),
+                                    Color(0x00FFFFFF)
+                                  ]))),
+                    ),
                     if (_shine.isAnimating)
                       Positioned(
                         left: -110 + (box.maxWidth + 110) * _shine.value,
@@ -113,7 +137,14 @@ class _SlideActionState extends State<SlideAction>
                         width: _height - _inset * 2,
                         height: _height - _inset * 2,
                         decoration: const BoxDecoration(
-                            color: Colors.white, shape: BoxShape.circle),
+                            color: Colors.white,
+                            shape: BoxShape.circle,
+                            boxShadow: [
+                              BoxShadow(
+                                  color: Color(0x33401000),
+                                  blurRadius: 8,
+                                  offset: Offset(0, 2))
+                            ]),
                         child: const Icon(CupertinoIcons.chevron_right_2,
                             color: BikeColors.primary, size: 26),
                       ),

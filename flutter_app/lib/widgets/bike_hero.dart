@@ -102,35 +102,23 @@ class BikeHero extends StatelessWidget {
         id: 'home_range',
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           if (fuelFraction != null)
-            DecoratedBox(
-              decoration: BoxDecoration(boxShadow: [
-                if (p.isDark)
-                  const BoxShadow(
-                      color: Color(0x66FF5A1F),
-                      blurRadius: 16,
-                      spreadRadius: -4)
-              ]),
-              child: GrowBar(
-                  fraction: fuelFraction!,
-                  height: 9,
-                  track: p.track,
-                  gradient: const LinearGradient(
-                      colors: [Color(0xFFFF9D3F), BikeColors.primary])),
-            )
+            _FuelLine(fraction: fuelFraction!, track: p.track)
           else
             Container(
                 height: 3,
                 decoration: BoxDecoration(
                     color: p.track, borderRadius: BorderRadius.circular(2))),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
           DefaultTextStyle.merge(
             style: TextStyle(fontSize: Type.label, color: p.muted),
             child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
+                  // Its edges are those of the line above.
                   Flexible(
                     child: FittedBox(
                         fit: BoxFit.scaleDown,
+                        alignment: AlignmentDirectional.centerStart,
                         child: Text.rich(TextSpan(children: [
                           if (withRange && rangeKm != null) ...[
                             TextSpan(
@@ -152,6 +140,7 @@ class BikeHero extends StatelessWidget {
                     Flexible(
                         child: FittedBox(
                             fit: BoxFit.scaleDown,
+                            alignment: AlignmentDirectional.centerEnd,
                             child: Text.rich(TextSpan(children: [
                               TextSpan(
                                   text: Fmt.rsWhole(odoM! / 10)
@@ -186,7 +175,7 @@ class BikeHero extends StatelessWidget {
         gradient: LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
-            colors: [Color(0xFFF8F9FA), Color(0xFFE1E5E9)]),
+            colors: [Colors.white, Color(0xFFF1F2F4)]),
         borderRadius: BorderRadius.vertical(bottom: Radius.circular(30)),
       ),
       padding: EdgeInsets.fromLTRB(12, top, 12, 12),
@@ -202,27 +191,36 @@ class BikeHero extends StatelessWidget {
               right: 4 * k,
               height: 178 * k,
               child: MediaQuery.withNoTextScaling(
-                  child: FittedBox(child: _number(200, BikeColors.primary))),
+                  child: FittedBox(
+                      child: ShaderMask(
+                          blendMode: BlendMode.srcIn,
+                          shaderCallback: (r) => const LinearGradient(
+                                  begin: Alignment.topCenter,
+                                  end: Alignment.bottomCenter,
+                                  colors: [
+                                    Color(0xFFF23C00),
+                                    BikeColors.primary,
+                                    Color(0xFFFFC7AB)
+                                  ],
+                                  stops: [
+                                    .08,
+                                    .42,
+                                    .95
+                                  ]).createShader(r),
+                          child: _number(200, Colors.white)))),
             ),
             Positioned(
               left: 2 * k,
               right: 2 * k,
-              bottom: -4 * k,
+              bottom: 9 * k,
               child: RollIn(
-                child: _tap(Stack(alignment: Alignment.bottomCenter, children: [
-                  // Shadow of the tyres on the floor.
-                  Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 34 * k),
-                    child: Container(
-                      height: 12 * k,
-                      decoration: const BoxDecoration(boxShadow: [
-                        BoxShadow(
-                            color: Color(0x4D14181E),
-                            blurRadius: 16,
-                            spreadRadius: -2)
-                      ], borderRadius: BorderRadius.all(Radius.circular(20))),
-                    ),
-                  ),
+                child: _tap(Stack(clipBehavior: Clip.none, children: [
+                  Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: -13 * k,
+                      height: 34 * k,
+                      child: const CustomPaint(painter: _GroundShadow())),
                   Image.asset('assets/bike/bike.webp',
                       width: double.infinity,
                       fit: BoxFit.fitWidth,
@@ -392,6 +390,106 @@ class BikeHero extends StatelessWidget {
       ),
     );
   }
+}
+
+/// What the bike throws on the studio's floor: one wide soft ellipse, and a
+/// darker one right under each tyre.
+class _GroundShadow extends CustomPainter {
+  const _GroundShadow();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    void ellipse(double x, double y, double rx, double ry, double dark) {
+      final r = Rect.fromCircle(center: Offset.zero, radius: 1);
+      canvas
+        ..save()
+        ..translate(size.width * x, size.height * y)
+        ..scale(size.width * rx, size.height * ry)
+        ..drawOval(
+            r,
+            Paint()
+              ..shader = RadialGradient(colors: [
+                Color.fromRGBO(20, 22, 26, dark),
+                Color.fromRGBO(20, 22, 26, dark * .55),
+                const Color.fromRGBO(20, 22, 26, 0)
+              ], stops: const [
+                0,
+                .45,
+                1
+              ]).createShader(r))
+        ..restore();
+    }
+
+    ellipse(.515, .62, .5, .4, .34);
+    // Where the wheels of the picture stand.
+    for (final x in const [.186, .842]) {
+      ellipse(x, .58, .13, .2, .75);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_GroundShadow old) => false;
+}
+
+/// The petrol as a thin line with a light at its end.
+class _FuelLine extends StatelessWidget {
+  final double fraction;
+  final Color track;
+  const _FuelLine({required this.fraction, required this.track});
+
+  static const _tip = 11.0;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+        height: 14,
+        child: LayoutBuilder(
+          builder: (context, box) => TweenAnimationBuilder<double>(
+            tween: Tween(
+                begin: stillness(context) ? null : 0,
+                end: fraction.clamp(0.0, 1.0)),
+            duration: const Duration(milliseconds: 1000),
+            curve: Curves.easeOutCubic,
+            builder: (_, v, __) {
+              final end = _tip + (box.maxWidth - _tip) * v;
+              return Stack(alignment: Alignment.center, children: [
+                Container(
+                    height: 4,
+                    decoration: BoxDecoration(
+                        color: track, borderRadius: BorderRadius.circular(2))),
+                PositionedDirectional(
+                  start: 0,
+                  width: end - _tip / 2,
+                  height: 4,
+                  child: DecoratedBox(
+                      decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(2),
+                          gradient: const LinearGradient(colors: [
+                            Color(0xFFFFB37F),
+                            BikeColors.primary
+                          ]))),
+                ),
+                PositionedDirectional(
+                  start: end - _tip,
+                  width: _tip,
+                  height: _tip,
+                  child: Container(
+                    decoration: BoxDecoration(
+                        color: BikeColors.primary,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: Colors.white, width: 2.5),
+                        boxShadow: const [
+                          BoxShadow(
+                              color: Color(0x8CFF5A1F),
+                              blurRadius: 9,
+                              spreadRadius: 1.5)
+                        ]),
+                  ),
+                ),
+              ]);
+            },
+          ),
+        ),
+      );
 }
 
 /// Rides in from the left and stops.

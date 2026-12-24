@@ -109,6 +109,8 @@ class JourneyService : Service(), LocationListener {
             place = (getSystemService(Context.LOCATION_SERVICE) as LocationManager).also {
                 it.requestLocationUpdates(LocationManager.GPS_PROVIDER, EVERY_MS, 0f, this, Looper.getMainLooper())
             }
+        } catch (_: SecurityException) {
+            finish(keep = false)
         } catch (_: Exception) {
             finish(keep = false)
         }

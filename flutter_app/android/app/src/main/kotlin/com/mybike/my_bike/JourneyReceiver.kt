@@ -48,6 +48,9 @@ class JourneyReceiver : BroadcastReceiver() {
             try {
                 ActivityRecognition.getClient(c).requestActivityTransitionUpdates(ActivityTransitionRequest(moves), pending(c))
                     .addOnSuccessListener { done(true) }.addOnFailureListener { done(false) }
+            } catch (_: SecurityException) {
+                // The permission was taken back in the settings of the phone.
+                done(false)
             } catch (_: Exception) {
                 done(false)
             }
@@ -56,6 +59,8 @@ class JourneyReceiver : BroadcastReceiver() {
         fun stop(c: Context) {
             try {
                 ActivityRecognition.getClient(c).removeActivityTransitionUpdates(pending(c))
+            } catch (_: SecurityException) {
+                // Without the permission nothing is told any more either.
             } catch (_: Exception) {
             }
         }

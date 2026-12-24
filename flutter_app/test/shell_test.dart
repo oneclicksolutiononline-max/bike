@@ -513,6 +513,21 @@ void main() {
     app.gps.dispose();
   });
 
+  testWidgets('Reports say what work really left and when it pays best',
+      (t) async {
+    await _open(t);
+    await _tapTab(t, 'Reports');
+    Finder on(String text) => find.text(text);
+    await t.scrollUntilVisible(on('Pays best for you'), 200,
+        scrollable: find.byType(Scrollable).hitTestable().first);
+    expect(on('₹10,241'), findsOneWidget);
+    expect(on('₹189 an hour'), findsOneWidget);
+    expect(on('Evening, 4 to 9'), findsOneWidget);
+    expect(on('Afternoon, 11 to 4'), findsNothing, reason: 'too few trips');
+    expect(find.textContaining('On 2 days no work trip'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
+
   testWidgets('a forgotten trip needs only its kilometres', (t) async {
     final app = await _open(t);
     await t.tap(find.text('Forgot to start?'));

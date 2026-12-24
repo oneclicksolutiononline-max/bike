@@ -170,7 +170,8 @@ const ANSWERS = [
   [/^\/api\/reports$/, (b, q, today) => {
     const [from, to] = reportDates(q, today);
     return [...over(b, ["rides", "bills", "expenses", "jobs", "income"], monthsBetween(from, to)),
-      ...over(b, ["bikes", "readings", "fuel", "documents", "services"]), DAY];
+      // The wear of the bike comes from all its bills and trips.
+      ...over(b, ["bikes", "readings", "fuel", "documents", "services", "bills", "rides"]), DAY];
   }],
   [/^\/api\/documents$/, (b) => [...over(b, ["documents"]), DAY]],
   [/^\/api\/services$/, (b) => [...over(b, ["services", "bikes", "readings", "moves"]), DAY]],

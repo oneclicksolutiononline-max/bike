@@ -1703,3 +1703,19 @@ Spark plug and engine oil
 At the garage, with the next service
 Much city traffic, a passenger or a different pump can also be the reason. If the next tank is as low, go to the garage.
 Say where the bike is.
+What your work really left
+On 1 day no work trip was recorded. Its petrol is not taken off.
+On {#} days no work trip was recorded. Their petrol is not taken off.
+Real profit
+an hour
+a km
+Petrol on work trips
+Wear of the bike
+From what service has cost so far
+Toll, parking and other
+Morning, 5 to 11
+Afternoon, 11 to 4
+Evening, 4 to 9
+Night, 9 to 5
+Pays best for you
+{} an hour

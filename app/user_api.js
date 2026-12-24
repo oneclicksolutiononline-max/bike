@@ -1,6 +1,7 @@
 // My Bike: everything a signed-in person can do with their own data.
 // Runs inside that person's own database (see user_data.js).
 
+import { workProfit } from "./profit.js";
 import { ALERT_DEPS, DAY, monthsBetween, reportDates } from "./sync.js";
 import { handleSufi } from "./sufi.js";
 import { countClaude } from "./usage.js";
@@ -4042,6 +4043,11 @@ async function respond(request, env, strict = false) {
         }
         const daily = Object.values(dailyMap).sort((a, b) => a.date.localeCompare(b.date));
 
+        // Wear of the bike per kilometre, once there is enough to tell it from.
+        const life = bikeId ? (await getLifetime(env, bikeId)).lifetime : null;
+        const upkeep = life && life.distance_m >= 500000 ? life.maint_paise / (life.distance_m / 1000) : 0;
+        const work = workProfit({ rides, jobs, income: incomeRows, upkeep });
+
         let fuelAnalytics = null;
         if (bikeId) {
           const bike = await env.DB.prepare("SELECT * FROM bikes WHERE id = ?").bind(bikeId).first();
@@ -4085,6 +4091,7 @@ async function respond(request, env, strict = false) {
             total_spend_paise: totalSpendPaise,
             cost_per_km_rs: costPerKm,
           },
+          work,
           daily,
           rides,
           jobs,

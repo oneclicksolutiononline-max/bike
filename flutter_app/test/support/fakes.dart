@@ -581,6 +581,22 @@ class FakeApi extends BikeApi {
       return {
         'from': '$month-01',
         'to': '$month-28',
+        'work': {
+          'received_paise': 1188000,
+          'costs_paise': 4000,
+          'petrol_paise': 116100,
+          'wear_paise': 43800,
+          'real_paise': 1024100,
+          'per_km_paise': 1684,
+          'per_hour_paise': 14600,
+          'slots': [
+            {'slot': 'morning', 'trips': 9, 'per_hour_paise': 12800},
+            {'slot': 'afternoon', 'trips': 2, 'per_hour_paise': null},
+            {'slot': 'evening', 'trips': 14, 'per_hour_paise': 18900},
+          ],
+          'best_slot': 'evening',
+          'days_without_trip': 2,
+        },
         'summary': {
           'total_distance_m': 912400,
           'personal_distance_m': 304100,

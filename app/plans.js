@@ -129,7 +129,7 @@ export function featureFor(path, method) {
   if (method !== "POST") return /^\/api\/(places\/(search|suggest|pick)|geocode)$/.test(path) ? "routes" : path === "/api/backup/export" ? "backup" : null;
   if (/^\/api\/rides\/[^/]+\/expenses$/.test(path)) return "expenses";
   return { "/api/bikes": "bikes", "/api/fuel": "fuel", "/api/expenses": "expenses", "/api/income": "income", "/api/maintenance": "maintenance",
-    "/api/services": "reminders", "/api/rides/start": "gps", "/api/rides/add": "gps", "/api/shares": "gps", "/api/routes/compute": "routes", "/api/sufi/ask": "sufi",
+    "/api/services": "reminders", "/api/rides/start": "gps", "/api/rides/add": "gps", "/api/journeys": "gps", "/api/shares": "gps", "/api/routes/compute": "routes", "/api/sufi/ask": "sufi",
     "/api/ai/parse-voice": "voice", "/api/ai/analyze": "analytics", "/api/media/upload": "storage" }[path] ?? null;
 }
 /** Services that cost money for every use, so that a spending limit can stop them. */

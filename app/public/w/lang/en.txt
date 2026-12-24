@@ -1719,3 +1719,63 @@ Evening, 4 to 9
 Night, 9 to 5
 Pays best for you
 {} an hour
+My bike
+Auto
+Bus
+Train
+Taxi
+Other vehicle
+On foot
+How much did you pay?
+Saved as a trip of your bike
+Saved in your travel history
+Fare
+How did you go?
+{} more after this
+Not a journey
+Travel history
+Bike, auto, bus: your whole day
+Follow your journeys?
+My Bike notices when you travel, also while it is closed, and asks afterwards how you went. GPS runs only while you are on the way, and a notification always shows it. Only you see your history, and you can delete any of it. Android will ask for location "all the time" and for physical activity.
+My Bike follows your journeys now
+This trip belongs to another vehicle. Switch to it to open the trip.
+Add a journey
+Edit the journey
+Delete the whole history?
+All journeys without your bike are deleted, of every month. Trips of your bike stay. This cannot be undone.
+History deleted
+The way is kept for 60 days. After that one line stays for each journey: the day, from, to, how you went and what it cost.
+Follow my journeys
+Asks you after each one
+Off. Nothing is followed.
+Not today
+Goes on by itself tomorrow
+This phone stopped My Bike
+Allow it to run without battery limits, otherwise journeys are missed.
+No journeys this month
+Switch it on above, or add one yourself with the plus.
+Fares paid
+Petrol of your bike
+Delete the whole history
+Delete this journey?
+It is taken out of your history for good.
+Delete this journey
+Journey
+Location is not allowed for My Bike.
+My Bike may not notice when you move.
+Choose "Allow all the time" for location, otherwise nothing is followed while My Bike is closed.
+This phone cannot notice journeys by itself.
+Following this journey
+My Bike asks afterwards how you went.
+I am there
+Choose how you went.
+Check the time.
+Choose a day.
+This journey is no longer there.
+Travel history: My Bike notices a journey and asks how you went, bike or auto, and what you paid. You switch it on yourself
+After a trip it keeps where your bike stands and leads you back to it
+PUC, insurance and service are reminded of while My Bike is closed too
+A petrol budget for the month, and a word when the mileage drops
+Reports show what your work really left, and the hours that pay best
+Enter what petrol may cost in a month. My Bike tells you before it is used up.
+Bike, auto, bus: your whole day in one list. Open it and switch on "Follow my journeys". It is off until you do.

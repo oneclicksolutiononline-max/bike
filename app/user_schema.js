@@ -46,5 +46,8 @@ export const USER_SCHEMA = [
   "CREATE INDEX IF NOT EXISTS idx_ai_usage_month ON ai_usage_logs(month, feature)",
   "CREATE TABLE IF NOT EXISTS income_entries ( id TEXT PRIMARY KEY, bike_id TEXT NOT NULL, owner_id TEXT NOT NULL DEFAULT 'owner', client_id TEXT, ride_id TEXT, source TEXT NOT NULL, amount_paise INTEGER NOT NULL, business_date TEXT NOT NULL, received_at TEXT NOT NULL, payment_mode TEXT DEFAULT 'UPI', photo_key TEXT, note TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, FOREIGN KEY (bike_id) REFERENCES bikes(id) ON DELETE CASCADE )",
   "CREATE INDEX IF NOT EXISTS idx_income_bike_date ON income_entries(bike_id, business_date)",
-  "CREATE UNIQUE INDEX IF NOT EXISTS idx_income_client_id ON income_entries(client_id) WHERE client_id IS NOT NULL"
+  "CREATE UNIQUE INDEX IF NOT EXISTS idx_income_client_id ON income_entries(client_id) WHERE client_id IS NOT NULL",
+  "CREATE TABLE IF NOT EXISTS journeys ( id TEXT PRIMARY KEY, owner_id TEXT NOT NULL DEFAULT 'owner', client_id TEXT, bike_id TEXT, ride_id TEXT, business_date TEXT NOT NULL, start_at TEXT NOT NULL, end_at TEXT NOT NULL, start_place TEXT, end_place TEXT, start_lat REAL, start_lng REAL, end_lat REAL, end_lng REAL, distance_m INTEGER NOT NULL, moving_sec INTEGER, track_polyline TEXT, mode TEXT NOT NULL DEFAULT 'ask', fare_paise INTEGER, note TEXT, thinned_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL )",
+  "CREATE INDEX IF NOT EXISTS idx_journeys_date ON journeys(business_date, start_at)",
+  "CREATE UNIQUE INDEX IF NOT EXISTS idx_journeys_client_id ON journeys(client_id) WHERE client_id IS NOT NULL"
 ];

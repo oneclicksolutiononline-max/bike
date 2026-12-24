@@ -7,6 +7,7 @@ import '../state/bike_store.dart';
 import '../theme.dart';
 import '../utils.dart';
 import '../widgets/ios_ui.dart';
+import 'journeys.dart';
 import 'parked.dart';
 import 'signs.dart';
 import 'garage_screens.dart';
@@ -115,6 +116,13 @@ class _SearchScreenState extends State<SearchScreen> {
       title: 'Petrol budget',
       words: 'limit month spend kharcha',
       open: (c) => openBudget(c, store)
+    ),
+    (
+      icon: Icons.commute_rounded,
+      title: 'Travel history',
+      words: 'journey auto bus train taxi fare day pravas',
+      open: (c) => pushPage(c, 'Travel history',
+          JourneysScreen(store: store, journeys: store.journeys))
     ),
     (
       icon: Icons.local_parking_rounded,

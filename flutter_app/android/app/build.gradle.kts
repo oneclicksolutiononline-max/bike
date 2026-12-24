@@ -120,5 +120,7 @@ flutter {
 dependencies {
     // The Navigation SDK needs the nio edition.
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
+    // The phone's motion sensing, for the travel history. The version the location plugin brings.
+    implementation("com.google.android.gms:play-services-location:21.2.0")
     testImplementation("junit:junit:4.13.2")
 }

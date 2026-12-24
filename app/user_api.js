@@ -1,6 +1,7 @@
 // My Bike: everything a signed-in person can do with their own data.
 // Runs inside that person's own database (see user_data.js).
 
+import { handleJourneys, openJourneys, settleByTrip, thinJourneys } from "./journeys.js";
 import { workProfit } from "./profit.js";
 import { ALERT_DEPS, DAY, monthsBetween, reportDates } from "./sync.js";
 import { handleSufi } from "./sufi.js";
@@ -181,7 +182,7 @@ export function getCookie(request, name) {
 
 /** In an order in which every record finds what it belongs to. */
 const BACKUP_TABLES = ["bikes", "readings", "rides", "ride_jobs", "ride_expenses", "income_entries", "fuel_logs", "vendors", "items",
-  "maintenance_bills", "maintenance_items", "documents", "service_schedules", "saved_places", "audit_logs", "media_files", "route_traces"];
+  "maintenance_bills", "maintenance_items", "documents", "service_schedules", "saved_places", "journeys", "audit_logs", "media_files", "route_traces"];
 
 // ---------- One entry is saved once ----------
 // Requests that only change this person's records. They run as one transaction together with
@@ -197,7 +198,7 @@ export function parkedAt(bike, last) {
   return { lat: last.end_lat, lng: last.end_lng, at: ended, place: last.end_place || null, note: null, by: "trip" };
 }
 
-const LEDGER = /^\/api\/(bikes|fuel|income|expenses|maintenance|documents|services|vendors|items|places|backup\/restore|rides\/(start|add)|rides\/[^/]+\/(close|stop|jobs|expenses|correct|sync-summary))(\/|$)/;
+const LEDGER = /^\/api\/(bikes|fuel|income|expenses|maintenance|documents|services|vendors|items|places|journeys|backup\/restore|rides\/(start|add)|rides\/[^/]+\/(close|stop|jobs|expenses|correct|sync-summary))(\/|$)/;
 
 class Refused extends Error {
   constructor(response) {
@@ -993,6 +994,59 @@ async function buildUpcoming(env) {
     }
   }
   return out.sort((a, b) => a.date.localeCompare(b.date)).slice(0, 40);
+}
+
+/** A trip that nobody started. With `track`, a journey the phone followed by itself, it has its time and way too. */
+async function addRide(env, body, track = null) {
+  const bike = body.bike_id ? await env.DB.prepare("SELECT * FROM bikes WHERE id = ?").bind(body.bike_id).first() : null;
+  if (!bike) return { error: "Bike not found.", status: 404 };
+  const m = kmToM(body.distance_km);
+  if (!(m >= 50 && m <= 3000e3)) return { error: "Enter how many kilometres it was." };
+  const at = body.at ? new Date(body.at) : new Date();
+  if (Number.isNaN(at.getTime()) || at.getTime() > Date.now() + 10 * 60e3 || at.getUTCFullYear() < 2000) return { error: "Choose a day that has been." };
+  const ts = nowIso(), start = at.toISOString(), id = uid("ride");
+  const clientId = body.client_id ? String(body.client_id).trim().slice(0, 100) : null;
+  const text = (v) => String(v ?? "").trim().slice(0, 300) || null;
+  const logs = (await env.DB.prepare("SELECT * FROM fuel_logs WHERE bike_id = ? ORDER BY filled_at DESC").bind(bike.id).all()).results || [];
+  const fa = computeFuelAnalytics(bike, logs, null), rate = rateAt(logs, bike, start);
+  const fuel = computeFuelForDistance(m, fa.active_mileage_kmpl, rate);
+  const latest = await getLatestReading(env, bike.id);
+  const stmts = [env.DB.prepare(`INSERT INTO rides (
+      id, bike_id, owner_id, client_ride_id, business_date, ride_purpose, distance_mode, start_at, start_place, end_place, end_time_known,
+      distance_m, distance_source, track_state, mileage_used_kmpl, fuel_price_used_paise, mileage_basis, est_fuel_ml, est_fuel_cost_paise,
+      status, close_method, stops_json, note, version, created_at, updated_at
+    ) VALUES (?, ?, 'owner', ?, ?, ?, 'gps_only', ?, ?, ?, 0, ?, 'manual_review', 'closed', ?, ?, ?, ?, ?, 'closed', 'added_later', '[]', ?, 1, ?, ?)`).bind(
+    id, bike.id, clientId, toIstDateStr(start), ["personal", "rapido", "other_work"].includes(body.ride_purpose) ? body.ride_purpose : "personal",
+    start, text(body.start_place), text(body.end_place), m, fa.active_mileage_kmpl ?? null, rate, fa.mileage_basis, fuel.est_fuel_ml, fuel.est_fuel_cost_paise,
+    text(body.note), ts, ts)];
+  // It was ridden before the fills that came after it, so those stand that much further on.
+  if (!latest || start >= latest.reading_at) stmts.push(moveFills(env, bike.id, start, m));
+  if (track) stmts.push(env.DB.prepare(`UPDATE rides SET end_at = ?, end_time_known = 1, start_lat = ?, start_lng = ?, end_lat = ?, end_lng = ?, elapsed_sec = ?, moving_sec = ?,
+    track_polyline = ?, gps_distance_m = distance_m, distance_source = 'gps', close_method = 'by_itself' WHERE id = ?`).bind(
+    track.end_at, track.start_lat, track.start_lng, track.end_lat, track.end_lng, Math.round((Date.parse(track.end_at) - Date.parse(track.start_at)) / 1000), track.moving_sec, track.track_polyline, id));
+  await env.DB.batch(stmts);
+  const ride = await env.DB.prepare("SELECT * FROM rides WHERE id = ?").bind(id).first();
+  ride.trip_no = await getTripNo(env, ride);
+  return { ride, distance_m: m };
+}
+
+/** Takes a trip away, with everything that is only about it. */
+async function removeRide(env, ride) {
+  const rideId = ride.id;
+  const chunks = (await env.DB.prepare("SELECT object_key FROM route_traces WHERE ride_id = ?").bind(rideId).all()).results || [];
+  for (const c of chunks) await env.MEDIA.delete(c.object_key);
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM route_traces WHERE ride_id = ?").bind(rideId),
+    env.DB.prepare("DELETE FROM ride_jobs WHERE ride_id = ?").bind(rideId),
+    // Money already spent or received stays; it just no longer belongs to a trip.
+    env.DB.prepare("UPDATE ride_expenses SET ride_id = NULL WHERE ride_id = ?").bind(rideId),
+    env.DB.prepare("UPDATE income_entries SET ride_id = NULL WHERE ride_id = ?").bind(rideId),
+    env.DB.prepare("UPDATE fuel_logs SET ride_id = NULL WHERE ride_id = ?").bind(rideId),
+    ...endingOf(env.DB, rideId, nowIso()),
+    ...(["added_later", "by_itself"].includes(ride.close_method) && await countsNow(env, ride) ? [moveFills(env, ride.bike_id, ride.start_at, -(ride.distance_m || 0))] : []),
+    env.DB.prepare("DELETE FROM rides WHERE id = ?").bind(rideId),
+  ]);
+  await logAudit(env, "ride", rideId, "delete", { ...ride, track_polyline: undefined, planned_polyline: undefined }, null, "Deleted in app");
 }
 
 /** Shorter than this a tank says little about the bike. */
@@ -2229,12 +2283,14 @@ async function respond(request, env, strict = false) {
       // ---------- Dashboard (Home / आज tab) ----------
       if (path === "/api/dashboard" && method === "GET") {
         const today = todayIst();
-        const [bikes, alerts, ai, conflicts, upcoming] = await Promise.all([
+        const [bikes, alerts, ai, conflicts, upcoming, ask] = await Promise.all([
           env.part("bikes", ["*|bikes|*"], async () => (await env.DB.prepare("SELECT * FROM bikes WHERE is_active = 1 ORDER BY created_at ASC").all()).results || []),
           env.part("alerts", ALERT_DEPS, () => buildAlerts(env)),
           env.part("ai", ["-|config|*", "-|integrations|*", DAY], () => getAiQuota(env)),
           env.part("conflicts", ["-|conflicts|*"], async () => (await env.DB.prepare("SELECT COUNT(*) AS cnt FROM sync_conflicts WHERE resolved = 0").first())?.cnt || 0),
           env.part("upcoming", ALERT_DEPS, () => buildUpcoming(env)),
+          env.part("ask", ["-|journeys|*"], () => openJourneys(env)),
+          env.part("thin", [DAY], () => thinJourneys(env, today)),
         ]);
         if (bikes.length === 0) {
           return jsonRes({ ok: true, bikes: [], selected_bike: null, alerts, alert_count: alerts.length, open_conflicts_count: conflicts, ai, today });
@@ -2337,6 +2393,7 @@ async function respond(request, env, strict = false) {
           bike_alerts: bikeAlerts,
           alerts,
           upcoming,
+          ask,
           signs: signsOf(bike, monthFuel.amt, monthPrefix, fuelAnalytics.cycles, today),
           alert_count: alerts.length,
           open_conflicts_count: conflicts,
@@ -2495,34 +2552,16 @@ async function respond(request, env, strict = false) {
 
       // A trip nobody started in the app: only how far it was. Petrol and its cost follow from that.
       if (path === "/api/rides/add" && method === "POST") {
-        const body = await request.json();
-        const bike = body.bike_id ? await env.DB.prepare("SELECT * FROM bikes WHERE id = ?").bind(body.bike_id).first() : null;
-        if (!bike) return errRes("Bike not found.", 404);
-        const m = kmToM(body.distance_km);
-        if (!(m >= 50 && m <= 3000e3)) return errRes("Enter how many kilometres it was.");
-        const at = body.at ? new Date(body.at) : new Date();
-        if (Number.isNaN(at.getTime()) || at.getTime() > Date.now() + 10 * 60e3 || at.getUTCFullYear() < 2000) return errRes("Choose a day that has been.");
-        const ts = nowIso(), start = at.toISOString(), id = uid("ride");
-        const clientId = body.client_id ? String(body.client_id).trim().slice(0, 100) : null;
-        const text = (v) => String(v ?? "").trim().slice(0, 300) || null;
-        const logs = (await env.DB.prepare("SELECT * FROM fuel_logs WHERE bike_id = ? ORDER BY filled_at DESC").bind(bike.id).all()).results || [];
-        const fa = computeFuelAnalytics(bike, logs, null), rate = rateAt(logs, bike, start);
-        const fuel = computeFuelForDistance(m, fa.active_mileage_kmpl, rate);
-        const latest = await getLatestReading(env, bike.id);
-        const stmts = [env.DB.prepare(`INSERT INTO rides (
-            id, bike_id, owner_id, client_ride_id, business_date, ride_purpose, distance_mode, start_at, start_place, end_place, end_time_known,
-            distance_m, distance_source, track_state, mileage_used_kmpl, fuel_price_used_paise, mileage_basis, est_fuel_ml, est_fuel_cost_paise,
-            status, close_method, stops_json, note, version, created_at, updated_at
-          ) VALUES (?, ?, 'owner', ?, ?, ?, 'gps_only', ?, ?, ?, 0, ?, 'manual_review', 'closed', ?, ?, ?, ?, ?, 'closed', 'added_later', '[]', ?, 1, ?, ?)`).bind(
-          id, bike.id, clientId, toIstDateStr(start), ["personal", "rapido", "other_work"].includes(body.ride_purpose) ? body.ride_purpose : "personal",
-          start, text(body.start_place), text(body.end_place), m, fa.active_mileage_kmpl ?? null, rate, fa.mileage_basis, fuel.est_fuel_ml, fuel.est_fuel_cost_paise,
-          text(body.note), ts, ts)];
-        // It was ridden before the fills that came after it, so those stand that much further on.
-        if (!latest || start >= latest.reading_at) stmts.push(moveFills(env, bike.id, start, m));
-        await env.DB.batch(stmts);
-        const ride = await env.DB.prepare("SELECT * FROM rides WHERE id = ?").bind(id).first();
-        ride.trip_no = await getTripNo(env, ride);
-        return jsonRes({ ok: true, ride, distance_m: m }, 201);
+        const made = await addRide(env, await request.json());
+        return made.error ? errRes(made.error, made.status) : jsonRes({ ok: true, ...made }, 201);
+      }
+
+      if (path.startsWith("/api/journeys")) {
+        const answer = await handleJourneys({
+          env, path, method, request, url, today: todayIst(),
+          tools: { json: jsonRes, error: errRes, uid, dayOf: toIstDateStr, addRide: (b, track) => addRide(env, b, track), removeRide: (r) => removeRide(env, r) },
+        });
+        if (answer) return answer;
       }
 
       if (path.match(/^\/api\/rides\/[^/]+$/) && method === "GET") {
@@ -2676,6 +2715,7 @@ async function respond(request, env, strict = false) {
         if (lent) stmts.push(...lent.after);
         await env.DB.batch(stmts);
         const updated = await env.DB.prepare("SELECT * FROM rides WHERE id = ?").bind(rideId).first();
+        await settleByTrip(env, updated);
         updated.trip_no = await getTripNo(env, updated);
         updated.stats = safeJsonParse(updated.stats_json, null);
         updated.usual = await usualFor(env, updated);
@@ -2687,20 +2727,7 @@ async function respond(request, env, strict = false) {
         const rideId = path.split("/")[3];
         const ride = await env.DB.prepare("SELECT * FROM rides WHERE id = ?").bind(rideId).first();
         if (!ride) return jsonRes({ ok: true });
-        const chunks = (await env.DB.prepare("SELECT object_key FROM route_traces WHERE ride_id = ?").bind(rideId).all()).results || [];
-        for (const c of chunks) await env.MEDIA.delete(c.object_key);
-        await env.DB.batch([
-          env.DB.prepare("DELETE FROM route_traces WHERE ride_id = ?").bind(rideId),
-          env.DB.prepare("DELETE FROM ride_jobs WHERE ride_id = ?").bind(rideId),
-          // Money already spent or received stays; it just no longer belongs to a trip.
-          env.DB.prepare("UPDATE ride_expenses SET ride_id = NULL WHERE ride_id = ?").bind(rideId),
-          env.DB.prepare("UPDATE income_entries SET ride_id = NULL WHERE ride_id = ?").bind(rideId),
-          env.DB.prepare("UPDATE fuel_logs SET ride_id = NULL WHERE ride_id = ?").bind(rideId),
-          ...endingOf(env.DB, rideId, nowIso()),
-          ...(ride.close_method === "added_later" && await countsNow(env, ride) ? [moveFills(env, ride.bike_id, ride.start_at, -(ride.distance_m || 0))] : []),
-          env.DB.prepare("DELETE FROM rides WHERE id = ?").bind(rideId),
-        ]);
-        await logAudit(env, "ride", rideId, "delete", { ...ride, track_polyline: undefined, planned_polyline: undefined }, null, "Deleted in app");
+        await removeRide(env, ride);
         return jsonRes({ ok: true });
       }
 

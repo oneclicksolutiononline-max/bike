@@ -9,26 +9,25 @@ import 'guide.dart';
 /// What the guide after an update shows. With a new version that brings
 /// something to show: raise [version] and replace the steps.
 class WhatsNew {
-  static const version = 31200;
+  static const version = 31300;
   static const seenKey = 'mb_guide_seen';
 
   static const lines = [
-    '"Where to?" finds a place from two letters, by voice too, with Home, Work and petrol beside it',
-    'Forgot to start a trip? Enter only the km: petrol and cost are worked out for you',
-    'Share stands beside the slider',
-    'Your page is at the top now: tap your photo beside the alerts',
-    'The heading stays in its place while you scroll',
+    'Travel history: My Bike notices a journey and asks how you went, bike or auto, and what you paid. You switch it on yourself',
+    'After a trip it keeps where your bike stands and leads you back to it',
+    'PUC, insurance and service are reminded of while My Bike is closed too',
+    'A petrol budget for the month, and a word when the mileage drops',
+    'Reports show what your work really left, and the hours that pay best',
   ];
   static const adminLines = ['Admin: also on the computer, as My Bike Studio'];
 
   static List<GuideStep> steps({required bool admin}) => [
-        const GuideStep('home_forgot', 'Forgot to start?',
-            'Rode without starting the trip? Tap here and enter the km. Petrol and cost are worked out, and you can add a remark.',
+        const GuideStep('home_budget', 'Petrol budget',
+            'Enter what petrol may cost in a month. My Bike tells you before it is used up.',
             tab: 0),
-        const GuideStep('home_lend', 'Share vehicle',
-            'Someone takes your bike? Send them a link. They start the trip in My Bike or in their browser, you see it live here, and only you can end it.'),
-        const GuideStep('home_where', 'Where to?',
-            'Type two letters or say the place, and it is found. Home, Work and the nearest petrol are one tap away.'),
+        const GuideStep('trips_history', 'Travel history',
+            'Bike, auto, bus: your whole day in one list. Open it and switch on "Follow my journeys". It is off until you do.',
+            tab: 1),
         const GuideStep('tab_profile', 'Your page',
             'It is up here now. Your details, your bike and all settings are in it, as before. Tap it.',
             tap: true),

@@ -24,6 +24,7 @@ const TRACKED = {
   vendors: ["vendors", "'-'", "''"],
   items: ["items", "'-'", "''"],
   saved_places: ["places", "'-'", "''"],
+  journeys: ["journeys", "'-'", month],
   integrations: ["integrations", "'-'", "''"],
   sync_conflicts: ["conflicts", "'-'", "''"],
   audit_logs: ["audit", "'-'", "''", "X.entity_type = 'ride'"],
@@ -158,7 +159,7 @@ export const ALERT_DEPS = [...over(ANY, ["bikes", "readings", "moves", "document
 
 const ANSWERS = [
   [/^\/api\/dashboard$/, (b) => [
-    ...ALERT_DEPS, ...over(b, ["rides", "fuel", "bills", "expenses", "jobs", "income", "shares"]), ...over("-", ["conflicts", "config", "integrations"]),
+    ...ALERT_DEPS, ...over(b, ["rides", "fuel", "bills", "expenses", "jobs", "income", "shares"]), ...over("-", ["conflicts", "config", "integrations", "journeys"]),
   ]],
   [/^\/api\/alerts$/, () => ALERT_DEPS],
   // With pages it holds trips only; earlier app versions read everything of a month.
@@ -181,6 +182,10 @@ const ANSWERS = [
   [/^\/api\/income\/sources$/, () => over(ANY, ["income"])],
   [/^\/api\/items$/, () => over("-", ["items"])],
   [/^\/api\/vendors$/, () => over("-", ["vendors"])],
+  [/^\/api\/journeys$/, (b, q) => {
+    const m = [isMonth(q.get("month")) ? q.get("month") : ANY];
+    return [...over("-", ["journeys"], m), ...over(ANY, ["rides"], m), ...over(ANY, ["bikes"]), DAY];
+  }],
   [/^\/api\/places$/, () => over("-", ["places"])],
   [/^\/api\/integrations$/, () => [...over("-", ["integrations"]), DAY]],
   [/^\/api\/rides\/[^/]+$/, () => [...over(ANY, ["rides", "jobs", "expenses", "fuel", "traces"]), ...over("-", ["audit"]), DAY]],

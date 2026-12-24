@@ -23,6 +23,7 @@ import 'widgets/ride_map.dart';
 import 'widgets/ios_ui.dart';
 import 'widgets/opening.dart';
 import 'widgets/words.dart';
+import 'services/journeys.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -204,6 +205,7 @@ class _MyBikeNativeAppState extends State<MyBikeNativeApp> {
     await _api.clearSession();
     await _account.clear();
     await NotificationService.forgetReminders();
+    await Journeys.forget();
     await AppLock.reset();
     if (mounted) _to(_Stage.signedOut);
   }

@@ -1,7 +1,7 @@
 name: my_bike
 description: "My Bike — GPS tracking, two-wheeler route comparison, paid ride profit, offline SQLite sync, and verified in-app updates."
 publish_to: "none"
-version: 3.12.0+31200
+version: 3.13.0+31300
 
 environment:
   sdk: ">=3.4.0 <4.0.0"

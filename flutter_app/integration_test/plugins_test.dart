@@ -1,5 +1,6 @@
 // Run on an emulator with the release build: R8 must not have removed anything
 // that a plugin finds by its name.
+import 'package:my_bike/services/journeys.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -104,6 +105,25 @@ void main() {
 
   // check_on_emulator.sh moves the phone, and turns its screen off and on when
   // this says so.
+  testWidgets('a journey is followed, closed and handed over', (t) async {
+    await t.runAsync(() async {
+      const phone = MethodChannel('com.mybike.my_bike/journeys');
+      final state = await phone.invokeMapMethod<String, dynamic>('state');
+      expect([state!['on'], state['may']], [false, true]);
+      await phone.invokeMethod('begin');
+      await Future<void>.delayed(const Duration(seconds: 75));
+      expect((await phone.invokeMapMethod('state'))!['running'], isTrue);
+      await phone.invokeMethod('end');
+      await Future<void>.delayed(const Duration(seconds: 3));
+      final all = await phone.invokeListMethod<String>('finished');
+      final raw = jsonDecode(all!.single) as Map, j = journeyFrom(raw)!;
+      debugPrint('JOURNEY ${j['distance_km']} km');
+      expect(j['distance_km'], inInclusiveRange(.4, 2));
+      await phone.invokeMethod('taken', raw['id']);
+      expect(await phone.invokeListMethod<String>('finished'), isEmpty);
+    });
+  });
+
   testWidgets('a lent vehicle is followed with the screen off', (t) async {
     await t.runAsync(() async {
       final heard = <({DateTime at, Map said})>[];

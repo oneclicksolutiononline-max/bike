@@ -24,7 +24,7 @@ class FakeApi extends BikeApi {
 
   /// Where the server says the bike stands.
   Map<String, dynamic>? parked;
-  List<Map<String, dynamic>> signs = const [];
+  List<Map<String, dynamic>> signs = const [], ask = const [];
   Map<String, dynamic>? openRide;
 
   /// A lent vehicle, as Home and as the live page of it get it.
@@ -338,6 +338,56 @@ class FakeApi extends BikeApi {
         ],
       };
     }
+    if (path.startsWith('/api/journeys?')) {
+      return {
+        'list': [
+          {
+            'kind': 'journey',
+            'id': 'jrn_1',
+            'client_id': 'j1',
+            'mode': 'auto',
+            'business_date': ymd(0),
+            'start_at': '2026-12-23T04:45:00.000Z',
+            'end_at': '2026-12-23T05:10:00.000Z',
+            'start_place': 'Baner',
+            'end_place': 'Shivajinagar',
+            'distance_m': 6200,
+            'fare_paise': 8000,
+          },
+          {
+            'kind': 'ride',
+            'id': 'ride_1',
+            'bike_id': 'bike_1',
+            'bike_name': 'Shine 125',
+            'mode': 'bike',
+            'business_date': ymd(0),
+            'start_at': '2026-12-23T03:10:00.000Z',
+            'end_at': '2026-12-23T03:50:00.000Z',
+            'start_place': 'Home',
+            'end_place': 'Baner',
+            'distance_m': 9100,
+            'est_fuel_cost_paise': 1700,
+          },
+          {
+            'kind': 'journey',
+            'id': 'jrn_2',
+            'mode': 'bus',
+            'business_date': ymd(-1),
+            'start_at': '2026-12-22T13:00:00.000Z',
+            'end_at': '2026-12-22T13:40:00.000Z',
+            'distance_m': 11000,
+            'fare_paise': 2000,
+            'note': 'With Ravi',
+          },
+        ],
+        'totals': {
+          'auto': {'n': 1, 'distance_m': 6200, 'paid_paise': 8000},
+          'bus': {'n': 1, 'distance_m': 11000, 'paid_paise': 2000},
+          'bike': {'n': 1, 'distance_m': 9100, 'paid_paise': 1700},
+        },
+        'keep_days': 60,
+      };
+    }
     if (path.startsWith('/api/places/suggest')) {
       return {
         'places': path.contains('q=zz')
@@ -463,6 +513,7 @@ class FakeApi extends BikeApi {
         'last_trip': todayTrips.first,
         'parked': parked,
         'signs': signs,
+        'ask': ask,
         'today_income_paise': 61400,
         'lifetime': {
           'since': ymd(-90),

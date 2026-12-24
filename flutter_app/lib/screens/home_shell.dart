@@ -11,6 +11,7 @@ import '../guide/whats_new.dart';
 import '../l10n/app_localizations.dart';
 import '../services/gps_tracker.dart';
 import '../services/gps_warmup.dart';
+import '../services/journeys.dart';
 import '../services/maps_service.dart';
 import '../services/notification_service.dart';
 import '../services/sync_engine.dart';
@@ -255,7 +256,9 @@ class _HomeShellState extends State<HomeShell>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    unawaited(_store.init());
+    unawaited(_store.init().then((_) => _journeys()));
+    Journeys.listen();
+    Journeys.opened.addListener(_showJourney);
     _startUpdateTimer();
     _warmUp();
     widget.gps.addListener(_warmUp);
@@ -303,6 +306,7 @@ class _HomeShellState extends State<HomeShell>
     _updateTimer?.cancel();
     widget.gps.endRequested.removeListener(_endFromNotification);
     NotificationService.tapped.removeListener(_openAlerts);
+    Journeys.opened.removeListener(_showJourney);
     widget.gps.removeListener(_warmUp);
     widget.updater.removeListener(_offerUpdate);
     _sufi.dispose();
@@ -327,6 +331,7 @@ class _HomeShellState extends State<HomeShell>
       unawaited(widget.sync.flush().then((_) => _store.pollNow()));
       unawaited(widget.updater.checkForUpdate());
       unawaited(widget.gps.catchUp());
+      unawaited(_journeys());
       unawaited(widget.gps.checkEndRequest());
     } else if (state == AppLifecycleState.paused) {
       _store.stopLive();
@@ -335,6 +340,18 @@ class _HomeShellState extends State<HomeShell>
       _warmUp();
       _updateTimer?.cancel();
     }
+  }
+
+  /// What the phone followed while My Bike was closed.
+  Future<void> _journeys() async {
+    if (!mounted) return;
+    await _store.journeys.load();
+    if (mounted) await _store.journeys.bring(_store);
+  }
+
+  /// The question stands on Home.
+  void _showJourney() {
+    if (mounted && !_actions.recordingHere) _goTo(0);
   }
 
   static const _alertsPage = (label: '', page: 'alerts', place: null);

@@ -12,6 +12,8 @@ import '../../widgets/words.dart';
 import '../../l10n/tongue.dart';
 import '../../widgets/freshness.dart';
 import '../../layout.dart';
+import '../journeys.dart';
+import '../../guide/guide.dart';
 
 /// A row for one trip, the same on Home and in Trips.
 Widget tripTile(BuildContext context, BikeStore store, Map<String, dynamic> r) {
@@ -90,7 +92,7 @@ class TripsTab extends StatelessWidget {
               onPressed: () => _pickMonth(context),
               icon: Icon(CupertinoIcons.calendar,
                   size: 24, color: context.palette.accent)),
-          lead: 5,
+          lead: 6,
           children: [
             FreshnessMark(store: store, section: DataSection.trips),
             PeriodStepper(
@@ -101,6 +103,20 @@ class TripsTab extends StatelessWidget {
                   : () => store.setTripsMonth(Fmt.shiftMonth(month, 1)),
             ),
             const SizedBox(height: 8),
+            GuideTarget(
+                id: 'trips_history',
+                child: Section(children: [
+                  RowTile(
+                      icon: Icons.commute_rounded,
+                      title: 'Travel history',
+                      subtitle: 'Bike, auto, bus: your whole day',
+                      chevron: true,
+                      onTap: () => pushPage(
+                          context,
+                          'Travel history',
+                          JourneysScreen(
+                              store: store, journeys: store.journeys))),
+                ])),
             if (store.hasFailed(DataSection.trips))
               const LoadFailed()
             else if (!store.isLoaded(DataSection.trips))

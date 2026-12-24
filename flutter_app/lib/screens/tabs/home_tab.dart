@@ -21,6 +21,7 @@ import '../../widgets/ride_map.dart';
 import '../../widgets/shell_actions.dart';
 import '../garage_screens.dart';
 import '../garage_sheets.dart';
+import '../journeys.dart';
 import '../lend.dart';
 import '../modals.dart';
 import '../parked.dart';
@@ -364,6 +365,7 @@ class _HomeTabState extends State<HomeTab> {
     final fa = store.fuelAnalytics;
     final pct = (fa['estimated_fuel_percent'] as num?)?.toDouble();
     final cards = [
+      AskCard(store: store, journeys: store.journeys),
       _whereTo(context),
       ParkedCard(store: store, at: _at),
       _map(context),
@@ -913,18 +915,20 @@ class _HomeTabState extends State<HomeTab> {
         if (!_soFar)
           Align(
             alignment: AlignmentDirectional.centerStart,
-            child: TextButton(
-                style: TextButton.styleFrom(
-                    minimumSize: const Size(0, 44),
-                    padding: EdgeInsets.zero,
-                    textStyle: const TextStyle(
-                        fontFamily: BikeTheme.fontFamily,
-                        fontSize: Type.small,
-                        fontWeight: FontWeight.w600)),
-                onPressed: () => openBudget(context, store),
-                child: Text(store.fuelBudgetPaise == null
-                    ? 'Set a petrol budget'
-                    : 'Petrol: ${Fmt.rsWhole(store.monthFuelPaise)} of ${Fmt.rsWhole(store.fuelBudgetPaise)} used')),
+            child: GuideTarget(
+                id: 'home_budget',
+                child: TextButton(
+                    style: TextButton.styleFrom(
+                        minimumSize: const Size(0, 44),
+                        padding: EdgeInsets.zero,
+                        textStyle: const TextStyle(
+                            fontFamily: BikeTheme.fontFamily,
+                            fontSize: Type.small,
+                            fontWeight: FontWeight.w600)),
+                    onPressed: () => openBudget(context, store),
+                    child: Text(store.fuelBudgetPaise == null
+                        ? 'Set a petrol budget'
+                        : 'Petrol: ${Fmt.rsWhole(store.monthFuelPaise)} of ${Fmt.rsWhole(store.fuelBudgetPaise)} used'))),
           ),
         if (_soFar && all['since'] != null) ...[
           const SizedBox(height: 12),

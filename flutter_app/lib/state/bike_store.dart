@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../api_client.dart';
 import '../data/answer_cache.dart';
+import '../services/journeys.dart';
 import '../services/notification_service.dart';
 import '../services/reminders.dart';
 import '../services/sync_engine.dart';
@@ -251,6 +252,9 @@ class BikeStore extends ChangeNotifier {
 
   Map<String, dynamic>? get lastTrip =>
       todaysTrips.firstOrNull ?? dash?['last_trip'] as Map<String, dynamic>?;
+
+  /// What the phone followed by itself.
+  final journeys = Journeys();
 
   // ---------- Where the bike stands ----------
   static const _kParked = 'mb_parked';

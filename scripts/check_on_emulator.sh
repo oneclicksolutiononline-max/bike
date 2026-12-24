@@ -50,7 +50,7 @@ adb uninstall "$APP"
 
 # The same release code with the plugin tests in it. They write what they find to the log.
 adb install -r out/plugins.apk
-for p in ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION POST_NOTIFICATIONS; do adb shell pm grant "$APP" "android.permission.$p"; done
+for p in ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION ACCESS_BACKGROUND_LOCATION ACTIVITY_RECOGNITION POST_NOTIFICATIONS; do adb shell pm grant "$APP" "android.permission.$p"; done
 adb shell settings put secure location_mode 3 || true
 # The phone moves all the time, about 40 km/h north.
 (for i in $(seq 1 400); do adb emu geo fix 73.8 "$(awk -v i="$i" 'BEGIN { printf "%.5f", 18.5 + i * 0.0002 }')" > /dev/null 2>&1; sleep 2; done) &

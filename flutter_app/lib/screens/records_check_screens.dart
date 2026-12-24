@@ -25,6 +25,7 @@ const _names = {
   'trip_add': 'Trip',
   'parked': 'Where the bike stands',
   'budget': 'Petrol budget',
+  'journey': 'Journey',
   'ride_close': 'End trip',
   'trip_end': 'End trip',
   'money': 'Expense',

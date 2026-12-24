@@ -21,10 +21,12 @@ class MainActivity : FlutterFragmentActivity() {
     companion object {
         const val ACTION_END_RIDE = "com.mybike.my_bike.action.END_RIDE"
         const val ACTION_LENT = "com.mybike.my_bike.action.LENT"
+        const val ACTION_JOURNEY = "com.mybike.my_bike.action.JOURNEY"
     }
 
     private var endRideRequested = false
     private var lentChannel: MethodChannel? = null
+    private var journeyChannel: MethodChannel? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -39,6 +41,7 @@ class MainActivity : FlutterFragmentActivity() {
 
     private fun noteIntent(intent: Intent?) {
         if (intent?.action == ACTION_LENT) lentChannel?.invokeMethod("opened", null)
+        if (intent?.action == ACTION_JOURNEY) journeyChannel?.invokeMethod("opened", null)
         if (intent?.action != ACTION_END_RIDE) return
         endRideRequested = true
         RideLocationService.eventListener?.invoke(mapOf("type" to "end_requested"))
@@ -239,6 +242,67 @@ class MainActivity : FlutterFragmentActivity() {
                     }
                     "forget" -> {
                         if (!LentService.running) LentService.forget(this@MainActivity)
+                        result.success(true)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+        }
+
+        // The travel history.
+        journeyChannel = MethodChannel(messenger, "com.mybike.my_bike/journeys").apply {
+            setMethodCallHandler { call, result ->
+                val c = applicationContext
+                when (call.method) {
+                    "state" -> result.success(mapOf(
+                        "on" to JourneyLog.on(c), "may" to JourneyReceiver.mayRun(c), "running" to (JourneyService.running != 0L),
+                        "paused_until" to JourneyLog.prefs(c).getLong("paused_until", 0), "refused_at" to JourneyLog.prefs(c).getLong("refused_at", 0),
+                    ))
+                    "on" -> {
+                        val edit = JourneyLog.prefs(c).edit().putBoolean("on", true).remove("paused_until").remove("refused_at")
+                        for ((k, v) in call.arguments as? Map<*, *> ?: emptyMap<Any, Any>()) edit.putString("w_$k", v as? String)
+                        edit.apply()
+                        var said = false
+                        JourneyReceiver.listen(c) { ok ->
+                            if (!said) {
+                                said = true
+                                if (!ok) JourneyLog.prefs(c).edit().putBoolean("on", false).apply()
+                                result.success(ok)
+                            }
+                        }
+                    }
+                    "off" -> {
+                        JourneyReceiver.stop(c)
+                        JourneyLog.prefs(c).edit().putBoolean("on", false).remove("places").apply()
+                        stopService(Intent(c, JourneyService::class.java))
+                        result.success(true)
+                    }
+                    "pause" -> {
+                        JourneyLog.prefs(c).edit().putLong("paused_until", if (call.arguments == true) JourneyService.midnight() else 0).apply()
+                        result.success(true)
+                    }
+                    "finished" -> Thread {
+                        val all = try { JourneyLog.finished(c) } catch (_: Exception) { emptyList() }
+                        runOnUiThread { result.success(all) }
+                    }.start()
+                    // What the phone does by itself when it notices a vehicle, and when one is there.
+                    "begin" -> {
+                        JourneyService.begin(c)
+                        result.success(true)
+                    }
+                    "end" -> {
+                        if (JourneyService.running != 0L) startService(JourneyService.ending(c))
+                        result.success(true)
+                    }
+                    "taken" -> {
+                        JourneyLog.taken(c, (call.arguments as? Number ?: 0).toLong())
+                        (getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager).cancel(JourneyService.NOTE_ASK)
+                        result.success(true)
+                    }
+                    "forget" -> {
+                        JourneyReceiver.stop(c)
+                        stopService(Intent(c, JourneyService::class.java))
+                        JourneyLog.forget(c)
                         result.success(true)
                     }
                     else -> result.notImplemented()

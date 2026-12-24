@@ -150,7 +150,7 @@ class _UpdateSheetState extends State<_UpdateSheet> {
         if (updater.waitingForWifi) {
           return [
             _note(
-                'You are on mobile data. The update is ${Fmt.bytesHuman(update.sizeBytes)}.'),
+                'You are on mobile data. The update is ${Fmt.bytesHuman(updater.fetchBytes)}.'),
             FilledButton(
                 onPressed: () =>
                     unawaited(updater.start(allowMobileData: true)),
@@ -247,7 +247,7 @@ class _UpdateSheetState extends State<_UpdateSheet> {
                       fontWeight: FontWeight.w700)),
               const SizedBox(height: 2),
               Text(
-                  'My Bike ${update.versionName}, ${Fmt.bytesHuman(update.sizeBytes)}',
+                  'My Bike ${update.versionName}, ${Fmt.bytesHuman(updater.fetchBytes)}',
                   style: TextStyle(fontSize: Type.label, color: p.muted)),
             ],
           ),
@@ -343,7 +343,7 @@ class UpdateSteps extends StatelessWidget {
       UpdaterState.installing => updater.installProgress,
       _ => null,
     };
-    final whole = updater.availableUpdate?.sizeBytes ?? 0;
+    final whole = updater.fetchBytes;
     final name = switch (s) {
       UpdaterState.downloading => 'Downloading',
       UpdaterState.verifying => 'Checking the download',

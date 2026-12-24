@@ -57,6 +57,13 @@ android {
         manifestPlaceholders["MAPS_API_KEY"] = System.getenv("MAPS_API_KEY") ?: ""
     }
 
+    // Not compressed, so that an update can send only what changed in the code (scripts/make_patches.py).
+    packaging {
+        dex {
+            useLegacyPackaging = false
+        }
+    }
+
     // Libraries bring their own code for every processor. A file made for ARM64 phones
     // alone leaves out the rest.
     if (project.findProperty("target-platform") == "android-arm64") {

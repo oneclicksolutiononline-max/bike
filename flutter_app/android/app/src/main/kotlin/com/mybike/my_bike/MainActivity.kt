@@ -14,6 +14,7 @@ import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
 import java.util.Locale
 
 class MainActivity : FlutterFragmentActivity() {
@@ -351,6 +352,13 @@ class MainActivity : FlutterFragmentActivity() {
                     // My Bike is closed by its own update. What it then says is kept ready here.
                     UpdatedReceiver.expect(this, call.argument<String>("doneTitle"), call.argument<String>("doneText"))
                     apart(result) { AppUpdaterBridge.installViaPackageInstaller(this, path, quiet) }
+                }
+                // The small update: what is on this phone, and the new file made from it.
+                "ownSha256" -> apart(result) { mapOf("sha256" to PatchFile.sha256(File(applicationInfo.sourceDir))) }
+                "applyPatch" -> {
+                    val patch = File(call.argument<String>("patch") ?: "")
+                    val out = File(call.argument<String>("out") ?: "")
+                    apart(result) { mapOf("sha256" to PatchFile.apply(File(applicationInfo.sourceDir), patch, out)) }
                 }
                 "ownFile" -> apart(result) { AppUpdaterBridge.ownFile(this) }
                 "freeBytes" -> result.success(AppUpdaterBridge.freeBytes(this))

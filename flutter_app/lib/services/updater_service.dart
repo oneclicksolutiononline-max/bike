@@ -10,6 +10,28 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../core/calc.dart';
 import '../l10n/tongue.dart';
 
+/// What turns the My Bike on this phone into the new one: only what changed.
+class UpdatePatch {
+  /// The file it was made for, by its SHA-256.
+  final String base;
+  final String url, sha256;
+  final int sizeBytes;
+  const UpdatePatch(
+      {required this.base,
+      required this.url,
+      required this.sha256,
+      required this.sizeBytes});
+
+  static UpdatePatch? of(Object? j) =>
+      j is! Map || j['url'] is! String || j['sizeBytes'] is! num
+          ? null
+          : UpdatePatch(
+              base: '${j['baseSha256']}'.toLowerCase(),
+              url: '${j['url']}',
+              sha256: '${j['sha256']}'.toLowerCase(),
+              sizeBytes: (j['sizeBytes'] as num).toInt());
+}
+
 class UpdateManifest {
   final int schemaVersion;
   final String channel;
@@ -26,6 +48,7 @@ class UpdateManifest {
   final String sha256;
   final String signingCertificateSha256;
   final String notes;
+  final List<UpdatePatch> patches;
 
   /// The notes, one thing per line.
   List<String> get news => [
@@ -49,6 +72,7 @@ class UpdateManifest {
     required this.sha256,
     required this.signingCertificateSha256,
     required this.notes,
+    this.patches = const [],
   });
 
   /// With [abis] it is the smaller file made for this phone's processor, when
@@ -62,7 +86,13 @@ class UpdateManifest {
     final j = {
       ...all,
       if (own != null)
-        for (final k in ['apkFileName', 'apkUrl', 'sizeBytes', 'sha256'])
+        for (final k in [
+          'apkFileName',
+          'apkUrl',
+          'sizeBytes',
+          'sha256',
+          'patches'
+        ])
           k: own[k],
       if (own != null) 'supportedAbis': [own['abi']],
     };
@@ -86,6 +116,10 @@ class UpdateManifest {
       signingCertificateSha256:
           j['signingCertificateSha256']?.toString().toLowerCase() ?? '',
       notes: (texts[Tongue.code.value] ?? texts['en'])?.toString() ?? '',
+      patches: [
+        for (final x in (j['patches'] as List?) ?? const [])
+          if (UpdatePatch.of(x) case final patch?) patch
+      ],
     );
   }
 }
@@ -129,6 +163,12 @@ class UpdaterService extends ChangeNotifier {
   bool wifiOnly = true;
   DateTime? lastCheckedAt;
   UpdateManifest? availableUpdate;
+
+  /// For exactly the My Bike on this phone. Null when the whole file is needed.
+  UpdatePatch? patch;
+
+  /// What there is to download.
+  int get fetchBytes => patch?.sizeBytes ?? availableUpdate?.sizeBytes ?? 0;
   double downloadProgress = 0;
   int downloadedBytes = 0;
   String? verifiedApkPath;
@@ -395,12 +435,32 @@ class UpdaterService extends ChangeNotifier {
       }
 
       final manifest = UpdateManifest.fromJson(decoded, abis: deviceAbis);
+      patch = await _patchFor(manifest);
       availableUpdate = manifest;
       _finish(UpdaterState.available, null);
     } catch (_) {
       fail('Could not check for updates right now. Try again later.');
     } finally {
       if (client == null) c.close();
+    }
+  }
+
+  /// One that did not work is not offered again.
+  final Set<String> _bad = {};
+
+  Future<UpdatePatch?> _patchFor(UpdateManifest m) async {
+    if (m.patches.isEmpty) return null;
+    try {
+      final own = await _method.invokeMapMethod<String, dynamic>('ownSha256');
+      return m.patches
+          .where((x) =>
+              x.base == own?['sha256'] &&
+              x.sizeBytes < m.sizeBytes &&
+              !_bad.contains(x.sha256) &&
+              BikeCalc.isAllowedUpdateUrl(x.url))
+          .firstOrNull;
+    } catch (_) {
+      return null;
     }
   }
 
@@ -562,43 +622,29 @@ class UpdaterService extends ChangeNotifier {
         return;
       }
 
-      _activeClient = newClient();
-      final req = http.Request('GET', Uri.parse(upd.apkUrl));
-      final streamed =
-          await _activeClient!.send(req).timeout(const Duration(seconds: 30));
-      if (streamed.statusCode != 200) {
-        throw Exception('HTTP ${streamed.statusCode}');
-      }
-      final total = streamed.contentLength ?? upd.sizeBytes;
-      final sink = partialFile.openWrite();
-      int received = 0;
-      var drawn = DateTime.now();
-      await for (final chunk in streamed.stream) {
-        if (_cancelled) {
-          await sink.close();
-          if (await partialFile.exists()) await partialFile.delete();
-          state = UpdaterState.available;
-          wanted = false;
-          statusMessage = 'Download cancelled.';
-          notifyListeners();
+      final small = patch;
+      if (small != null) {
+        final (:made, :stopped) = await _fromPatch(small, upd, dir, targetFile);
+        if (stopped) return _stopped();
+        if (made) return _verifyWithAndroid(targetFile, upd);
+        // Whatever was wrong with it, the whole file is always right.
+        _bad.add(small.sha256);
+        patch = null;
+        if (wifiOnly && await _onMeteredNetwork()) {
+          // Yes was said to a small one; the whole one is asked about again.
+          waitingForWifi = true;
+          _finish(UpdaterState.available, null);
           return;
         }
-        sink.add(chunk);
-        received += chunk.length;
-        downloadedBytes = received;
-        final before = downloadProgress;
-        if (total > 0) downloadProgress = (received / total).clamp(0.0, 1.0);
-        // Drawn when there is something to see, not for each of ten thousand parts.
-        if (downloadProgress - before > .002 ||
-            DateTime.now().difference(drawn).inMilliseconds > 250) {
-          drawn = DateTime.now();
-          notifyListeners();
-        } else {
-          downloadProgress = before;
-        }
+        state = UpdaterState.downloading;
+        downloadProgress = 0;
+        downloadedBytes = 0;
+        notifyListeners();
       }
-      await sink.flush();
-      await sink.close();
+
+      if (!await _fetch(upd.apkUrl, partialFile, upd.sizeBytes)) {
+        return _stopped();
+      }
 
       state = UpdaterState.verifying;
       notifyListeners();
@@ -632,6 +678,79 @@ class UpdaterService extends ChangeNotifier {
     } finally {
       _activeClient?.close();
       _activeClient = null;
+    }
+  }
+
+  void _stopped() {
+    state = UpdaterState.available;
+    wanted = false;
+    statusMessage = 'Download cancelled.';
+    notifyListeners();
+  }
+
+  /// Downloads into [to]. False when it was cancelled; nothing stays then.
+  Future<bool> _fetch(String url, File to, int size) async {
+    _activeClient?.close();
+    _activeClient = newClient();
+    final req = http.Request('GET', Uri.parse(url));
+    final streamed =
+        await _activeClient!.send(req).timeout(const Duration(seconds: 30));
+    if (streamed.statusCode != 200) {
+      throw Exception('HTTP ${streamed.statusCode}');
+    }
+    final total = streamed.contentLength ?? size;
+    final sink = to.openWrite();
+    int received = 0;
+    var drawn = DateTime.now();
+    try {
+      await for (final chunk in streamed.stream) {
+        if (_cancelled) break;
+        sink.add(chunk);
+        received += chunk.length;
+        downloadedBytes = received;
+        final before = downloadProgress;
+        if (total > 0) downloadProgress = (received / total).clamp(0.0, 1.0);
+        // Drawn when there is something to see, not for each of ten thousand parts.
+        if (downloadProgress - before > .002 ||
+            DateTime.now().difference(drawn).inMilliseconds > 250) {
+          drawn = DateTime.now();
+          notifyListeners();
+        } else {
+          downloadProgress = before;
+        }
+      }
+      await sink.flush();
+    } finally {
+      await sink.close();
+    }
+    if (_cancelled && await to.exists()) await to.delete();
+    return !_cancelled;
+  }
+
+  /// Makes the new file from the one on this phone. It is the very file of the
+  /// release, by its SHA-256, or it is not used.
+  Future<({bool made, bool stopped})> _fromPatch(
+      UpdatePatch small, UpdateManifest upd, Directory dir, File target) async {
+    final file = File('${dir.path}/update.patch');
+    try {
+      if (!await _fetch(small.url, file, small.sizeBytes)) {
+        return (made: false, stopped: true);
+      }
+      state = UpdaterState.verifying;
+      notifyListeners();
+      if (!await _sha256Matches(file, small.sha256, small.sizeBytes)) {
+        return (made: false, stopped: false);
+      }
+      final r = await _method.invokeMapMethod<String, dynamic>(
+          'applyPatch', {'patch': file.path, 'out': target.path});
+      final right = r?['sha256'] == upd.sha256 &&
+          await _sha256Matches(target, upd.sha256, upd.sizeBytes);
+      if (!right && await target.exists()) await target.delete();
+      return (made: right, stopped: false);
+    } catch (_) {
+      return (made: false, stopped: _cancelled);
+    } finally {
+      if (await file.exists()) await file.delete();
     }
   }
 

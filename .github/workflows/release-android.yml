@@ -146,6 +146,36 @@ jobs:
         if: always()
         run: rm -f "${RUNNER_TEMP}/mybike-release.jks"
 
+      # Most of the app does not change. Phones with one of the last versions get only what did.
+      # After the key is gone, because this uses a library from elsewhere; and when it fails, everyone
+      # still gets the whole file.
+      - name: Make the small updates from the last three versions
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.ver.outputs.tag }}
+        run: |
+          printf 'bsdiff4==1.4.4 %s\n' "$(printf -- '--hash=sha256:%s ' \
+            9af101d128acf384c8f4ee68d85a0d43228f043841f5039193496f80403910a3 \
+            d11d5cb771f2ce19bf82245106c0ee09b4e85f379f816074916bc93b20e84e71 \
+            61ef68db8fb42c084850aeedb8331b247dba60eccf3dfdc26295d6d622b2296d \
+            72c8852c5ee5af1467384f6c9367276db2a118f5a86c6d39a37e9b909591ef1b \
+            e47cf1d49818ac0a73d455eead8b73b4c5466fb7927a9306b35ac1c4bd1882f3 \
+            300284ead0edab04d8fbd46041fbb49ddb7242de72a3125527e5b3bffff72405 \
+            63f15510b248969ee67c6ac5c5fe83b75e05cc7a809bd15dd95034a69811a656 \
+            0e10c7ae694fbee1dec2f489760c1ea705ec3360aa908f388876d3d34072722c \
+            93e44db6b9e2c699116c8e0d780adedbebda5006aa48b90d5ccd037476a644d7 \
+            8fccc83b422385cc0227acb0ad2c3d86f8d32668c7c75752bff5b56700aaf28f \
+          )" > "$RUNNER_TEMP/tools.txt"
+          python3 -m venv "$RUNNER_TEMP/tools"
+          "$RUNNER_TEMP/tools/bin/pip" install --quiet --require-hashes -r "$RUNNER_TEMP/tools.txt"
+          mkdir -p previous
+          for old in $(gh release list --exclude-drafts --exclude-pre-releases --limit 4 --json tagName --jq '.[].tagName' | grep -vx "$TAG" | head -3); do
+            mkdir -p "previous/$old"
+            gh release download "$old" --pattern "MyBike-*.apk" --dir "previous/$old" || rm -rf "previous/$old"
+          done
+          "$RUNNER_TEMP/tools/bin/python" scripts/make_patches.py --dist dist --previous previous || { rm -f dist/*.patch; echo "::warning::No small updates for this release"; }
+
       - name: Create Draft GitHub Release, Verify Assets & Publish Stable Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -154,7 +184,8 @@ jobs:
           TAG="${{ steps.ver.outputs.tag }}"
           APK_NAME="${{ steps.ver.outputs.apk_name }}"
           APK="dist/${APK_NAME}"
-          gh release create "$TAG" "$APK" "dist/MyBike-${TAG}-arm64.apk" dist/update.json dist/SHA256SUMS \
+          shopt -s nullglob
+          gh release create "$TAG" "$APK" "dist/MyBike-${TAG}-arm64.apk" dist/update.json dist/SHA256SUMS dist/*.patch \
             --draft \
             --target "$GITHUB_SHA" \
             --title "My Bike ${TAG}" \

@@ -145,16 +145,31 @@ void main() {
     final apk = List<int>.generate(300000, (i) => i % 251);
     late List<String> calls;
     late bool allowed, metered, valid;
+    late List<int> made;
+    var small = false;
+    final diff = List<int>.generate(900, (i) => i % 7);
     late UpdaterService u;
 
     Map<String, dynamic> manifest() => jsonDecode(_manifest(90000))
       ..['sizeBytes'] = apk.length
-      ..['sha256'] = sha256.convert(apk).toString();
+      ..['sha256'] = sha256.convert(apk).toString()
+      ..['patches'] = [
+        if (small)
+          for (final (base, name) in [('b' * 64, 'other'), ('a' * 64, 'own')])
+            {
+              'baseSha256': base,
+              'url':
+                  'https://github.com/oneclicksolutiononline-max/bike/releases/download/v9.0.0/$name.patch',
+              'sizeBytes': diff.length,
+              'sha256': sha256.convert(diff).toString(),
+            }
+      ];
 
     setUp(() async {
       calls = [];
       allowed = valid = true;
       metered = false;
+      made = apk;
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(
               const MethodChannel('com.mybike.my_bike/updater'), (c) async {
@@ -164,6 +179,11 @@ void main() {
           'isMetered' => metered,
           'freeBytes' => 1 << 40,
           'verifyApk' => {'valid': valid},
+          'ownSha256' => {'sha256': 'a' * 64},
+          'applyPatch' => () {
+              File('${(c.arguments as Map)['out']}').writeAsBytesSync(made);
+              return {'sha256': sha256.convert(made).toString()};
+            }(),
           'installApk' => {'started': true},
           _ => null,
         };
@@ -172,9 +192,10 @@ void main() {
       if (old.existsSync()) old.deleteSync(recursive: true);
       u = _service()
         ..deviceSdk = 34
-        ..newClient = () => MockClient((_) async {
-              calls.add('download');
-              return http.Response.bytes(apk, 200);
+        ..newClient = () => MockClient((r) async {
+              final part = r.url.path.endsWith('.patch');
+              calls.add(part ? 'small ${r.url.pathSegments.last}' : 'download');
+              return http.Response.bytes(part ? diff : apk, 200);
             });
       await u.checkForUpdate(
           client: MockClient(
@@ -199,6 +220,47 @@ void main() {
       u.installing(.4);
       u.installing(.2);
       expect(u.installProgress, .4, reason: 'it never runs backwards');
+    });
+
+    group('only what changed', () {
+      setUpAll(() => small = true);
+      tearDownAll(() => small = false);
+      List<String> done() => [
+            for (final c in calls)
+              if (RegExp('small|download|apply|install').hasMatch(c)) c
+          ];
+
+      test('the small file for exactly this My Bike makes the new one',
+          () async {
+        expect(u.fetchBytes, diff.length);
+        u.popupOpen = true;
+        await u.start();
+        expect(done(), ['small own.patch', 'applyPatch', 'installApk']);
+        expect(u.verifiedApkPath, endsWith('MyBike.apk'));
+        expect(File(u.verifiedApkPath!).readAsBytesSync(), apk);
+      });
+
+      test('when it does not give the very same file, the whole one is taken',
+          () async {
+        made = [...apk]..[5] = 99;
+        u.popupOpen = true;
+        await u.start();
+        expect(done(),
+            ['small own.patch', 'applyPatch', 'download', 'installApk']);
+        expect(File(u.verifiedApkPath!).readAsBytesSync(), apk);
+      });
+
+      test('yes to a small one on mobile data is not yes to the whole one',
+          () async {
+        metered = true;
+        made = const [1, 2, 3];
+        u.popupOpen = true;
+        await u.start(allowMobileData: true);
+        expect(done(), ['small own.patch', 'applyPatch']);
+        expect((u.waitingForWifi, u.fetchBytes), (true, apk.length));
+        await u.start(allowMobileData: true);
+        expect(done().last, 'installApk');
+      });
     });
 
     test('with the popup closed it says so before My Bike closes', () async {

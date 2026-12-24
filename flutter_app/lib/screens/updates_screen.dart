@@ -52,7 +52,7 @@ class _UpdatesScreenState extends State<UpdatesScreen> {
                               fontWeight: FontWeight.w700)),
                       const SizedBox(height: 2),
                       Text(
-                          '${Fmt.date(upd.publishedAt)} · ${Fmt.bytesHuman(upd.sizeBytes)}',
+                          '${Fmt.date(upd.publishedAt)} · ${Fmt.bytesHuman(updater.fetchBytes)}',
                           style:
                               TextStyle(fontSize: Type.small, color: p.muted)),
                       const SizedBox(height: 14),

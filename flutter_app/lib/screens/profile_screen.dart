@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'package:flutter/cupertino.dart' hide Text;
 import 'package:flutter/material.dart' hide Text;
 import '../state/account.dart';
 import '../state/bike_store.dart';
 import '../theme.dart';
 import '../utils.dart';
+import 'number_check.dart';
 import '../widgets/cockpit.dart';
 import '../widgets/ios_ui.dart';
 import 'camera_screen.dart';
@@ -82,6 +84,29 @@ class ProfileScreen extends StatefulWidget {
 
 class _ProfileScreenState extends State<ProfileScreen> {
   bool _uploading = false;
+
+  /// Whether numbers are checked at all, and the one that was.
+  Map _number = const {};
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_askNumber());
+  }
+
+  Future<void> _askNumber() async {
+    final r = await a.api.get('/api/number');
+    if (mounted && r.ok) setState(() => _number = r.data);
+  }
+
+  Future<void> _checkNumber() async {
+    if (!await NumberCheckScreen.open(context, a.api) || !mounted) return;
+    await _askNumber();
+    // The server wrote the number into the details.
+    final r = await a.api.get('/api/profile');
+    if (r.ok) await a.set(Map<String, dynamic>.from(r.data['profile'] as Map));
+  }
+
   Account get a => widget.account;
 
   Future<void> _photo() => changePhoto(
@@ -237,6 +262,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       : Fmt.date(a['birth_date'])),
               row('country', _basics),
               row('phone', _basics),
+              if (_number['on'] == true)
+                RowTile(
+                    title: 'Check my number',
+                    subtitle: _number['number'] == null
+                        ? 'With one SMS from your own SIM'
+                        : null,
+                    value: _number['number'] == null ? null : 'Checked',
+                    chevron: true,
+                    onTap: _checkNumber),
               row('city', () => _text('city')),
             ]),
             Section(

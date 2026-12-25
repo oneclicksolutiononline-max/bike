@@ -2183,3 +2183,44 @@ So that they know it, and you know that it works
 Test from My Bike. After an accident of {} you get the place this way.
 After an accident your family gets the place by SMS too, without internet: Profile, Help after a crash
 Your family gets the place by SMS too, also without internet. Open it once and allow SMS.
+Check my number
+With one SMS from your own SIM
+Checked
+Your number is checked
+Your message app opens with a message to My Bike.
+Send it as it is, from the SIM with your number.
+Come back. My Bike sees by itself that it has arrived.
+Waiting for your message
+Open the message again
+Open the message
+It costs what one SMS costs in your plan. My Bike cannot read your messages.
+This number belongs to another account of My Bike.
+Only Indian mobile numbers can be checked.
+No message arrived. Send it again.
+No app for messages was found.
+Check my number first
+Check your mobile number first.
+Numbers cannot be checked right now.
+Too many tries. Wait a while.
+Key for number checks made
+Number check changed
+Check mobile numbers
+A new user sends one message from their own SIM to your number, as in UPI apps. Then there is one free trial for each number. It costs you nothing.
+Your number that gets the messages
+Everyone who checks a number sees it
+10 digits
+The phone has not been heard yet
+Last heard {}, {}
+{#} numbers checked
+New key
+Make a key
+Make a new key?
+Make a new key
+The old one stops working at once.
+Key for the phone
+Shown only now. In MacroDroid make a macro. Trigger: SMS Received, any number, content contains MYBIKE. Action: HTTP Request, POST, to this address, content type application/json, with this text.
+Address
+Text to send
+Do not leave out "contains MYBIKE": without it every message of that phone would be sent, also codes of your bank.
+Enter a mobile number with 10 digits.
+Enter the number and make a key first.

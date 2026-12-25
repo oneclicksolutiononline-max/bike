@@ -1,6 +1,7 @@
 // The keys My Bike works with. They go in, are kept encrypted, and never come out again.
 import { call, clock, date, html, Icon, news, own, useGet, useState } from "./core.js";
 import { ask, Button, Form, Input, Loaded, Panel, say, Select, sheet, Switch } from "./ui.js";
+import { Numbers } from "./s-number.js";
 import { askFor, change, Edit, Head, Mark, SERVER, whole } from "./s-common.js";
 const HOOK = `${SERVER}/api/pay/cashfree`;
 const WHAT = {
@@ -19,7 +20,7 @@ export default function Keys() {
     const get = (id) => all.find((x) => x.id === id), g = all.filter((x) => x.id.startsWith("google_")), claude = get("anthropic");
     return html`<div class="cols even"><div><${One} id="anthropic" of=${[claude]} /><${One} id="google" of=${g} /><${One} id="resend" of=${[get("resend")]} /></div><div><${One} id="cashfree" of=${[get("cashfree")]} /><${One} id="cashfree_test" of=${[get("cashfree_test")]} /><${One} id="cloudflare_analytics" of=${[get("cloudflare_analytics")]} /><${One} id="anthropic_admin" of=${[get("anthropic_admin")]} /></div></div>
       <${Panel} title="Sufi: model and limit"><div class="fields"><${Select} label="Model" value=${claude.model_id} set=${(model_id) => change("PUT", "/api/ai/settings", { model_id })} of=${claude.available_models.map((m) => [m.id, own(m.label)])} /></div><${Edit} title="Requests each month" text=${`${ai?.used_this_month ?? 0} used this month`} value=${ai?.monthly_limit ?? claude.monthly_limit} onClick=${() => askFor("Requests each month", { label: "How many", start: ai?.monthly_limit ?? claude.monthly_limit, read: (v) => whole(v, { least: 10, most: 10000 }), send: (monthly_limit) => change("PUT", "/api/ai/settings", { monthly_limit }, { loud: true }) })} /><//>`;
-  }}<//></div>`;
+  }}<//><${Numbers} /></div>`;
 }
 const STATE = { connected: ["good", "Working"], pending_update: ["good", "Working"], disabled: ["", "Switched off"], not_configured: ["", "Not added"] };
 function One({ id, of }) {

@@ -9,6 +9,7 @@ import '../services/updater_service.dart';
 import '../state/plans.dart';
 import '../theme.dart';
 import '../utils.dart';
+import 'number_check.dart';
 import '../widgets/cockpit.dart';
 import '../widgets/ios_ui.dart';
 import '../widgets/words.dart';
@@ -779,9 +780,18 @@ class _AgreeScreenState extends State<AgreeScreen> with WidgetsBindingObserver {
                       'I agree to these payments by UPI AutoPay until I stop them.',
                 ),
               ),
-              FilledButton(
-                  onPressed: _agreed && !_busy ? _start : null,
-                  child: Text(_busy ? 'One moment' : 'Go to my UPI app')),
+              if (q['needs_number'] == true)
+                FilledButton(
+                    onPressed: () async {
+                      if (await NumberCheckScreen.open(context, api)) {
+                        await _ask();
+                      }
+                    },
+                    child: const Text('Check my number first'))
+              else
+                FilledButton(
+                    onPressed: _agreed && !_busy ? _start : null,
+                    child: Text(_busy ? 'One moment' : 'Go to my UPI app')),
               const SizedBox(height: 10),
               Text(
                   'You approve it with your UPI PIN in your own UPI app. My Bike never sees or asks for it.',

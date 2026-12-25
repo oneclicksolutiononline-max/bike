@@ -181,10 +181,10 @@ export class Erase {
 export const askKeeper = (env, userId, what, body = {}) => env.USERS.get(env.USERS.idFromName(userId)).fetch(
   new Request(`https://bike-api/internal/erase/${what}`, { method: "POST", headers: { "Content-Type": "application/json", "X-Internal-User": userId }, body: JSON.stringify(body) }));
 
-async function markOf(env, user) {
+export async function markOf(env, user) {
   const secret = env.CREDENTIALS_MASTER_KEY || "my-bike", enc = new TextEncoder();
   const key = await crypto.subtle.importKey("raw", enc.encode(String(secret)), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  return toHex(await crypto.subtle.sign("HMAC", key, enc.encode(`trial|${user.google_sub || user.email}`)));
+  return toHex(await crypto.subtle.sign("HMAC", key, enc.encode(`trial|${user.number || user.google_sub || user.email}`)));
 }
 /** A new account of someone whose free trial was used before. */
 export async function trialOf(env, user) {
@@ -233,7 +233,7 @@ export async function eraseAccount(env, userId) {
   }
   const res = await askKeeper(env, userId, "everything");
   if (!res.ok) throw new Error(`Records not deleted: ${res.status}`);
-  const gone = ["vehicle_links", "user_storage", "usage_user", "usage_seq", "stray_files", "reports"].map((t) => DB.prepare(`DELETE FROM ${t} WHERE user_id = ?`).bind(userId));
+  const gone = ["vehicle_links", "user_storage", "usage_user", "usage_seq", "stray_files", "reports", "number_checks", "proven_numbers"].map((t) => DB.prepare(`DELETE FROM ${t} WHERE user_id = ?`).bind(userId));
   if (user) {
     const trial = await DB.prepare("SELECT started_at, allowed_again_at FROM trials WHERE user_id = ?").bind(userId).first();
     if (trial && !trial.allowed_again_at) gone.push(DB.prepare("INSERT OR REPLACE INTO trial_marks (mark, started_at) VALUES (?, ?)").bind(await markOf(env, user), trial.started_at));

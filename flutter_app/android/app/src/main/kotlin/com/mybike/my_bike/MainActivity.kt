@@ -208,6 +208,22 @@ class MainActivity : FlutterFragmentActivity() {
                     val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
                     result.success(pm.isIgnoringBatteryOptimizations(packageName))
                 }
+                // Battery Saver can switch the satellites off together with the screen.
+                "saverHoldsBack" -> {
+                    val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+                    result.success(
+                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && pm.isPowerSaveMode &&
+                            pm.locationPowerSaveMode != PowerManager.LOCATION_MODE_NO_CHANGE
+                    )
+                }
+                "openSaver" -> {
+                    try {
+                        startActivity(Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS))
+                        result.success(true)
+                    } catch (_: Exception) {
+                        result.success(false)
+                    }
+                }
                 "askBatteryUnrestricted" -> {
                     try {
                         startActivity(Intent(

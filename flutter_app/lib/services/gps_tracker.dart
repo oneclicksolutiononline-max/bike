@@ -71,6 +71,10 @@ class GpsTracker extends ChangeNotifier {
   bool serviceOff = false;
 
   final List<List<({double lat, double lng})>> segments = [];
+
+  /// Where the phone had no position while riding, from one end to the other.
+  final List<List<({double lat, double lng})>> holes = [];
+  int _seenMono = 0;
   final List<TripPoint> _points = [];
   TripStats get stats => TripStats.of(_points);
 
@@ -200,8 +204,11 @@ class GpsTracker extends ChangeNotifier {
     if (ride == null || state != RideTrackState.recording) return;
     List<Object?>? missed;
     try {
-      missed = await _method.invokeListMethod<Object?>(
-          'fixesSince', {'ride_id': ride, 'after_ms': _seenMs});
+      missed = await _method.invokeListMethod<Object?>('fixesSince', {
+        'ride_id': ride,
+        // A little earlier: what was seen already is left out in _takeFix.
+        'after_ms': _seenMs - 10 * 60000
+      });
     } catch (_) {
       return;
     }
@@ -234,6 +241,22 @@ class GpsTracker extends ChangeNotifier {
     } catch (_) {
       return true;
     }
+  }
+
+  /// Whether the phone's battery saver holds the satellites back while the
+  /// screen is off.
+  static Future<bool> saverHoldsBack() async {
+    try {
+      return await _method.invokeMethod<bool>('saverHoldsBack') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<void> openSaver() async {
+    try {
+      await _method.invokeMethod('openSaver');
+    } catch (_) {}
   }
 
   static Future<void> askBatteryUnrestricted() async {
@@ -386,13 +409,14 @@ class GpsTracker extends ChangeNotifier {
     _pauseStartedAt = null;
     segmentIndex = 0;
     _seq = 0;
-    _seenMs = 0;
+    _seenMs = _seenMono = 0;
     lastLat = null;
     lastLng = null;
     lastAccuracyM = null;
     lastSpeedMps = null;
     lastFixAt = null;
     _lastUsableAt = null;
+    holes.clear();
     segments.clear();
     _points.clear();
     segments.add([]);
@@ -525,6 +549,8 @@ class GpsTracker extends ChangeNotifier {
       'idle_sec': idleSec,
       'paused_sec': pausedSec,
       'gap_count': gapCount,
+      // The straight distance across them is in gps_distance_m.
+      'holes_counted': true,
       'ride_purpose': ridePurpose,
       'start_lat': from?.lat,
       'start_lng': from?.lng,
@@ -627,6 +653,7 @@ class GpsTracker extends ChangeNotifier {
     bikeId = null;
     state = RideTrackState.idle;
     segments.clear();
+    holes.clear();
     _points.clear();
     stops.clear();
     lastLat = null;
@@ -666,10 +693,18 @@ class GpsTracker extends ChangeNotifier {
 
   Future<void> _takeFix(Map raw, {bool quiet = false}) async {
     final timeOfFix = (raw['time_ms'] as num?)?.toInt() ?? 0;
-    // Live events and the saved log overlap; each fix counts once.
-    if (timeOfFix <= _seenMs || raw['ride_id'] != localRideId) return;
+    final mono = (raw['mono_ms'] as num?)?.toInt() ?? 0;
+    // Live events and the saved log overlap; each fix counts once. The clock
+    // of the phone and that of the satellites can differ, so the one that
+    // nobody can set decides.
+    if (raw['ride_id'] != localRideId ||
+        (_seenMs > 0 &&
+            GpsFixFilter.msBetween(_seenMs, _seenMono, timeOfFix, mono) <= 0)) {
+      return;
+    }
     if (state == RideTrackState.recording && localRideId != null) {
       _seenMs = timeOfFix;
+      _seenMono = mono;
       final lat = (raw['lat'] as num?)?.toDouble();
       final lng = (raw['lng'] as num?)?.toDouble();
       final acc = (raw['accuracy'] as num?)?.toDouble() ?? 999.0;
@@ -715,6 +750,8 @@ class GpsTracker extends ChangeNotifier {
         lastFixAt = fixAt;
         if (segments.isEmpty) segments.add([]);
         if (res.isNewGap) {
+          final before = lastPoint;
+          if (before != null) holes.add([before, (lat: lat, lng: lng)]);
           segments.add([]);
           segmentIndex += 1;
         }
@@ -732,7 +769,8 @@ class GpsTracker extends ChangeNotifier {
           'bearing': brg,
           'time_ms': timeMs,
           'mono_ms': monoMs,
-          'is_gap_after': 0,
+          // The first point after a hole; after a pause it stays 0.
+          'is_gap_after': res.isNewGap ? 1 : 0,
         });
         if (!quiet) await _persistSummary();
       }
@@ -742,6 +780,7 @@ class GpsTracker extends ChangeNotifier {
 
   Future<void> _reloadPoints() async {
     segments.clear();
+    holes.clear();
     _points.clear();
     if (localRideId == null) return;
     final rows = await LocalDb.getGpsPoints(localRideId!);
@@ -754,6 +793,9 @@ class GpsTracker extends ChangeNotifier {
       }
       final lat = (r['lat'] as num).toDouble();
       final lng = (r['lng'] as num).toDouble();
+      if (r['is_gap_after'] == 1 && lastPoint != null) {
+        holes.add([lastPoint!, (lat: lat, lng: lng)]);
+      }
       segments.last.add((lat: lat, lng: lng));
       _points.add(TripPoint(
           lat,
@@ -766,6 +808,7 @@ class GpsTracker extends ChangeNotifier {
       lastLng = lng;
       _seq = (r['seq'] as int?) ?? _seq;
       _seenMs = (r['time_ms'] as int?) ?? _seenMs;
+      _seenMono = (r['mono_ms'] as int?) ?? 0;
     }
     if (segments.isEmpty) segments.add([]);
   }

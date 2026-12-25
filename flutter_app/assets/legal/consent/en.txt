@@ -7,7 +7,7 @@
 # account My records in My Bike
 data Your name, email, date of birth, mobile number and country; your vehicles, trips, petrol, bills, expenses, income, service, papers and photos; the names of the phones you use.
 use To keep the record of your vehicle for you: distances, costs, reminders, reports and a backup, on every phone where you sign in.
-who Cloudflare keeps it for us and sends our emails. Google signs you in and names places. Nobody else.
+who Cloudflare keeps it for us. Cloudflare or Resend sends our emails. Google signs you in and names places. Nobody else.
 without My Bike cannot keep an account for you.
 # location My location
 data Where this phone is, with time and speed: during a trip, and while a map is open.

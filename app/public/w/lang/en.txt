@@ -2161,3 +2161,7 @@ The sender must be an e-mail address.
 Your domain is not verified in Resend yet. Verify it there under Domains; e-mails go through Resend from then on.
 {} is not verified in Resend yet. Verify it there under Domains; e-mails go through Resend from then on.
 Emails sent by Resend
+The words have changed. Please read them again.
+The phone held the GPS back
+Battery Saver switches the location off with the screen. Turn it off while you ride, and no part of a trip is missed.
+A trip is drawn whole: where the GPS was silent, the road of your earlier trips closes the gap

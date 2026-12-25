@@ -1,12 +1,16 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:my_bike/api_client.dart';
+import 'package:my_bike/data/local_db.dart';
 import 'package:my_bike/l10n/tongue.dart';
 import 'package:my_bike/screens/approvals_screen.dart';
 import 'package:my_bike/services/consents.dart';
 import 'package:my_bike/theme.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'support/app.dart';
+import 'support/fakes.dart';
 
 final _pages = GlobalKey<NavigatorState>();
 List<Map> _said(TestApp app) => [
@@ -203,6 +207,36 @@ void main() {
     await t.runAsync(() => Tongue.choose('en'));
   });
 
+  testWidgets('only the permission whose words changed is asked again',
+      (t) async {
+    SharedPreferences.setMockInitialValues({
+      'mb_consents_${LocalDb.owner}': jsonEncode({
+        for (final p in Consents.all)
+          p: {
+            'choice': p == 'voice' ? 'refused' : 'given',
+            'version': '1',
+            'at': '2026-12-24T09:00:00Z'
+          }
+      })
+    });
+    final api = FakeApi()..offline = true;
+    await t.runAsync(() => Consents.load(api, FakeSync(api)));
+    expect([
+      for (final p in Consents.all)
+        if (Consents.open(p)) p
+    ], [
+      'account'
+    ]);
+    expect(Consents.refused('voice'), isTrue, reason: 'a no stays a no');
+    expect(Consents.closed, isFalse);
+    expect(approvalText(Consents.of('account'), 'account'),
+        startsWith('The words have changed'));
+    expect(approvalText(Consents.of('location'), 'location'),
+        'Agreed on 24 Dec 2026');
+    expect(approvalText(Consents.of('account')), 'Agreed on 24 Dec 2026',
+        reason: 'what was answered then stays so in the list');
+  });
+
   test('the receipt has the words, the day and the seal', () async {
     TestWidgetsFlutterBinding.ensureInitialized();
     final html = await receiptHtml({
@@ -217,6 +251,20 @@ void main() {
           'device': '<Pixel>',
           'app_version': '3.18.0',
           'seal': 'abc123'
+        },
+        {
+          'purpose': 'account',
+          'version': '1',
+          'lang': 'en',
+          'choice': 'given',
+          'at': '2026-12-23T09:00:00.000Z',
+          'seal': 'def456',
+          'words': {
+            'title': 'The old title',
+            'parts': [
+              {'head': 'Who else gets it', 'text': 'The old words'}
+            ]
+          }
         }
       ]
     });
@@ -226,7 +274,10 @@ void main() {
       '24 Dec 2026',
       'abc123',
       '&lt;Pixel&gt;',
-      'One Click Solution'
+      'One Click Solution',
+      'The old title',
+      'The old words',
+      '23 Dec 2026'
     ]) {
       expect(html, contains(x));
     }

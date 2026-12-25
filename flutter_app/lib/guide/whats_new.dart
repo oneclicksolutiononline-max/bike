@@ -15,7 +15,7 @@ class WhatsNew {
   static const lines = [
     'It went to reserve? Tap the pencil beside the litres and set the petrol right',
     'Trips the phone noticed by itself: how many there are, and what each one was',
-    'You decide: every permission in plain words, and taken back with one tap',
+    'A trip is drawn whole: where the GPS was silent, the road of your earlier trips closes the gap',
     'Saved at once, also where the internet is weak: photos follow by themselves',
     'Your own bike stands in the studio on Home, without what was behind it',
     'Share a trip as a picture, with your line and the kilometres',

@@ -1136,6 +1136,16 @@ test("e-mails go through Resend from the moment its key is saved, and by Cloudfl
     [refuse, may] = [null, false];
     assert.equal((await save({ from: "hello@example.org" })).json.status, "connected");
     assert.equal(sent().at(-1).from, "My Bike <hello@example.org>");
+    // Allowed for one domain only, and nothing entered: the address of that domain is found.
+    const only = "This API key is not authorized to send emails from mail.oneclicksolution.online";
+    refuse = (a) => a.path === "/emails" && !a.body.from.endsWith("@oneclicksolution.online>") && [403, { name: "validation_error", message: only }];
+    assert.equal((await save()).json.status, "connected");
+    assert.equal(sent().at(-1).from, "My Bike <mybike@oneclicksolution.online>");
+    // Refused for every address: Resend's own words, and not that the key is wrong.
+    refuse = (a) => a.path === "/emails" && [403, { name: "validation_error", message: only }];
+    const no = await save();
+    assert.deepEqual([no.status, no.json.status, no.json.problem], [200, "error", `Resend: ${only}`]);
+    refuse = null;
     await s.boss("POST", "/api/integrations/resend/toggle", { enabled: false });
     assert.equal((await mail()).json.sent, 1);
     assert.equal(s.mails.length, 4, "switched off");

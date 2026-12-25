@@ -19,6 +19,13 @@ export const CONSENT_SCHEMA = [
 const FIELDS = ["id", "purpose", "version", "lang", "choice", "at", "phone_at", "app_version", "device", "about"];
 const line = (v, n) => String(v ?? "").replace(/[^\p{L}\p{N} ().:_+-]/gu, "").trim().slice(0, n) || null;
 
+/** Words that people no longer see in the app, for their receipt. */
+function oldWords(r) {
+  const all = TEXTS[r.version]?.[r.lang], t = all?.[r.purpose], now = TEXTS[NOW][r.lang]?.[r.purpose];
+  if (!t || JSON.stringify(t) === JSON.stringify(now)) return {};
+  return { words: { title: t.title, parts: ["data", "use", "who", "without"].map((k) => ({ head: all.common[k], text: t[k] })) } };
+}
+
 /** What is sealed: the row, the exact words that were shown, and the seal before it. */
 async function sealOf(row, before) {
   const words = TEXTS[row.version]?.[row.lang]?.[row.purpose] ?? null;
@@ -54,7 +61,7 @@ export class Consents {
 
   async owner(request, url) {
     const what = `${request.method} ${url.pathname}`;
-    if (what === "GET /api/consents") return jsonRes({ ok: true, version: NOW, state: this.state(), rows: this.rows().filter((r) => PURPOSES.includes(r.purpose)), whole: await whole(this.rows()) });
+    if (what === "GET /api/consents") return jsonRes({ ok: true, version: NOW, state: this.state(), rows: this.rows().filter((r) => PURPOSES.includes(r.purpose)).map((r) => ({ ...r, ...oldWords(r) })), whole: await whole(this.rows()) });
     if (what !== "POST /api/consents") return errRes("Not found", 404);
     const body = await request.json(), answers = Array.isArray(body.answers) ? body.answers.slice(0, 20) : [], at = nowIso();
     const good = answers.filter((a) => PURPOSES.includes(a?.purpose) && CHOICES.includes(a.choice) && TEXTS[a.version]?.[a.lang]?.[a.purpose] && /^[A-Za-z0-9-]{8,60}$/.test(a.id || ""));

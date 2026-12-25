@@ -1,11 +1,12 @@
 // Keeps every wording of what people approve in consent-texts.js, as the app shows it
 // (flutter_app/assets/legal/consent). A wording someone may have agreed to is never changed:
-// for a new one raise VERSION here and in flutter_app/lib/services/consents.dart, then run
+// for a new one raise VERSION here and in flutter_app/lib/services/consents.dart, name there in
+// `since` which purposes have new words, then run
 //   node app/scripts/build-consents.mjs
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 
-export const VERSION = "1", LANGS = ["en", "hi", "mr", "ur"];
+export const VERSION = "2", LANGS = ["en", "hi", "mr", "ur"];
 const at = (p) => new URL(p, import.meta.url), out = at("../consent-texts.js");
 export function parse(text) {
   const all = { common: {} };

@@ -229,6 +229,7 @@ class _RidingViewState extends State<RidingView> {
       else if (here)
         RideMap(
           segments: gps.segments,
+          guesses: gps.holes,
           planned: plan.isEmpty ? const [] : BikeCalc.decodePolyline(plan),
           here: at,
           bearing: gps.lastBearing,

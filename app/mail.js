@@ -22,8 +22,8 @@ async function resend(token, method, path, body, once) {
   }
 }
 
-/** Which address to write from: the one that was entered, or one of a domain that Resend has confirmed. */
-async function senderOf({ token, from }) {
+/** Which addresses to write from, the best first: the one that was entered, or one of a domain that Resend has confirmed. */
+async function sendersOf({ token, from }) {
   let domains = null;
   try {
     domains = (await resend(token, "GET", "/domains")).data ?? [];
@@ -31,24 +31,29 @@ async function senderOf({ token, from }) {
     // A key that may only send cannot look; then sending itself shows whether it is right.
     if (e.code !== "restricted_api_key") throw e;
   }
-  if (!domains) return from || MAIL_FROM.email;
+  if (!domains) return from ? [from] : [MAIL_FROM.email, `mybike@${domainOf(MAIL_FROM.email).replace(/^[^.]+\./, "")}`];
   const good = domains.filter((d) => d.status === "verified" && d.capabilities?.sending !== "disabled").map((d) => d.name);
-  if (from ? good.includes(domainOf(from)) : good.includes(domainOf(MAIL_FROM.email))) return from || MAIL_FROM.email;
-  if (!from && good.length) return `mybike@${good[0]}`;
+  if (from ? good.includes(domainOf(from)) : good.includes(domainOf(MAIL_FROM.email))) return [from || MAIL_FROM.email];
+  if (!from && good.length) return [`mybike@${good[0]}`];
   throw failed(`${from ? domainOf(from) : "Your domain"} is not verified in Resend yet. Verify it there under Domains; e-mails go through Resend from then on.`, "domain_not_ready", 403);
 }
 
 /** Looked up once an hour in each running copy; only a sender that worked is kept. */
 const senders = new Map();
 async function byResend(key, mail, once) {
-  const c = safeJsonParse(key, {}), have = senders.get(key), from = have && have.till > Date.now() ? have.from : await senderOf(c);
-  try {
-    await resend(c.token, "POST", "/emails", { from: `${MAIL_FROM.name} <${from}>`, to: [mail.to], subject: mail.subject, text: mail.text, ...(mail.html ? { html: mail.html } : {}) }, once);
-  } catch (e) {
-    senders.delete(key);
-    throw e;
+  const c = safeJsonParse(key, {}), have = senders.get(key), from = have && have.till > Date.now() ? [have.from] : await sendersOf(c);
+  for (const [i, address] of from.entries()) {
+    try {
+      // The same mail from another address is another request to Resend.
+      await resend(c.token, "POST", "/emails", { from: `${MAIL_FROM.name} <${address}>`, to: [mail.to], subject: mail.subject, text: mail.text, ...(mail.html ? { html: mail.html } : {}) }, once && `${once}-${i}`);
+      senders.set(key, { from: address, till: Date.now() + 3600e3 });
+      return;
+    } catch (e) {
+      senders.delete(key);
+      // Only a sender that is not allowed is a reason to try the next one.
+      if (i === from.length - 1 || ![400, 403].includes(e.status)) throw e;
+    }
   }
-  senders.set(key, { from, till: Date.now() + 3600e3 });
 }
 
 /** Tries a key: {ok, status, error}. A wrong key is "invalid"; a domain that is not ready yet is "error". */
@@ -59,7 +64,8 @@ export async function checkResend(key) {
     await byResend(key, { to: "delivered@resend.dev", subject: "My Bike", text: "Test" });
     return { ok: true, status: "connected", error: null };
   } catch (e) {
-    const wrong = e.status === 401 || e.code === "invalid_api_key" || e.code === "suspended_api_key" || /api key/i.test(e.message);
+    logEvent("resend_check_failed", { code: e.code || e.name || "unknown", status: e.status ?? null, message: String(e.message).slice(0, 160) });
+    const wrong = e.status === 401 || e.code === "invalid_api_key" || /api key is invalid/i.test(e.message);
     return wrong ? { ok: false, status: "invalid", error: "Resend did not accept this key." } : { ok: false, status: "error", error: e.code === "domain_not_ready" ? e.message : `Resend: ${e.message}` };
   }
 }

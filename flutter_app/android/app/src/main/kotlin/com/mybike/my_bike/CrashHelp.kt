@@ -36,8 +36,8 @@ import org.json.JSONObject
 
 /**
  * Help after a crash. During a trip it listens for one (CrashMath). Then the phone rings and
- * counts down; if nobody says "I am fine", it calls the first of the family and asks the server to
- * write to all of them with the place. It is off until the person has said who that is.
+ * counts down; if nobody says "I am fine", it sends all of the family the place by SMS, calls the
+ * first of them and asks the server to write to them as well. It is off until the person has said who that is.
  */
 object CrashHelp : SensorEventListener {
     const val FINE = "com.mybike.my_bike.action.HELP_FINE"
@@ -77,6 +77,7 @@ object CrashHelp : SensorEventListener {
         if (what != null) {
             e.putBoolean("on", what["on"] == true)
             for (k in listOf("key", "base", "phone", "who")) e.putString(k, what[k] as? String)
+            e.putString("phones", (what["phones"] as? List<*>)?.joinToString("\n"))
             for ((k, v) in what["words"] as? Map<*, *> ?: emptyMap<Any, Any>()) e.putString("w_$k", v.toString())
         }
         e.apply()
@@ -92,6 +93,11 @@ object CrashHelp : SensorEventListener {
             "seen" to HelpActivity.seen,
             "sensor" to (sensor(c) != null),
             "may_call" to mayCall(c),
+            "can_sms" to HelpSms.can(c),
+            "may_sms" to HelpSms.may(c),
+            "sms_busy" to HelpSms.busy,
+            "sms_ok" to HelpSms.ok,
+            "sms_failed" to HelpSms.failed,
             "may_show" to (Build.VERSION.SDK_INT < 34 || nm.canUseFullScreenIntent()),
         )
     }
@@ -167,7 +173,12 @@ object CrashHelp : SensorEventListener {
         quiet()
         step = Step.OVER
         (c.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(NOTE)
-        if (told) tell(c, "fine", SystemClock.elapsedRealtime())
+        // Whoever has no message yet gets none; the others hear that all is well.
+        if (!test) HelpSms.stop()
+        if (told) {
+            tell(c, "fine", SystemClock.elapsedRealtime())
+            if (HelpSms.ok > 0) sms(c, "smsFine", null) {}
+        }
     }
 
     // ---------- Getting help ----------
@@ -185,7 +196,24 @@ object CrashHelp : SensorEventListener {
         stayAwake(c, TRY_FOR_MS)
         note(c)
         tell(c, "crash", SystemClock.elapsedRealtime())
+        sms(c, "smsCrash", where) { went ->
+            if (went && step == Step.TELLING) {
+                step = Step.TOLD
+                note(c)
+            }
+        }
         phone(c)
+    }
+
+    private fun sms(c: Context, words: String, at: Location?, then: (Boolean) -> Unit) {
+        val to = prefs(c).getString("phones", null)?.split("\n")?.filter { it.isNotBlank() } ?: return
+        val said = prefs(c).getString("w_$words", null) ?: return
+        HelpSms.send(c, to, HelpSms.text(said, at?.latitude, at?.longitude), then)
+    }
+
+    /** So that the family knows the message, and the person that it works. */
+    fun trySms(c: Context) {
+        if (step != Step.COUNTING && step != Step.TELLING) sms(c, "smsTest", null) {}
     }
 
     @SuppressLint("MissingPermission")
@@ -320,6 +348,7 @@ class HelpReceiver : BroadcastReceiver() {
         when (intent.action) {
             CrashHelp.FINE -> CrashHelp.fine(c)
             CrashHelp.NOW -> CrashHelp.call(c)
+            HelpSms.SENT -> HelpSms.heard(intent.getIntExtra("round", 0), resultCode)
         }
     }
 }

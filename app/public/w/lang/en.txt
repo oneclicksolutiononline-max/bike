@@ -2165,3 +2165,39 @@ The words have changed. Please read them again.
 The phone held the GPS back
 Battery Saver switches the location off with the screen. Turn it off while you ride, and no part of a trip is missed.
 A trip is drawn whole: where the GPS was silent, the road of your earlier trips closes the gap
+If you do not answer, it calls the first person here and sends all of them the place, by SMS and by e-mail. The SMS goes from your SIM and needs no internet.
+Without it nobody is called. Tap to allow.
+My Bike may not send SMS yet
+Without internet it is the only message that arrives. Tap to allow.
+Allow messages
+Open the settings of My Bike. Tap the three dots at the top and then "Allow restricted settings", if it is there. Then: Permissions, SMS, Allow.
+Send a test SMS?
+It goes from your SIM to everyone with a phone number. If your plan has no free SMS left, your operator charges for it.
+The test SMS is on its way. Ask whether it arrived.
+Not every SMS could be sent. Check the numbers.
+The SMS could not be sent. Check the network and your SMS balance.
+Send a test SMS
+So that they know it, and you know that it works
+{} may have had an accident and does not answer. Call now or go there.
+{} is fine. No help is needed.
+Test from My Bike. After an accident of {} you get the place this way.
+After an accident your family gets the place by SMS too, without internet: Profile, Help after a crash
+Your family gets the place by SMS too, also without internet. Open it once and allow SMS.
+With one tap, from your SIM
+One tap, and it is done
+Your phone shows the number of its SIM. Tap it, and My Bike does the rest. No SMS and no code.
+Show my number
+This phone does not show the number of its SIM.
+Go on without the free days
+The phone shows the number of its own SIM, and a new user takes it with one tap. Then there is one free trial for each number. No SMS, no code, no cost.
+Check my number
+Checked
+Your number is checked
+Only Indian mobile numbers can be checked.
+Check my number first
+Check your mobile number first.
+Numbers cannot be checked right now.
+Too many tries. Wait a while.
+Number check changed
+Check mobile numbers
+{#} numbers checked

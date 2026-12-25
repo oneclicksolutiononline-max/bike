@@ -334,8 +334,12 @@ class _ProfileTabState extends State<ProfileTab> {
                   title: 'Help after a crash',
                   subtitle: 'Your family is called and gets the place',
                   chevron: true,
-                  onTap: () => pushPage(context, 'Help after a crash',
-                      CrashHelpScreen(api: store.api)))),
+                  onTap: () => pushPage(
+                      context,
+                      'Help after a crash',
+                      CrashHelpScreen(
+                          api: store.api,
+                          name: '${account['first_name'] ?? ''}')))),
         ]),
       if (store.plans.worthShowing)
         Section(children: [

@@ -5,6 +5,7 @@
 import { askKeeper, cannotClose, close, currentPlan, daysFor, eraseAccount, isPaying, reopen } from "./erase.js";
 import { releases } from "./get.js";
 import { sendMail } from "./mail.js";
+import { adminNumber, numberState } from "./number.js";
 import { adminReports, waitingReports } from "./reports.js";
 import { ACTIVITY, FREE_PART, METRICS, SERVICES, addDays, baseOf, daysOf, freeOf, ledger, marksPassed, partOf, priceOn, projection, rateOn, serviceOf, shareOut, storageUsage, sums, unusual } from "./costs.js";
 import {
@@ -548,6 +549,7 @@ export async function handleAdmin(request, env, admin, path, method, proven) {
         days: daysBack, people: rooms.map((r) => ({ id: r.user_id, name: [r.first_name, r.surname].filter(Boolean).join(" ") || r.email, db_bytes: r.db_bytes, media_bytes: r.media_bytes, files: r.files })),
         strays: await all(DB, "SELECT * FROM stray_files ORDER BY size_bytes DESC LIMIT 300"), warn_mb: settings.budgets.storage_mb });
     }
+    if (what === "number") return jsonRes({ ok: true, ...(await numberState(DB)) });
     if (what === "health") {
       const t0 = Date.now();
       await DB.prepare("SELECT 1").first();
@@ -591,6 +593,11 @@ export async function handleAdmin(request, env, admin, path, method, proven) {
   const no = need();
   if (no) return no;
 
+  if (what === "number" && method === "PUT") {
+    const r = await adminNumber(DB, body);
+    if (r.ok) await audit(DB, admin, "number_set", "number", undefined, { on: body.on === true }).run();
+    return r;
+  }
   if (what === "strays" && p[1] === "delete" && method === "POST") {
     const keys = Array.isArray(body.keys) ? body.keys.slice(0, 200).map(String) : [];
     const rows = [];

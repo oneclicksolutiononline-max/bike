@@ -79,7 +79,7 @@ void main() {
   testWidgets('help after a crash: who is told, the phone knows it, a test',
       (t) async {
     Map? given;
-    var tried = 0;
+    var tried = 0, texted = 0, maySms = false;
     // Notifications yes, calling no.
     const permissions =
         MethodChannel('flutter.baseflow.com/permissions/methods');
@@ -96,11 +96,17 @@ void main() {
         (c) async {
       if (c.method == 'set') given = c.arguments as Map?;
       if (c.method == 'try') tried++;
+      if (c.method == 'trySms') texted++;
       return c.method == 'state'
           ? {
               'on': given?['on'] == true,
               'sensor': true,
               'may_call': false,
+              'can_sms': true,
+              'may_sms': maySms,
+              'sms_busy': false,
+              'sms_ok': texted,
+              'sms_failed': 0,
               'may_show': true
             }
           : true;
@@ -125,9 +131,28 @@ void main() {
         {'name': 'Aai', 'phone': '9876543210', 'email': 'aai@example.com'});
     expect([given!['on'], given!['key'], given!['phone']],
         [true, 'K' * 22, '9876543210']);
-    expect(asked, [17, 8], reason: 'notifications and calls');
+    expect(asked, [17, 8, 13], reason: 'notifications, calls and SMS');
+    expect(given!['phones'], ['9876543210']);
+    expect((given!['words'] as Map)['smsCrash'],
+        startsWith('Asha may have had an accident'));
     expect((given!['words'] as Map)['in'], 'Help is called in {} seconds');
     expect(find.text('My Bike may not call yet'), findsOneWidget);
+    // Not allowed: the way through the settings of Android is said.
+    expect(find.text('Send a test SMS'), findsNothing);
+    await _open(t, 'My Bike may not send SMS yet', page: CrashHelpScreen);
+    expect(find.textContaining('Allow restricted settings'), findsOneWidget);
+    maySms = true;
+    await _press(t, 'Cancel');
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await t.pumpAndSettle();
+    expect(find.text('My Bike may not send SMS yet'), findsNothing);
+    await _open(t, 'Send a test SMS', page: CrashHelpScreen);
+    expect(texted, 0, reason: 'it is asked first, it can cost money');
+    await _press(t, 'Send');
+    expect(texted, 1);
+    await t.pump(const Duration(seconds: 10));
+    await t.pumpAndSettle();
     await _open(t, 'Try it', page: CrashHelpScreen);
     expect(tried, 1);
     await _open(t, 'Send a test e-mail', page: CrashHelpScreen);

@@ -9,7 +9,7 @@ import 'guide.dart';
 /// What the guide after an update shows. With a new version that brings
 /// something to show: raise [version] and replace the steps.
 class WhatsNew {
-  static const version = 31900;
+  static const version = 32000;
   static const seenKey = 'mb_guide_seen';
 
   static const lines = [
@@ -20,7 +20,7 @@ class WhatsNew {
     'Your own bike stands in the studio on Home, without what was behind it',
     'Share a trip as a picture, with your line and the kilometres',
     'The story of your month, page by page',
-    'Something wrong or missing? Write to My Bike and get the answer in the app',
+    'After an accident your family gets the place by SMS too, without internet: Profile, Help after a crash',
   ];
   static const adminLines = <String>[];
 
@@ -28,8 +28,8 @@ class WhatsNew {
         const GuideStep(
             'tab_profile', 'Your page', 'What is new is on your page. Tap it.',
             tab: 0, tap: true),
-        const GuideStep('row_approvals', 'My approvals',
-            'Everything you agreed to stands here, with the day. Read it, take it back, or save it as a PDF.'),
+        const GuideStep('row_help', 'Help after a crash',
+            'Your family gets the place by SMS too, also without internet. Open it once and allow SMS.'),
         const GuideStep('row_report', 'Report a problem',
             'Write what is wrong or what you wish for. Photos help. The answer comes back here.'),
         const GuideStep('row_backup', 'Backup and restore',

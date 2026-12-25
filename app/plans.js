@@ -3,6 +3,8 @@
 // Nothing here decides a price or who gets what: the admin does, and until the admin switches
 // plans on, everyone has everything. Whether someone has paid is only ever read from the
 // payment company itself; a message from it just says that it is time to look.
+import { markOf } from "./erase.js";
+import { numberSettings, provenOf } from "./number.js";
 import { errRes, getIntegrationSecret, jsonRes, logEvent, nowIso, safeJsonParse, timingSafeEq, todayIst, uid } from "./user_api.js";
 
 export const PLAN_IDS = ["basic", "plus", "premium"];
@@ -342,6 +344,9 @@ async function look(env, c, sub) {
       // Only called ended when it has: otherwise it would be charged after days that nobody had.
       if (!(await endAutoPay(c, sub.id))) throw new GatewayError(0, STILL);
       Object.assign(next, { status: "failed", autopay: "cancelled", next_charge_at: null });
+    } else {
+      const mine = await provenOf(DB, sub.user_id);
+      if (mine) await DB.prepare("INSERT OR REPLACE INTO trial_marks (mark, started_at) VALUES (?, ?)").bind(await markOf(env, { number: mine.number }), ts).run();
     }
   }
   if (["status", "autopay", "period_start", "period_end", "next_charge_at", "approved_at"].every((k) => (next[k] ?? null) === (sub[k] ?? null))) {
@@ -410,7 +415,7 @@ export const tellPerson = (env, userId) =>
 const phoneOf = (v) => String(v || "").replace(/\D/g, "").slice(-10);
 
 /** What someone would agree to, worked out here and shown before anything is agreed. */
-export async function quote(env, user, { plan_id, months, price_id }) {
+export async function quote(env, user, { plan_id, months, price_id, no_trial }, mayTry = no_trial !== true) {
   const settings = await settingsOf(env.DB);
   const plan = forSale(await catalogOf(env.DB)).find((p) => p.id === plan_id);
   const price = plan?.prices.find((p) => p.months === Number(months));
@@ -420,10 +425,16 @@ export async function quote(env, user, { plan_id, months, price_id }) {
   const subs = (await env.DB.prepare("SELECT * FROM subscriptions WHERE user_id = ?").bind(user.id).all()).results || [];
   const { on } = currentOf(subs, now, settings.plans.grace_days);
   const had = await env.DB.prepare("SELECT allowed_again_at FROM trials WHERE user_id = ?").bind(user.id).first();
-  const trial = settings.trial.on && settings.trial.plans.includes(plan_id) && settings.trial.days > 0 && !on && (!had || !!had.allowed_again_at) && !subs.some((s) => s.period_start && s.provider !== "manual");
+  const trial = mayTry && settings.trial.on && settings.trial.plans.includes(plan_id) && settings.trial.days > 0 && !on && (!had || !!had.allowed_again_at) && !subs.some((s) => s.period_start && s.provider !== "manual");
   // A plan given for free does not change what was bought.
   const bought = currentOf(subs.filter((s) => s.provider === "cashfree"), now, settings.plans.grace_days).on;
   const out = { plan_id, plan_name: plan.name, months: price.months, price_id: price.id, amount_paise: price.amount_paise, normal_paise: price.normal_paise ?? null, trial_days: trial ? settings.trial.days : 0, credit_days: 0, replaces: null };
+  // Where numbers are checked, there is one trial for each of them.
+  if (trial && (await numberSettings(env.DB)).on) {
+    const mine = await provenOf(env.DB, user.id);
+    if (!mine) out.needs_number = true;
+    else if (!had && (await env.DB.prepare("SELECT 1 AS x FROM trial_marks WHERE mark = ?").bind(await markOf(env, { number: mine.number })).first())) return quote(env, user, { plan_id, months, price_id }, false);
+  }
   if (trial) return { ...out, first_charge_at: later(now, settings.trial.days), today_paise: 100, today_back: true };
   const paidTill = bought && ["active", "cancelled", "past_due"].includes(bought.status) && bought.period_end > now ? bought.period_end : null;
   if (bought) out.replaces = bought.id;
@@ -458,6 +469,7 @@ export async function subscribe(env, user, body, origin, isAdmin) {
   if (phone.length !== 10) return errRes("Add your mobile number in My details first.", 400, { needs_phone: true });
   const q = await quote(env, user, body);
   if (q.error) return errRes(q.error, 409, q.changed ? { price_changed: true } : {});
+  if (q.needs_number) return errRes("Check your mobile number first.", 400, { needs_number: true });
   // Exactly what was on the screen, with its amounts and days, or it is shown again.
   if (body.agree !== consentText(q)) return errRes("Something has changed since. Look at it again.", 409, { price_changed: true });
   const ts = nowIso(), id = uid("sub");

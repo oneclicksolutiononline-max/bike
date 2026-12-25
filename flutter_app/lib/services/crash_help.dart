@@ -20,17 +20,21 @@ class CrashHelp {
       {required bool on,
       required String? key,
       required String server,
-      required List people}) async {
+      required List people,
+      String name = ''}) async {
     String said(String english) => tr(english).replaceAll('\u2060', '');
+    final phones = [
+      for (final p in people)
+        if ((p as Map)['phone'] case final String n) n
+    ];
+    final who = name.trim().isEmpty ? 'My Bike' : own(name.trim());
     try {
       await phone.invokeMethod('set', {
         'on': on && key != null,
         'key': key,
         'base': server,
-        'phone': people
-            .map((p) => (p as Map)['phone'])
-            .whereType<String>()
-            .firstOrNull,
+        'phone': phones.firstOrNull,
+        'phones': phones,
         'words': {
           'title': said('Help after a crash'),
           'ask': said('Are you all right?'),
@@ -47,6 +51,11 @@ class CrashHelp {
           'now': said('Call for help now'),
           '112': said('Call 112'),
           'close': said('Close'),
+          'smsCrash': said(
+              '$who may have had an accident and does not answer. Call now or go there.'),
+          'smsFine': said('$who is fine. No help is needed.'),
+          'smsTest': said(
+              'Test from My Bike. After an accident of $who you get the place this way.'),
         },
       });
     } catch (_) {}
@@ -56,6 +65,36 @@ class CrashHelp {
     try {
       await phone.invokeMethod('set', null);
     } catch (_) {}
+  }
+
+  /// Whether My Bike may send messages; asked for once.
+  static Future<bool> maySms() async {
+    try {
+      return await Permission.sms.request().isGranted;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<void> openSettings() async {
+    try {
+      await openAppSettings();
+    } catch (_) {}
+  }
+
+  /// Sends the test message to everyone with a number; how many went out.
+  static Future<({int sent, int failed})> trySms() async {
+    await phone.invokeMethod('trySms');
+    var s = await state();
+    for (var i = 0; i < 40 && s['sms_busy'] == true; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      s = await state();
+    }
+    final still = s['sms_busy'] == true ? 1 : 0;
+    return (
+      sent: (s['sms_ok'] as int?) ?? 0,
+      failed: ((s['sms_failed'] as int?) ?? 0) + still
+    );
   }
 
   static Future<void> tryIt() => phone.invokeMethod('try');

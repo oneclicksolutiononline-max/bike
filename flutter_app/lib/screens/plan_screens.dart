@@ -9,6 +9,7 @@ import '../services/updater_service.dart';
 import '../state/plans.dart';
 import '../theme.dart';
 import '../utils.dart';
+import 'number_check.dart';
 import '../widgets/cockpit.dart';
 import '../widgets/ios_ui.dart';
 import '../widgets/words.dart';
@@ -575,6 +576,7 @@ class _AgreeScreenState extends State<AgreeScreen> with WidgetsBindingObserver {
   /// The subscription that the UPI app was opened for.
   String? _open;
   String _state = 'pending';
+  bool _noTrial = false;
 
   @override
   void initState() {
@@ -599,7 +601,8 @@ class _AgreeScreenState extends State<AgreeScreen> with WidgetsBindingObserver {
     final r = await api.send('POST', '/api/plan/quote', body: {
       'plan_id': widget.planId,
       'months': widget.months,
-      'price_id': widget.priceId
+      'price_id': widget.priceId,
+      if (_noTrial) 'no_trial': true
     });
     if (!mounted) return;
     setState(() {
@@ -614,6 +617,7 @@ class _AgreeScreenState extends State<AgreeScreen> with WidgetsBindingObserver {
       'plan_id': widget.planId,
       'months': widget.months,
       'price_id': _q!['price_id'],
+      if (_noTrial) 'no_trial': true,
       // The server compares it with what it would take now.
       'agree': _q!['agree'],
       'agreed': true
@@ -779,9 +783,25 @@ class _AgreeScreenState extends State<AgreeScreen> with WidgetsBindingObserver {
                       'I agree to these payments by UPI AutoPay until I stop them.',
                 ),
               ),
-              FilledButton(
-                  onPressed: _agreed && !_busy ? _start : null,
-                  child: Text(_busy ? 'One moment' : 'Go to my UPI app')),
+              if (q['needs_number'] == true) ...[
+                FilledButton(
+                    onPressed: () async {
+                      if (await NumberCheckScreen.open(context, api)) {
+                        await _ask();
+                      }
+                    },
+                    child: const Text('Check my number first')),
+                // For a phone that cannot show its number.
+                TextButton(
+                    onPressed: () {
+                      _noTrial = true;
+                      unawaited(_ask());
+                    },
+                    child: const Text('Go on without the free days')),
+              ] else
+                FilledButton(
+                    onPressed: _agreed && !_busy ? _start : null,
+                    child: Text(_busy ? 'One moment' : 'Go to my UPI app')),
               const SizedBox(height: 10),
               Text(
                   'You approve it with your UPI PIN in your own UPI app. My Bike never sees or asks for it.',

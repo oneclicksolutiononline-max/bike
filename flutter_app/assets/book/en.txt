@@ -307,9 +307,9 @@ You use somebody else's vehicle with your own link. You do not have to sign in.
 If the phone feels a hard knock during a trip and nobody moves after it, it rings and asks whether you are all right. Without an answer your family is told.
 - Open {Help after a crash} in your profile.
 - Enter up to three people with phone number and e-mail address. The first one is called.
-- Tap {Save} and allow calls.
+- Tap {Save} and allow calls and SMS. The SMS goes from your SIM, also without internet.
 - Tap {Try it}: the phone rings and counts down, and nobody is called.
-- Tap {Send a test e-mail} and ask whether it arrived.
+- Tap {Send a test SMS} and {Send a test e-mail}, and ask whether they arrived.
 ! It can miss a crash, or ask when nothing has happened. It does not call an ambulance: for that call 112.
 = account Your account and safety
 # profile Your profile

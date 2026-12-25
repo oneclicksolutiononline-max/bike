@@ -232,7 +232,8 @@ void main() {
       expect(filter.totalDistanceM, 0);
     });
 
-    test('Does not bridge across pause/resume segment break or missing-fix gap',
+    test(
+        'A pause adds nothing; a hole on the way counts at least its straight line',
         () {
       final filter = GpsFixFilter(maxGapMs: 60000);
       filter.ingest(const GpsSample(
@@ -261,7 +262,79 @@ void main() {
           segmentIndex: 1));
       expect(gapRes.outcome, GpsFilterOutcome.gapStarted);
       expect(filter.gapCount, 1);
-      expect(filter.totalDistanceM, 0);
+      expect(filter.totalDistanceM, closeTo(1530, 15));
+      // Carried there by train or plane: a hole, but no ride.
+      final carried = filter.ingest(const GpsSample(
+          lat: 20.06,
+          lng: 72.86,
+          accuracyM: 5,
+          timeMs: 300000,
+          monoMs: 300000,
+          segmentIndex: 2));
+      expect(carried.isNewGap, true);
+      expect(filter.totalDistanceM, closeTo(1530, 15));
+    });
+
+    GpsSample fix(double metres, int second,
+            {double acc = 6, double? speed, int clock = 0, int? mono}) =>
+        GpsSample(
+            lat: 19 + metres / 110540,
+            lng: 72.8,
+            accuracyM: acc,
+            speedMps: speed,
+            timeMs: 1000000000 + second * 1000 + clock,
+            monoMs: mono ?? 5000000 + second * 1000,
+            segmentIndex: 0);
+
+    test('The way of the server is drawn, and the recorded line without it',
+        () {
+      final line = BikeCalc.encodePolyline(
+          [(lat: 18.5, lng: 73.8), (lat: 18.51, lng: 73.8)]);
+      final old = BikeCalc.wayOf({'track_polyline': '$line $line'});
+      expect((old.lines.length, old.guesses.length), (2, 0));
+      final now = BikeCalc.wayOf({
+        'track_polyline': '$line $line',
+        'way': {
+          'lines': [line],
+          'guesses': [line, '']
+        }
+      });
+      expect((now.lines.length, now.guesses.length), (1, 1));
+      expect(BikeCalc.wayOf(const {}).lines, isEmpty);
+    });
+
+    test('Ten minutes at a standstill are ten minutes', () {
+      final f = GpsFixFilter()..ingest(fix(0, 0, speed: 0));
+      for (var s = 1; s <= 600; s++) {
+        f.ingest(fix(0, s, speed: 0));
+      }
+      f.ingest(fix(20, 601, speed: 12));
+      f.ingest(fix(40, 602, speed: 15));
+      expect(f.idleMs, 600000);
+      expect(f.movingMs, 2000);
+    });
+
+    test('A weak fix counts only when the satellites say that it moves', () {
+      final f = GpsFixFilter()..ingest(fix(0, 0));
+      expect(f.ingest(fix(150, 10, acc: 60)).outcome,
+          GpsFilterOutcome.rejectedWeakAccuracy);
+      expect(f.ingest(fix(150, 10, acc: 60, speed: 0.3)).outcome,
+          GpsFilterOutcome.rejectedWeakAccuracy);
+      expect(f.ingest(fix(150, 10, acc: 120, speed: 15)).outcome,
+          GpsFilterOutcome.rejectedWeakAccuracy);
+      expect(f.ingest(fix(150, 10, acc: 60, speed: 15)).outcome,
+          GpsFilterOutcome.accepted);
+    });
+
+    test('The clock of the phone may be wrong, and the phone may restart', () {
+      final f = GpsFixFilter()..ingest(fix(0, 0));
+      // Two minutes ahead, then the satellites' own time again.
+      expect(f.ingest(fix(20, 2, clock: 120000)).outcome,
+          GpsFilterOutcome.accepted);
+      expect(f.ingest(fix(40, 4)).outcome, GpsFilterOutcome.accepted);
+      expect(
+          f.ingest(fix(60, 40, mono: 900)).outcome, GpsFilterOutcome.accepted,
+          reason: 'counting began anew');
     });
   });
 

@@ -30,7 +30,18 @@ typedef Notice = ({
 /// words that were shown (app/consents.js).
 class Consents {
   /// Raised together with app/scripts/build-consents.mjs when the words change.
-  static const version = '1';
+  static const version = '2';
+
+  /// From which version on the words of a purpose are the ones of today. Only
+  /// those whose words changed are asked again; the others started with '1'.
+  static const since = {'account': 2};
+
+  /// Whether [said] is an answer to the words of today.
+  static bool today(String purpose, Object? said) {
+    final n = int.tryParse('$said');
+    return n != null && n >= (since[purpose] ?? 1) && n <= int.parse(version);
+  }
+
   static const all = [
     'account',
     'location',
@@ -59,11 +70,12 @@ class Consents {
   static Map? of(String purpose) => _state[purpose];
   static bool has(String purpose) {
     final s = _state[purpose];
-    return s?['choice'] == 'given' && s?['version'] == version;
+    return s?['choice'] == 'given' && today(purpose, s?['version']);
   }
 
   /// Not answered yet, or answered for other words.
-  static bool open(String purpose) => _state[purpose]?['version'] != version;
+  static bool open(String purpose) =>
+      !today(purpose, _state[purpose]?['version']);
 
   /// Said no to what it cannot do without.
   static bool get closed => needed.any(refused);

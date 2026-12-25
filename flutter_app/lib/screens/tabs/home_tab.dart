@@ -66,7 +66,7 @@ class _HomeTabState extends State<HomeTab> {
 
   /// Route of the newest trip, for the map card.
   String? _routeOf;
-  List<List<GeoPoint>> _route = const [];
+  List<List<GeoPoint>> _route = const [], _guesses = const [];
   GeoPoint? _here;
   bool _soFar = false;
   Position? _at;
@@ -102,12 +102,12 @@ class _HomeTabState extends State<HomeTab> {
     unawaited(_findPhone());
     unawaited(() async {
       final r = await store.api.get('/api/rides/$id', cacheKey: 'ride_$id');
-      final line = '${(r.data['ride'] as Map?)?['track_polyline'] ?? ''}';
       if (!mounted || _routeOf != id) return;
-      setState(() => _route = [
-            for (final s in line.split(' '))
-              if (s.isNotEmpty) BikeCalc.decodePolyline(s)
-          ]);
+      final way = BikeCalc.wayOf(r.data['ride'] as Map? ?? const {});
+      setState(() {
+        _route = way.lines;
+        _guesses = way.guesses;
+      });
     }());
   }
 
@@ -674,6 +674,7 @@ class _HomeTabState extends State<HomeTab> {
           child: Stack(fit: StackFit.expand, children: [
             RideMap(
                 segments: shown ? _route : const [],
+                guesses: shown ? _guesses : const [],
                 here: shown ? null : _here,
                 still: true,
                 silver: true,

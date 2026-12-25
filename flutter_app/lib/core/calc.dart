@@ -238,6 +238,28 @@ class BikeCalc {
     return out.toString();
   }
 
+  /// The way of a trip as the server gives it: what is known, and straight
+  /// guesses across the holes that no earlier trip could close.
+  static ({
+    List<List<({double lat, double lng})>> lines,
+    List<List<({double lat, double lng})>> guesses
+  }) wayOf(Map ride) {
+    List<List<({double lat, double lng})>> all(Iterable list) => [
+          for (final x in list)
+            if ('$x'.isNotEmpty) decodePolyline('$x')
+        ].where((l) => l.isNotEmpty).toList();
+    final way = ride['way'];
+    return way is Map
+        ? (
+            lines: all(way['lines'] as List? ?? const []),
+            guesses: all(way['guesses'] as List? ?? const [])
+          )
+        : (
+            lines: all('${ride['track_polyline'] ?? ''}'.split(' ')),
+            guesses: []
+          );
+  }
+
   /// Drops points that lie within [toleranceM] of the line through their
   /// neighbours (Douglas-Peucker), keeping the shape of the route.
   static List<({double lat, double lng})> simplifyPath(
@@ -439,6 +461,16 @@ class GpsSample {
     required this.monoMs,
     required this.segmentIndex,
   });
+
+  GpsSample inPart(int part) => GpsSample(
+      lat: lat,
+      lng: lng,
+      accuracyM: accuracyM,
+      speedMps: speedMps,
+      bearing: bearing,
+      timeMs: timeMs,
+      monoMs: monoMs,
+      segmentIndex: part);
 }
 
 enum GpsFilterOutcome {
@@ -460,7 +492,9 @@ class GpsFilterResult {
 }
 
 /// Filters noisy/stale/duplicate/jumping/drifting GPS fixes and tracks gaps explicitly.
-/// Never bridges a pause, midnight split, tunnel, or missing-GPS interval with a straight line.
+/// Never bridges a pause or midnight. Where the phone had no position on the way, the line is
+/// broken and the straight distance counts, the least it can have been; the server finds the
+/// road of earlier trips for it (app/way.js).
 class GpsFixFilter {
   final double maxAccuracyM;
   final double
@@ -470,6 +504,9 @@ class GpsFixFilter {
   final double bridgeableGapM;
 
   GpsSample? _lastAccepted;
+
+  /// The last fix that was looked at, also when it did not count as movement.
+  GpsSample? _lastHeard;
   double totalDistanceM = 0;
   int gapCount = 0;
   int movingMs = 0;
@@ -486,7 +523,19 @@ class GpsFixFilter {
   /// Call on pause/resume or midnight segment split so no phantom segment is added.
   void breakSegment() {
     _lastAccepted = null;
+    _lastHeard = null;
   }
+
+  /// Time from [a] to [b]. The clock that runs since the phone was started
+  /// cannot be set; after a restart in the middle of a trip it begins anew.
+  static int msBetween(int aTime, int aMono, int bTime, int bMono) {
+    final byDay = bTime - aTime, byMono = bMono - aMono;
+    if (aMono <= 0 || bMono <= 0) return byDay;
+    return (byDay - byMono).abs() > 15 * 60000 && byMono < 0 ? byDay : byMono;
+  }
+
+  static int _since(GpsSample a, GpsSample b) =>
+      msBetween(a.timeMs, a.monoMs, b.timeMs, b.monoMs);
 
   void restoreTotals(
       {required double distanceM,
@@ -506,44 +555,51 @@ class GpsFixFilter {
         fix.lng.abs() > 180) {
       return const GpsFilterResult(GpsFilterOutcome.rejectedStale);
     }
-    if (fix.accuracyM <= 0 || fix.accuracyM > maxAccuracyM) {
+    final prev = _lastAccepted;
+    if (fix.accuracyM <= 0 ||
+        (fix.accuracyM > maxAccuracyM && !_movedAnyway(prev, fix))) {
       return const GpsFilterResult(GpsFilterOutcome.rejectedWeakAccuracy);
     }
 
-    final prev = _lastAccepted;
     if (prev == null) {
-      _lastAccepted = fix;
+      _lastAccepted = _lastHeard = fix;
       return const GpsFilterResult(GpsFilterOutcome.accepted);
     }
 
     // Enforce monotonic time & reject duplicates/stale fixes
-    final dtMs = (fix.monoMs > 0 && prev.monoMs > 0)
-        ? (fix.monoMs - prev.monoMs)
-        : (fix.timeMs - prev.timeMs);
+    final dtMs = _since(prev, fix);
     if (dtMs <= 0) {
       return const GpsFilterResult(GpsFilterOutcome.rejectedStale);
     }
+    // Only what passed since the last fix: standing still counts once.
+    final tickMs = math.max(0, math.min(dtMs, _since(_lastHeard ?? prev, fix)));
 
     // Explicit segment break (pause/resume/midnight) -> never add straight line across segments
     if (fix.segmentIndex != prev.segmentIndex) {
-      _lastAccepted = fix;
+      _lastAccepted = _lastHeard = fix;
       return const GpsFilterResult(GpsFilterOutcome.accepted);
-    }
-
-    // Explicit missing-fix gap -> do NOT bridge straight line! A short hop after
-    // a pause in fixes (a red light, a garage) is ordinary movement.
-    if (dtMs > maxGapMs &&
-        BikeCalc.haversineMeters(prev.lat, prev.lng, fix.lat, fix.lng) >
-            bridgeableGapM) {
-      gapCount += 1;
-      _lastAccepted = fix;
-      return const GpsFilterResult(GpsFilterOutcome.gapStarted, isNewGap: true);
     }
 
     final distM =
         BikeCalc.haversineMeters(prev.lat, prev.lng, fix.lat, fix.lng);
     final dtSec = dtMs / 1000.0;
     final impliedSpeedMps = distM / dtSec;
+
+    // No fix for a while and somewhere else now: a hole. A short hop after a
+    // pause in fixes (a red light, a garage) is ordinary movement.
+    if (dtMs > maxGapMs && distM > bridgeableGapM) {
+      gapCount += 1;
+      // The line goes on in a new part; the next fix belongs to it too.
+      _lastAccepted = _lastHeard = fix.inPart(fix.segmentIndex + 1);
+      // Nobody rides that fast: it was carried there, or a fix was wrong.
+      final ridden = impliedSpeedMps <= maxPlausibleSpeedMps;
+      if (ridden) {
+        totalDistanceM += distM;
+        movingMs += tickMs;
+      }
+      return GpsFilterResult(GpsFilterOutcome.gapStarted,
+          isNewGap: true, addedMeters: ridden ? distM : 0);
+    }
 
     // Reject impossible teleport jump
     if (impliedSpeedMps > maxPlausibleSpeedMps && distM > 80.0) {
@@ -555,7 +611,8 @@ class GpsFixFilter {
         math.max(stationaryNoiseFloorM, math.min(12.0, fix.accuracyM * 0.45));
     final speedKnownLow = fix.speedMps != null && fix.speedMps! < 0.7;
     if (distM < minMoveM && (speedKnownLow || impliedSpeedMps < 0.8)) {
-      idleMs += dtMs;
+      idleMs += tickMs;
+      _lastHeard = fix;
       return const GpsFilterResult(GpsFilterOutcome.rejectedDrift);
     }
 
@@ -563,14 +620,25 @@ class GpsFixFilter {
     final moving = impliedSpeedMps >= 1.0 ||
         (fix.speedMps != null && fix.speedMps! >= 1.0);
     if (moving) {
-      movingMs += dtMs;
+      movingMs += tickMs;
     } else {
-      idleMs += dtMs;
+      idleMs += tickMs;
     }
-    _lastAccepted = fix;
+    _lastAccepted = _lastHeard = fix;
     return GpsFilterResult(GpsFilterOutcome.accepted,
         addedMeters: distM, moving: moving);
   }
+
+  /// A phone in a pocket or a bag is often a little less exact than wanted.
+  /// While riding, with the satellites' own speed to prove it, such a fix is
+  /// far better than a hole in the way.
+  bool _movedAnyway(GpsSample? prev, GpsSample fix) =>
+      prev != null &&
+      fix.accuracyM <= 80 &&
+      (fix.speedMps ?? 0) >= 2 &&
+      _since(prev, fix) >= 5000 &&
+      BikeCalc.haversineMeters(prev.lat, prev.lng, fix.lat, fix.lng) >=
+          fix.accuracyM;
 }
 
 /// One recorded position of a trip.

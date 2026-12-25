@@ -2,6 +2,7 @@ import 'package:flutter/cupertino.dart' hide Text;
 import 'package:flutter/material.dart' hide Text;
 import '../core/calc.dart';
 import '../data/local_db.dart';
+import '../services/gps_tracker.dart';
 import '../services/gpx_service.dart';
 import '../state/bike_store.dart';
 import '../theme.dart';
@@ -67,12 +68,7 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
   }
 
   List<List<({double lat, double lng})>> get _route {
-    final saved = '${_ride['track_polyline'] ?? ''}'
-        .split(' ')
-        .where((x) => x.isNotEmpty)
-        .map(BikeCalc.decodePolyline)
-        .where((x) => x.isNotEmpty)
-        .toList();
+    final saved = BikeCalc.wayOf(_ride).lines;
     if (saved.isNotEmpty) return saved;
     final bySegment = <int, List<({double lat, double lng})>>{};
     for (final p in _points) {
@@ -233,7 +229,7 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
   Widget _page(BuildContext context, Widget? _) {
     final p = context.palette;
     final ride = _ride;
-    final route = _route;
+    final route = _route, guesses = BikeCalc.wayOf(ride).guesses;
     final stops = (ride['stops'] as List?) ?? const [];
     final jobs = (_detail['jobs'] as List?) ?? const [];
     final expenses = (_detail['expenses'] as List?) ?? const [];
@@ -261,7 +257,7 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
                       'Share this trip',
                       TripPictureScreen(
                           ride: ride,
-                          route: route,
+                          route: [...route, ...guesses],
                           bike: widget.store.bike?['name']?.toString(),
                           onGpx: _points.isEmpty
                               ? null
@@ -292,7 +288,7 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
             note: Fmt.route(ride) ?? Fmt.purpose(ride['ride_purpose'])),
         const SizedBox(height: 14),
         if (route.isNotEmpty) ...[
-          RouteCard(segments: route),
+          RouteCard(segments: route, guesses: guesses),
           const SizedBox(height: 10),
         ],
         Panel(
@@ -321,6 +317,7 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
             ),
           ]),
         ),
+        if (((ride['gap_count'] as num?) ?? 0) > 0) const HeldBackCard(),
         TripSpeed(average: speed, stats: stats),
         if (_lesson(ride) case final text?)
           Panel(
@@ -421,6 +418,78 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
             RowTile(title: 'Delete trip', destructive: true, onTap: _delete),
           ]),
       ],
+    );
+  }
+}
+
+/// After a trip with holes: what on this phone holds the satellites back, and
+/// where to change it. Nothing when it is not the phone.
+class HeldBackCard extends StatefulWidget {
+  const HeldBackCard({super.key});
+
+  @override
+  State<HeldBackCard> createState() => _HeldBackCardState();
+}
+
+class _HeldBackCardState extends State<HeldBackCard>
+    with WidgetsBindingObserver {
+  bool _saver = false, _limited = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _look();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _look();
+  }
+
+  Future<void> _look() async {
+    final saver = await GpsTracker.saverHoldsBack();
+    final limited = !await GpsTracker.batteryUnrestricted();
+    if (mounted) {
+      setState(() {
+        _saver = saver;
+        _limited = limited;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_saver && !_limited) return const SizedBox();
+    final p = context.palette;
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Panel(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('The phone held the GPS back',
+              style:
+                  TextStyle(fontSize: Type.body, fontWeight: FontWeight.w700)),
+          const SizedBox(height: 4),
+          Text(
+              _saver
+                  ? 'Battery Saver switches the location off with the screen. Turn it off while you ride, and no part of a trip is missed.'
+                  : 'Let My Bike run in the background, so no part of a trip is missed when the phone is locked.',
+              style:
+                  TextStyle(fontSize: Type.label, height: 1.4, color: p.muted)),
+          TextButton(
+              style: TextButton.styleFrom(padding: EdgeInsets.zero),
+              onPressed: _saver
+                  ? GpsTracker.openSaver
+                  : GpsTracker.askBatteryUnrestricted,
+              child: Text(_saver ? 'Open settings' : 'Allow')),
+        ]),
+      ),
     );
   }
 }

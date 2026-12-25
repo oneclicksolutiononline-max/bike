@@ -140,6 +140,9 @@ class MapLookPicker extends StatelessWidget {
 /// pauses and lost signal stay open.
 class RideMap extends StatefulWidget {
   final List<List<GeoPoint>> segments;
+
+  /// Straight lines across parts without a position; drawn as dashes.
+  final List<List<GeoPoint>> guesses;
   final List<GeoPoint> planned;
 
   /// Where the bike is now. The map follows it until moved by hand.
@@ -161,6 +164,7 @@ class RideMap extends StatefulWidget {
   const RideMap({
     super.key,
     this.segments = const [],
+    this.guesses = const [],
     this.planned = const [],
     this.here,
     this.bearing = 0,
@@ -179,16 +183,23 @@ class RideMap extends StatefulWidget {
 
 /// A route on a page. The page scrolls over it; a tap opens it full size.
 class RouteCard extends StatelessWidget {
-  final List<List<GeoPoint>> segments;
+  final List<List<GeoPoint>> segments, guesses;
   final List<GeoPoint> planned;
   const RouteCard(
-      {super.key, this.segments = const [], this.planned = const []});
+      {super.key,
+      this.segments = const [],
+      this.guesses = const [],
+      this.planned = const []});
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
     RideMap map({required bool still}) => RideMap(
-        segments: segments, planned: planned, still: still, silver: still);
+        segments: segments,
+        guesses: guesses,
+        planned: planned,
+        still: still,
+        silver: still);
     return Pressable(
       label: 'Open the map',
       onTap: () => Navigator.of(context, rootNavigator: true)
@@ -248,6 +259,7 @@ class _RideMapState extends State<RideMap> {
 
   List<GeoPoint> get _all => [
         for (final s in widget.segments) ...s,
+        for (final s in widget.guesses) ...s,
         if (hasGoogleMap) ...widget.planned,
         if (widget.here != null) widget.here!,
       ];
@@ -452,6 +464,16 @@ class _GoogleRideState extends State<_GoogleRide> {
               strokeWidth: 6,
               zIndex: 2),
         ],
+      for (final s in v.guesses)
+        g.PolylineOptions(
+            points: s.map(_ll).toList(),
+            strokeColor: BikeColors.primary,
+            strokeWidth: 5,
+            strokePattern: const [
+              g.DashPattern(length: 18),
+              g.GapPattern(length: 12)
+            ],
+            zIndex: 1),
     ];
     final kept = _lines.length.clamp(0, options.length);
     final updated = kept == 0
@@ -752,6 +774,12 @@ class _StreetRideState extends State<_StreetRide> {
           else
             _tiles(p),
           fm.PolylineLayer(polylines: [
+            for (final s in v.guesses)
+              fm.Polyline(
+                  points: s.map(_ll).toList(),
+                  color: BikeColors.primary,
+                  strokeWidth: 4,
+                  pattern: fm.StrokePattern.dashed(segments: const [10, 8])),
             // A way planned by Google may only be drawn on Google's map.
             for (final s in route)
               if (s.length > 1)

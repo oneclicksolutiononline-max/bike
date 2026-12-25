@@ -26,11 +26,14 @@ const approvalIcons = {
   'crash': CupertinoIcons.heart,
 };
 
-String approvalText(Map? s) {
+/// With a [purpose] it says how things stand today, otherwise what was answered.
+String approvalText(Map? s, [String? purpose]) {
   final day = DateTime.tryParse('${s?['at']}')?.toLocal();
   final on = day == null ? '' : Fmt.date(Fmt.ymd(day));
   return switch (s?['choice']) {
-    'given' when s?['version'] == Consents.version => 'Agreed on $on',
+    'given' when purpose != null && !Consents.today(purpose, s?['version']) =>
+      'The words have changed. Please read them again.',
+    'given' => 'Agreed on $on',
     'taken_back' => 'Taken back on $on',
     'refused' => 'Not agreed',
     _ => 'Not asked yet',
@@ -111,7 +114,7 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
                   RowTile(
                       icon: approvalIcons[p]!,
                       title: own(_words[p]!.title),
-                      subtitle: approvalText(Consents.of(p)),
+                      subtitle: approvalText(Consents.of(p), p),
                       subtitleColor:
                           Consents.has(p) ? context.palette.success : null,
                       chevron: true,
@@ -214,13 +217,21 @@ Future<String> receiptHtml(Map data) async {
   final e = const HtmlEscape();
   final out = StringBuffer();
   for (final r in (data['rows'] as List).cast<Map>()) {
-    final n = r['version'] == Consents.version
+    // Words that were changed since come from the server, as they were.
+    final old = r['words'] as Map?;
+    final n = old == null && Consents.today('${r['purpose']}', r['version'])
         ? await Consents.notice('${r['purpose']}', lang: '${r['lang']}')
         : null;
+    final parts = [
+      ...?n?.parts,
+      for (final x in (old?['parts'] as List? ?? const []).cast<Map>())
+        (head: '${x['head']}', text: '${x['text']}')
+    ];
     final at = DateTime.tryParse('${r['at']}')?.toLocal();
-    out.write('<section><h2>${e.convert(n?.title ?? '${r['purpose']}')}</h2>'
+    out.write(
+        '<section><h2>${e.convert('${n?.title ?? old?['title'] ?? r['purpose']}')}</h2>'
         '<p class="when"><b>${e.convert(tr(approvalText(r)))}</b>, ${e.convert('${at ?? ''}'.split('.').first)}, ${e.convert('${r['device'] ?? ''}')}, My Bike ${e.convert('${r['app_version'] ?? ''}')}</p>');
-    for (final x in n?.parts ?? const <({String head, String text})>[]) {
+    for (final x in parts) {
       out.write('<p><b>${e.convert(x.head)}:</b> ${e.convert(x.text)}</p>');
     }
     out.write('<p class="seal">${r['version']} · ${r['seal']}</p></section>');

@@ -40,6 +40,22 @@ test("an approval is kept with its words and taken back as easily, and nothing i
   assert.equal(await whole(rows.filter((_, i) => i !== 1)), false);
 });
 
+test("new words ask again only for what they are about, and the old ones stay readable", async () => {
+  const dart = (await import("node:fs")).readFileSync(new URL("../../flutter_app/lib/services/consents.dart", import.meta.url), "utf8");
+  assert.equal(/static const version = '(\d+)'/.exec(dart)[1], NOW);
+  const since = Object.fromEntries([.../since = \{([^}]*)\}/.exec(dart)[1].matchAll(/'(\w+)': (\d+)/g)].map((m) => [m[1], Number(m[2])]));
+  for (const p of Object.keys(TEXTS[NOW].en).filter((k) => k !== "common")) {
+    const from = since[p] ?? 1, words = (v) => JSON.stringify(Object.values(TEXTS[v]).map((t) => t[p]));
+    for (let v = from; v <= Number(NOW); v++) assert.equal(words(v), words(NOW), `${p} says something else since ${v}`);
+    if (from > 1) assert.notEqual(words(from - 1), words(NOW), `${p} is asked again for nothing`);
+  }
+  const t = await setupEnv(), { cookie } = await newPerson(t, "asha@example.com"), api = (m, b) => callApi(t.env, m, "/api/consents", { cookie, body: b });
+  await api("POST", { answers: [say("account", "given", 1, { version: "1", lang: "en" }), say("location", "given", 1, { version: "1", lang: "en" }), say("account", "given", 2, { lang: "en" })] });
+  const { rows, whole: good, state } = (await api("GET")).json;
+  assert.match(rows[0].words.parts[2].text, /Cloudflare keeps it for us and sends our emails/);
+  assert.deepEqual([rows[1].words, rows[2].words, good, state.account.version], [undefined, undefined, true, "2"]);
+});
+
 test("deleting the account leaves only the proof, for a year, and it names nobody", async () => {
   const t = await setupEnv(), p = await newPerson(t, "asha@example.com"), api = (m, path, b) => callApi(t.env, m, path, { cookie: p.cookie, body: b });
   await api("POST", "/api/consents", { answers: [say("account", "given", 1)] });

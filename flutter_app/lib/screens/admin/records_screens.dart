@@ -122,6 +122,7 @@ class HealthScreen extends StatelessWidget {
     'cashfree': 'Cashfree',
     'cloudflare_analytics': 'Cloudflare usage',
     'anthropic_admin': 'Claude costs',
+    'resend': 'Resend',
   };
 
   @override

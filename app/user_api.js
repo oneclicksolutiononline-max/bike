@@ -7,6 +7,7 @@ import { ALERT_DEPS, DAY, monthsBetween, reportDates } from "./sync.js";
 import { handleSufi } from "./sufi.js";
 import { countClaude } from "./usage.js";
 import { checkResend } from "./mail.js";
+import { mend, onlyHoles, otherLines, stoodOf } from "./way.js";
 import { closingOf, endingOf, shareOf } from "./shares.js";
 
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
@@ -926,7 +927,7 @@ async function usualFor(env, ride) {
     trips: same.length,
     elapsed_sec: median(same.map((t) => t.elapsed_sec)),
     moving_sec: median(same.map((t) => t.moving_sec)),
-    idle_sec: median(same.map((t) => t.idle_sec)),
+    idle_sec: median(same.map(stoodOf)),
     distance_m: median(same.map((t) => t.distance_m)),
   };
 }
@@ -2655,10 +2656,12 @@ async function respond(request, env, strict = false) {
           env.DB.prepare("SELECT COUNT(*) AS chunks, COALESCE(SUM(point_count), 0) AS points FROM route_traces WHERE ride_id = ?").bind(rideId).first(),
           env.DB.prepare("SELECT * FROM audit_logs WHERE entity_type = 'ride' AND entity_id = ? ORDER BY created_at DESC LIMIT 25").bind(rideId).all(),
         ]);
+        const way = ride.track_polyline && ride.status === "closed" && !ride.rider_name
+          ? mend(ride.track_polyline, await otherLines(env.DB, rideId), onlyHoles(ride.track_polyline, ride.gap_count)) : null;
         return jsonRes({
           ok: true,
           ride: {
-            ...ride, trip_no: await getTripNo(env, ride), stops: safeJsonParse(ride.stops_json, []),
+            ...ride, idle_sec: stoodOf(ride), way: way && { lines: way.lines, guesses: way.guesses }, trip_no: await getTripNo(env, ride), stops: safeJsonParse(ride.stops_json, []),
             stats: safeJsonParse(ride.stats_json, null), usual: await usualFor(env, ride),
           },
           jobs: jobsR.results || [],
@@ -2697,7 +2700,16 @@ async function respond(request, env, strict = false) {
         const lent = await closingOf(env.DB, rideId, body.at || nowIso());
         if (lent) Object.assign(body, lent.figures, body.distance_source === "manual_review" ? { distance_source: "manual_review" } : {});
         const hasOdoInput = body.odo_km !== undefined && body.odo_km !== null && String(body.odo_km).trim() !== "";
-        const gpsDistM = body.gps_distance_m !== undefined && body.gps_distance_m !== null ? Math.max(0, Math.round(parseNum(body.gps_distance_m) ?? 0)) : ride.gps_distance_m;
+        let gpsDistM = body.gps_distance_m !== undefined && body.gps_distance_m !== null ? Math.max(0, Math.round(parseNum(body.gps_distance_m) ?? 0)) : ride.gps_distance_m;
+        // Where the phone had no position the way was longer than a straight line (way.js).
+        // Versions before 3.19.2 did not even count that.
+        let guessM = null;
+        if (!lent && gpsDistM && typeof body.track_polyline === "string" && body.track_polyline.length <= 200000) {
+          const way = mend(body.track_polyline, await otherLines(env.DB, rideId), onlyHoles(body.track_polyline, body.gap_count));
+          gpsDistM += way.longer_m + (body.holes_counted ? 0 : way.holes_m);
+          guessM = way.guess_m || null;
+        }
+        body.idle_sec = stoodOf({ idle_sec: parseNum(body.idle_sec), elapsed_sec: parseNum(body.elapsed_sec), moving_sec: parseNum(body.moving_sec), paused_sec: parseNum(body.paused_sec) });
 
         let odoM = null;
         if (hasOdoInput) {
@@ -2793,6 +2805,7 @@ async function respond(request, env, strict = false) {
           )
         );
         if (lent) stmts.push(...lent.after);
+        else if (guessM) stmts.push(env.DB.prepare("UPDATE rides SET gap_m = ? WHERE id = ?").bind(guessM, rideId));
         await env.DB.batch(stmts);
         const updated = await env.DB.prepare("SELECT * FROM rides WHERE id = ?").bind(rideId).first();
         await settleByTrip(env, updated);

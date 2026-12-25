@@ -52,6 +52,56 @@ void main() {
     gps.dispose();
   });
 
+  /// Fixes as the service hands them over: seconds, metres north, clock.
+  Future<void> ride(GpsTracker gps, List<(int, double, int)> fixes) async {
+    final t = DateTime.now().millisecondsSinceEpoch;
+    pendingFixes = [
+      for (final (sec, m, clock) in fixes)
+        {
+          'ride_id': gps.localRideId,
+          'time_ms': t + sec * 1000 + clock,
+          'mono_ms': 9000000 + sec * 1000,
+          'lat': 18.5 + m / 110540,
+          'lng': 73.8,
+          'accuracy': 6.0,
+          'speed': 12.0,
+        }
+    ];
+    await gps.catchUp();
+  }
+
+  test('a hole on the way is known by both ends and its length counts',
+      () async {
+    final gps = await start();
+    await ride(gps, [(0, 0, 0), (5, 60, 0), (95, 1260, 0), (100, 1320, 0)]);
+    expect(gps.distanceM, closeTo(1328, 3));
+    expect((gps.segments.length, gps.holes.length, gps.gapCount), (2, 1, 1));
+    expect(gps.holes.single.first, gps.segments.first.last);
+    expect(gps.holes.single.last, gps.segments.last.first);
+    final sent = (await gps.stopAndFinalize())!;
+    expect((sent['holes_counted'], sent['gps_distance_m']),
+        (true, gps.distanceM.round()));
+    expect('${sent['track_polyline']}'.split(' ').length, 2);
+    gps.dispose();
+  });
+
+  test('a phone whose clock is ahead loses no fix', () async {
+    final gps = await start();
+    // One position with the phone's own time, then the satellites' again.
+    await ride(gps, [
+      (0, 0, 0),
+      (1, 12, 90000),
+      for (var s = 2; s <= 60; s++) (s, s * 12, 0)
+    ]);
+    expect(gps.distanceM, closeTo(720, 5));
+    expect(gps.holes, isEmpty);
+    // The same log once more adds nothing.
+    await gps.catchUp();
+    expect(gps.distanceM, closeTo(720, 5));
+    await gps.stopAndFinalize();
+    gps.dispose();
+  });
+
   test('approximate location is named, not called weak', () async {
     approximateOnly = true;
     addTearDown(() => approximateOnly = false);

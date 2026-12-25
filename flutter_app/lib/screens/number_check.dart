@@ -10,9 +10,8 @@ import '../theme.dart';
 import '../widgets/ios_ui.dart';
 import '../widgets/words.dart';
 
-/// Checks a mobile number as UPI apps do: a message from the person's own SIM
-/// to My Bike's number. The message app opens with it written, so My Bike
-/// needs no permission for it. Gives true once the number is known.
+/// Checks a mobile number: a WhatsApp message with a code to My Bike, and
+/// WhatsApp tells the server who sent it. Gives true once it is known.
 class NumberCheckScreen extends StatefulWidget {
   final BikeApi api;
   const NumberCheckScreen({super.key, required this.api});
@@ -50,7 +49,7 @@ class _NumberCheckScreenState extends State<NumberCheckScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    // Back from the message app.
+    // Back from WhatsApp.
     if (state == AppLifecycleState.resumed && _until != null)
       unawaited(_look());
   }
@@ -64,11 +63,10 @@ class _NumberCheckScreenState extends State<NumberCheckScreen>
     if (!mounted) return;
     setState(() => _busy = false);
     if (!r.ok) return setState(() => _why = r.error);
-    final opened = await UpdaterService.openExternalUrl('smsto:${r.data['to']}',
-        text: '${r.data['text']}');
+    final opened = await UpdaterService.openExternalUrl('${r.data['url']}');
     if (!mounted) return;
     if (!opened) {
-      return setState(() => _why = 'No app for messages was found.');
+      return setState(() => _why = 'WhatsApp could not be opened.');
     }
     setState(() => _until = DateTime.now()
         .add(Duration(minutes: (r.data['minutes'] as num?)?.toInt() ?? 10)));
@@ -86,7 +84,7 @@ class _NumberCheckScreenState extends State<NumberCheckScreen>
     if (last == 'proven') {
       _stop();
       unawaited(HapticFeedback.mediumImpact());
-      return setState(() => _number = '${r.data['number']}');
+      return setState(() => _number = '${r.data['number'] ?? ''}');
     }
     final why = switch (last) {
       'taken' => 'This number belongs to another account of My Bike.',
@@ -113,7 +111,9 @@ class _NumberCheckScreenState extends State<NumberCheckScreen>
         EmptyState(
             icon: CupertinoIcons.checkmark_seal,
             title: 'Your number is checked',
-            message: own('+91 $n')),
+            message: n.isEmpty
+                ? 'Your WhatsApp hides the number, that is fine.'
+                : own('+91 $n')),
         FilledButton(
             onPressed: () => Navigator.pop(context, true),
             child: const Text('Done')),
@@ -137,8 +137,8 @@ class _NumberCheckScreenState extends State<NumberCheckScreen>
     return AppPage(title: 'Check my number', children: [
       Panel(
         child: Column(children: [
-          step(1, 'Your message app opens with a message to My Bike.'),
-          step(2, 'Send it as it is, from the SIM with your number.'),
+          step(1, 'WhatsApp opens with a message to My Bike.'),
+          step(2, 'Send it as it is.'),
           step(3, 'Come back. My Bike sees by itself that it has arrived.'),
         ]),
       ),
@@ -157,16 +157,16 @@ class _NumberCheckScreenState extends State<NumberCheckScreen>
         const SizedBox(height: 14),
         OutlinedButton(
             onPressed: _busy ? null : _start,
-            child: const Text('Open the message again')),
+            child: const Text('Open WhatsApp again')),
       ] else
         FilledButton(
             onPressed: _busy ? null : _start,
             child: _busy
                 ? const CupertinoActivityIndicator()
-                : const Text('Open the message')),
+                : const Text('Open WhatsApp')),
       const SizedBox(height: 12),
       Text(
-          'It costs what one SMS costs in your plan. My Bike cannot read your messages.',
+          'My Bike gets only this message and your number. It does not write to you there.',
           textAlign: TextAlign.center,
           style: TextStyle(fontSize: Type.small, height: 1.4, color: p.muted)),
     ]);

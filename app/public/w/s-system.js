@@ -15,7 +15,7 @@ export default function Versions() {
       ${v && html`<${Panel} title="Versions" class="tablep"><div class="scroll"><table class="list"><thead><tr><th>Version</th><th>Published</th><th>Size</th><th>Downloads</th><th /></tr></thead><tbody>${v.map((x) => html`<tr key=${x.version}><td><b>${x.version}</b> ${x === last ? html`<${Mark} tone="good">Newest<//>` : x.test ? html`<${Mark}>Test<//>` : ""}</td><td>${date(x.at)}</td><td>${x.bytes ? bytes(x.bytes) : "—"}</td><td>${count(x.downloads)}</td><td><a class="more" href=${x.page} target="_blank" rel="noopener noreferrer">GitHub</a></td></tr>`)}</tbody></table></div><//>`}`;
   }}<//></div>`;
 }
-const KEY = { anthropic: "Claude", google_routes: "Routes", google_places: "Places", google_geocoding: "Geocoding", cashfree: "Cashfree", cashfree_test: "Cashfree test", cloudflare_analytics: "Cloudflare usage", anthropic_admin: "Claude costs", resend: "Resend" };
+const KEY = { anthropic: "Claude", google_routes: "Routes", google_places: "Places", google_geocoding: "Geocoding", cashfree: "Cashfree", cashfree_test: "Cashfree test", cloudflare_analytics: "Cloudflare usage", anthropic_admin: "Claude costs", resend: "Resend", whatsapp: "WhatsApp" };
 export function Health() {
   const of = useGet("/api/admin/health");
   return html`<div class="page"><${Head} title="Health"><${Button} icon="undo" onClick=${news}>Look again<//><//><${Loaded} of=${of}>${(d) => {

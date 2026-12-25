@@ -4,7 +4,7 @@
 // plans on, everyone has everything. Whether someone has paid is only ever read from the
 // payment company itself; a message from it just says that it is time to look.
 import { markOf } from "./erase.js";
-import { numberSettings, provenOf } from "./number.js";
+import { namesOf, numberSettings, provenOf } from "./number.js";
 import { errRes, getIntegrationSecret, jsonRes, logEvent, nowIso, safeJsonParse, timingSafeEq, todayIst, uid } from "./user_api.js";
 
 export const PLAN_IDS = ["basic", "plus", "premium"];
@@ -346,7 +346,7 @@ async function look(env, c, sub) {
       Object.assign(next, { status: "failed", autopay: "cancelled", next_charge_at: null });
     } else {
       const mine = await provenOf(DB, sub.user_id);
-      if (mine) await DB.prepare("INSERT OR REPLACE INTO trial_marks (mark, started_at) VALUES (?, ?)").bind(await markOf(env, { number: mine.number }), ts).run();
+      for (const number of mine ? namesOf(mine) : []) await DB.prepare("INSERT OR REPLACE INTO trial_marks (mark, started_at) VALUES (?, ?)").bind(await markOf(env, { number }), ts).run();
     }
   }
   if (["status", "autopay", "period_start", "period_end", "next_charge_at", "approved_at"].every((k) => (next[k] ?? null) === (sub[k] ?? null))) {
@@ -433,7 +433,7 @@ export async function quote(env, user, { plan_id, months, price_id }, mayTry = t
   if (trial && (await numberSettings(env.DB)).on) {
     const mine = await provenOf(env.DB, user.id);
     if (!mine) out.needs_number = true;
-    else if (!had && (await env.DB.prepare("SELECT 1 AS x FROM trial_marks WHERE mark = ?").bind(await markOf(env, { number: mine.number })).first())) return quote(env, user, { plan_id, months, price_id }, false);
+    else if (!had && (await Promise.all(namesOf(mine).map(async (number) => env.DB.prepare("SELECT 1 AS x FROM trial_marks WHERE mark = ?").bind(await markOf(env, { number })).first()))).some(Boolean)) return quote(env, user, { plan_id, months, price_id }, false);
   }
   if (trial) return { ...out, first_charge_at: later(now, settings.trial.days), today_paise: 100, today_back: true };
   const paidTill = bought && ["active", "cancelled", "past_due"].includes(bought.status) && bought.period_end > now ? bought.period_end : null;

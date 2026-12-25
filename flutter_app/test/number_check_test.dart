@@ -34,18 +34,19 @@ void main() {
     await t.pumpAndSettle();
     api.replies['/api/number'] = ApiResult(503, false,
         {'ok': false, 'error': 'Numbers cannot be checked right now.'});
-    await t.tap(find.text('Open the message'));
+    await t.tap(find.text('Open WhatsApp'));
     await t.pumpAndSettle();
     expect(find.text('Numbers cannot be checked right now.'), findsOneWidget);
     expect(opened, isNull);
 
-    api.replies['/api/number'] = ApiResult(200, true,
-        {'to': '+919000000001', 'text': 'MYBIKE ABCD2345', 'minutes': 10});
-    await t.tap(find.text('Open the message'));
+    api.replies['/api/number'] = ApiResult(200, true, {
+      'url': 'https://wa.me/919000000001?text=MYBIKE%20ABCD2345',
+      'minutes': 10
+    });
+    await t.tap(find.text('Open WhatsApp'));
     await t.pump();
     await t.pump(const Duration(milliseconds: 100));
-    expect((opened!['url'], opened!['text']),
-        ('smsto:+919000000001', 'MYBIKE ABCD2345'));
+    expect(opened!['url'], 'https://wa.me/919000000001?text=MYBIKE%20ABCD2345');
     expect(find.text('Waiting for your message'), findsOneWidget);
     await t.pump(const Duration(seconds: 4));
     expect(find.text('Waiting for your message'), findsOneWidget);
@@ -56,7 +57,7 @@ void main() {
     await t.pumpAndSettle();
     expect(find.textContaining('another account'), findsOneWidget);
     api.state = {'last': 'waiting'};
-    await t.tap(find.text('Open the message'));
+    await t.tap(find.text('Open WhatsApp'));
     await t.pump(const Duration(milliseconds: 100));
     api.state = {'last': 'proven', 'number': '9876543210'};
     await t.pump(const Duration(seconds: 4));

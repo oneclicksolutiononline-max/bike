@@ -549,7 +549,7 @@ export async function handleAdmin(request, env, admin, path, method, proven) {
         days: daysBack, people: rooms.map((r) => ({ id: r.user_id, name: [r.first_name, r.surname].filter(Boolean).join(" ") || r.email, db_bytes: r.db_bytes, media_bytes: r.media_bytes, files: r.files })),
         strays: await all(DB, "SELECT * FROM stray_files ORDER BY size_bytes DESC LIMIT 300"), warn_mb: settings.budgets.storage_mb });
     }
-    if (what === "number") return jsonRes({ ok: true, ...(await numberState(DB)) });
+    if (what === "number") return jsonRes({ ok: true, ...(await numberState(env)) });
     if (what === "health") {
       const t0 = Date.now();
       await DB.prepare("SELECT 1").first();
@@ -557,7 +557,7 @@ export async function handleAdmin(request, env, admin, path, method, proven) {
       let r2 = null;
       try { await env.MEDIA.head("health"); r2 = Date.now() - t1; } catch { /* shown as not reachable */ }
       const run = await (await wakeHub(env, "state"))?.json?.().catch(() => null);
-      const keys = await Promise.all(["anthropic", "google_routes", "google_places", "google_geocoding", "cashfree", "cashfree_test", "cloudflare_analytics", "anthropic_admin", "resend"].map(async (id) => { const k = await getIntegrationSecret(env, id); return { id, set: !!k.key, enabled: k.enabled, status: k.row?.status ?? null, error: k.row?.last_error ?? null, tested_at: k.row?.last_tested_at ?? null }; }));
+      const keys = await Promise.all(["anthropic", "google_routes", "google_places", "google_geocoding", "cashfree", "cashfree_test", "cloudflare_analytics", "anthropic_admin", "resend", "whatsapp"].map(async (id) => { const k = await getIntegrationSecret(env, id); return { id, set: !!k.key, enabled: k.enabled, status: k.row?.status ?? null, error: k.row?.last_error ?? null, tested_at: k.row?.last_tested_at ?? null }; }));
       const [bound] = await all(DB, "SELECT bound_at FROM super_admin");
       return jsonRes({ ok: true, version: String(env.VERSION?.id || "dev").slice(0, 8), schema: (await DB.prepare("SELECT value FROM app_config WHERE key = 'schema_version'").first())?.value ?? null, d1_ms: d1, r2_ms: r2, email: !!env.EMAIL, keys, sync: await all(DB, "SELECT * FROM provider_sync"), hub: run, admin_since: bound?.bound_at ?? null,
         waiting: { ...(await waitingReports(DB)), payments: (await all(DB, "SELECT COUNT(*) AS n FROM subscriptions WHERE status = 'pending'"))[0].n, refunds: (await all(DB, "SELECT COUNT(*) AS n FROM refunds WHERE status = 'waiting'"))[0].n } });
@@ -593,9 +593,9 @@ export async function handleAdmin(request, env, admin, path, method, proven) {
   const no = need();
   if (no) return no;
 
-  if (what === "number" && method === (p[1] === "key" ? "POST" : "PUT")) {
-    const r = await adminNumber(DB, body, p[1]);
-    if (r.ok) await audit(DB, admin, p[1] === "key" ? "number_key" : "number_set", "number", undefined, p[1] === "key" ? undefined : { to: body.to, on: body.on }).run();
+  if (what === "number" && method === "PUT") {
+    const r = await adminNumber(env, body);
+    if (r.ok) await audit(DB, admin, "number_set", "number", undefined, { to: body.to, on: body.on }).run();
     return r;
   }
   if (what === "strays" && p[1] === "delete" && method === "POST") {

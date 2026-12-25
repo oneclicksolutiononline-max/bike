@@ -16,10 +16,13 @@ import '../widgets/words.dart';
 class CrashHelpScreen extends StatefulWidget {
   final BikeApi api;
 
+  /// Whose family it is, for the message to them.
+  final String name;
+
   /// Replaced in tests.
   @visibleForTesting
   static http.Client Function() newClient = http.Client.new;
-  const CrashHelpScreen({super.key, required this.api});
+  const CrashHelpScreen({super.key, required this.api, this.name = ''});
 
   @override
   State<CrashHelpScreen> createState() => _CrashHelpScreenState();
@@ -103,7 +106,11 @@ class _CrashHelpScreenState extends State<CrashHelpScreen>
 
   Future<void> _tell(bool on) async {
     await CrashHelp.set(
-        on: on, key: _key, server: widget.api.baseUrl, people: _saved);
+        on: on,
+        key: _key,
+        server: widget.api.baseUrl,
+        people: _saved,
+        name: widget.name);
     await _look();
   }
 
@@ -131,6 +138,7 @@ class _CrashHelpScreenState extends State<CrashHelpScreen>
       await CrashHelp.mayNotify();
       if (_saved.any((p) => (p as Map)['phone'] != null)) {
         await CrashHelp.mayCall();
+        if (_phone['can_sms'] == true) await CrashHelp.maySms();
       }
     }
     await _tell(_saved.isNotEmpty);
@@ -141,6 +149,47 @@ class _CrashHelpScreenState extends State<CrashHelpScreen>
         _saved.isEmpty
             ? 'It is off now.'
             : 'Saved. My Bike watches over you on every trip now.');
+  }
+
+  /// From version 15 on Android keeps this from apps that do not come from the
+  /// Play Store, until the person allows it once.
+  Future<void> _allowSms() async {
+    final may = await CrashHelp.maySms();
+    await _look();
+    if (may || !mounted) return;
+    if (await confirmDialog(context,
+        title: 'Allow messages',
+        message:
+            'Open the settings of My Bike. Tap the three dots at the top and then "Allow restricted settings", if it is there. Then: Permissions, SMS, Allow.',
+        action: 'Open settings')) {
+      await CrashHelp.openSettings();
+    }
+  }
+
+  Future<void> _testSms() async {
+    if (_busy ||
+        !await confirmDialog(context,
+            title: 'Send a test SMS?',
+            message:
+                'It goes from your SIM to everyone with a phone number. If your plan has no free SMS left, your operator charges for it.',
+            action: 'Send') ||
+        !mounted) {
+      return;
+    }
+    setState(() => _busy = true);
+    // The words may be from an earlier version.
+    await _tell(_on);
+    final r = await CrashHelp.trySms();
+    if (!mounted) return;
+    setState(() => _busy = false);
+    showSnack(
+        context,
+        r.failed == 0 && r.sent > 0
+            ? 'The test SMS is on its way. Ask whether it arrived.'
+            : r.sent > 0
+                ? 'Not every SMS could be sent. Check the numbers.'
+                : 'The SMS could not be sent. Check the network and your SMS balance.',
+        error: r.failed > 0 || r.sent == 0);
   }
 
   Future<void> _testMail() async {
@@ -203,7 +252,7 @@ class _CrashHelpScreenState extends State<CrashHelpScreen>
       line(
           'If your phone feels a hard knock during a trip, and then you and the vehicle do not move, it rings for 30 seconds and asks whether you are all right.'),
       line(
-          'If you do not answer, it calls the first person here and sends the place by e-mail to all of them.'),
+          'If you do not answer, it calls the first person here and sends all of them the place, by SMS and by e-mail. The SMS goes from your SIM and needs no internet.'),
       const SizedBox(height: 8),
       if (_why != null) ...[
         Text(_why!, style: TextStyle(fontSize: Type.body, color: p.danger)),
@@ -235,12 +284,25 @@ class _CrashHelpScreenState extends State<CrashHelpScreen>
             RowTile(
                 icon: CupertinoIcons.phone,
                 title: 'My Bike may not call yet',
-                subtitle: 'Without it only the e-mail is sent. Tap to allow.',
+                subtitle: 'Without it nobody is called. Tap to allow.',
                 chevron: true,
                 onTap: () async {
                   await CrashHelp.mayCall();
                   await _look();
                 })
+          ]),
+        if (_on &&
+            _phone['can_sms'] == true &&
+            _phone['may_sms'] == false &&
+            _hasPhone)
+          Section(children: [
+            RowTile(
+                icon: CupertinoIcons.chat_bubble_text,
+                title: 'My Bike may not send SMS yet',
+                subtitle:
+                    'Without internet it is the only message that arrives. Tap to allow.',
+                chevron: true,
+                onTap: _allowSms)
           ]),
         if (_on && _phone['may_show'] == false)
           Section(children: [
@@ -289,6 +351,13 @@ class _CrashHelpScreenState extends State<CrashHelpScreen>
                 subtitle: 'The phone rings and counts down. Nobody is called.',
                 chevron: true,
                 onTap: CrashHelp.tryIt),
+            if (_hasPhone && _phone['may_sms'] == true)
+              RowTile(
+                  icon: CupertinoIcons.chat_bubble_text,
+                  title: 'Send a test SMS',
+                  subtitle: 'So that they know it, and you know that it works',
+                  chevron: true,
+                  onTap: _busy ? null : _testSms),
             if (_saved.any((x) => (x as Map)['email'] != null))
               RowTile(
                   icon: CupertinoIcons.mail,

@@ -308,6 +308,10 @@ class MainActivity : FlutterFragmentActivity() {
                     CrashHelp.fine(applicationContext)
                     result.success(true)
                 }
+                "trySms" -> {
+                    CrashHelp.trySms(applicationContext)
+                    result.success(true)
+                }
                 "allowScreen" -> {
                     if (Build.VERSION.SDK_INT >= 34) {
                         try {

@@ -265,10 +265,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
               if (_number['on'] == true)
                 RowTile(
                     title: 'Check my number',
-                    subtitle: _number['proven'] == true
-                        ? null
-                        : 'With one WhatsApp message',
-                    value: _number['proven'] == true ? 'Checked' : null,
+                    subtitle: _number['number'] == null
+                        ? 'With one tap, from your SIM'
+                        : null,
+                    value: _number['number'] == null ? null : 'Checked',
                     chevron: true,
                     onTap: _checkNumber),
               row('city', () => _text('city')),

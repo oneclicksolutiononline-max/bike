@@ -131,5 +131,7 @@ dependencies {
     implementation("com.google.android.gms:play-services-location:21.2.0")
     // Takes the background off the photo of a vehicle, on the phone (CutOut.kt).
     implementation("com.google.android.gms:play-services-mlkit-subject-segmentation:16.0.0-beta1")
+    // The number of the SIM, chosen by the person (MainActivity). The version the Google login brings.
+    implementation("com.google.android.gms:play-services-auth:22.0.0")
     testImplementation("junit:junit:4.13.2")
 }

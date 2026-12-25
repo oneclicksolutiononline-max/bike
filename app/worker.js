@@ -10,7 +10,7 @@ import { cannotClose, close, closing, currentPlan, daysFor, eraseAccount, reopen
 import { handleGet } from "./get.js";
 import { handleHelp } from "./help.js";
 import { sendMail } from "./mail.js";
-import { handleNumber, handleWhatsApp } from "./number.js";
+import { handleNumber } from "./number.js";
 import { handleContact, handleErrors } from "./reports.js";
 import { hashOf, isToken } from "./shares.js";
 import { PAID_PAGE, PAY_PAGE, PAY_SCRIPT, handlePlan, handleWebhook } from "./plans.js";
@@ -584,7 +584,6 @@ export default {
       }
       if (path === "/api/contact" && method === "GET") return jsonRes({ ok: true, check: env.TURNSTILE_SECRET && env.TURNSTILE_SITE_KEY || null });
       if (path === "/api/contact" && method === "POST") return await handleContact(request, env, clientIp(request));
-      if (path === "/api/whatsapp" && ["GET", "POST"].includes(method)) return await handleWhatsApp(request, withKeys(env), url);
       if (path === "/api/faults" && method === "POST") return await handleErrors(request, env, clientIp(request));
       if (path === "/api/pay/cashfree" && method === "POST") return await handleWebhook(request, withKeys(env));
 

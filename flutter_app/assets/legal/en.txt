@@ -20,7 +20,6 @@ Only for what you see in the app: distances, petrol, costs, reminders, reports a
 - Cloudflare keeps the records and photos. Cloudflare or Resend sends our emails. Their servers can be outside India.
 - Google signs you in. Google Maps shows the map and gets the places you search for, where you are when you ask for places nearby or a route, and both ends of a trip, to name them.
 - Claude AI by Anthropic gets a question to Sufi with the records needed for it, or a photo to be read. Only if you allowed it in your profile.
-- If you check your number, WhatsApp tells us which number the message came from.
 - Cashfree handles payments. We never see your bank details.
 - Whoever has a link you gave sees what the link is for, for example where the lent vehicle is, until you end it.
 - Your family contacts are told where you are after a crash, if you set that up.

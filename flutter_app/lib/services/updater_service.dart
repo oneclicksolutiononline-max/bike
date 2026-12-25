@@ -867,6 +867,17 @@ class UpdaterService extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// The number of a SIM in this phone, tapped by the person in Google's own
+  /// list. [shown] is false when the phone has no such list.
+  static Future<({String? number, bool shown})> simNumber() async {
+    try {
+      final r = await _method.invokeMapMethod<String, dynamic>('simNumber');
+      return (number: r?['number'] as String?, shown: r?['shown'] == true);
+    } catch (_) {
+      return (number: null, shown: false);
+    }
+  }
+
   /// False when no app on the phone can open it.
   static Future<bool> openExternalUrl(String url, {String? text}) async {
     try {

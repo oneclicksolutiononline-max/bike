@@ -1241,7 +1241,6 @@ const INTEGRATION_DEFS = {
   cashfree_test: { label: "Cashfree test payments", parts: ["client_id", "client_secret", "mode"], mode: "sandbox", defaultModel: null, requiresApkRebuild: false },
   cloudflare_analytics: { label: "Cloudflare usage", parts: ["account_id", "token"], defaultModel: null, requiresApkRebuild: false },
   resend: { label: "Resend e-mail", parts: ["token", "from"], optional: ["from"], defaultModel: null, requiresApkRebuild: false },
-  whatsapp: { label: "WhatsApp", parts: ["app_id", "token"], defaultModel: null, requiresApkRebuild: false },
   anthropic_admin: { label: "Claude costs", parts: ["token", "workspace_id"], optional: ["workspace_id"], defaultModel: null, requiresApkRebuild: false },
 };
 
@@ -1437,11 +1436,6 @@ async function probeIntegrationKey(id, apiKey, modelId) {
       return { ok: false, status: resp.status === 403 ? "invalid" : "error", error: `Places API returned HTTP ${resp.status}.` };
     }
     if (id === "resend") return await checkResend(apiKey);
-    if (id === "whatsapp") {
-      // Meta gives a token of the app only for its real secret; the token itself is not used.
-      const c = safeJsonParse(apiKey, {}), r = await fetch("https://graph.facebook.com/oauth/access_token", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ client_id: c.app_id, client_secret: c.token, grant_type: "client_credentials" }), signal: AbortSignal.timeout(8000) });
-      return r.ok ? { ok: true, status: "connected", error: null } : { ok: false, status: r.status < 500 ? "invalid" : "error", error: "Meta did not accept this App ID and App secret." };
-    }
     if (INTEGRATION_DEFS[id]?.parts) {
       const c = safeJsonParse(apiKey, {});
       const [resp, name] = id.startsWith("cashfree")

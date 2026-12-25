@@ -2183,45 +2183,21 @@ So that they know it, and you know that it works
 Test from My Bike. After an accident of {} you get the place this way.
 After an accident your family gets the place by SMS too, without internet: Profile, Help after a crash
 Your family gets the place by SMS too, also without internet. Open it once and allow SMS.
+With one tap, from your SIM
+One tap, and it is done
+Your phone shows the number of its SIM. Tap it, and My Bike does the rest. No SMS and no code.
+Show my number
+This phone does not show the number of its SIM.
+Go on without the free days
+The phone shows the number of its own SIM, and a new user takes it with one tap. Then there is one free trial for each number. No SMS, no code, no cost.
 Check my number
 Checked
 Your number is checked
-Come back. My Bike sees by itself that it has arrived.
-Waiting for your message
-This number belongs to another account of My Bike.
 Only Indian mobile numbers can be checked.
-No message arrived. Send it again.
 Check my number first
 Check your mobile number first.
 Numbers cannot be checked right now.
 Too many tries. Wait a while.
 Number check changed
 Check mobile numbers
-Everyone who checks a number sees it
-10 digits
 {#} numbers checked
-Enter a mobile number with 10 digits.
-With one WhatsApp message
-WhatsApp opens with a message to My Bike.
-Send it as it is.
-Open WhatsApp again
-Open WhatsApp
-WhatsApp could not be opened.
-Your WhatsApp hides the number, that is fine.
-My Bike gets only this message and your number. It does not write to you there.
-Checks mobile numbers
-At developers.facebook.com, open your app: App settings, Basic. There are the App ID and the App secret.
-A new user sends one WhatsApp message with a code to your number, and WhatsApp says who sent it. Then there is one free trial for each number. Receiving costs nothing.
-Your WhatsApp Business number
-The WhatsApp key is there
-Add the WhatsApp key above first
-Last message {}, {}
-No message has arrived yet
-At developers.facebook.com, open your app: WhatsApp, Configuration, Webhook. Enter both there and subscribe to "messages".
-Callback URL
-Verify token
-App ID
-Enter the number and the WhatsApp key first.
-Meta did not accept this App ID and App secret.
-Copy
-WhatsApp

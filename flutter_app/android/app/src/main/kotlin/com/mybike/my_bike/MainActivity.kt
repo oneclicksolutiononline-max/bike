@@ -10,6 +10,10 @@ import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import com.google.android.gms.auth.api.identity.GetPhoneNumberHintIntentRequest
+import com.google.android.gms.auth.api.identity.Identity
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
@@ -33,6 +37,40 @@ class MainActivity : FlutterFragmentActivity() {
 
     /** The button of the widget was tapped, and nobody has asked for it yet. */
     private var startWanted = false
+
+    private var numberAsked: MethodChannel.Result? = null
+    private val numberPicker = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { r ->
+        val number = try {
+            if (r.resultCode == RESULT_OK) Identity.getSignInClient(this).getPhoneNumberFromIntent(r.data) else null
+        } catch (_: Exception) {
+            null
+        }
+        numberSaid(number, shown = true)
+    }
+
+    private fun numberSaid(number: String?, shown: Boolean) {
+        numberAsked?.success(mapOf("number" to number, "shown" to shown))
+        numberAsked = null
+    }
+
+    /** Google shows the numbers of the SIMs in this phone; the app gets only the one that is tapped. */
+    private fun askNumber(result: MethodChannel.Result) {
+        numberSaid(null, shown = true)
+        numberAsked = result
+        try {
+            Identity.getSignInClient(this).getPhoneNumberHintIntent(GetPhoneNumberHintIntentRequest.builder().build())
+                .addOnSuccessListener {
+                    try {
+                        numberPicker.launch(IntentSenderRequest.Builder(it.intentSender).build())
+                    } catch (_: Exception) {
+                        numberSaid(null, shown = false)
+                    }
+                }
+                .addOnFailureListener { numberSaid(null, shown = false) }
+        } catch (_: Exception) {
+            numberSaid(null, shown = false)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -465,6 +503,7 @@ class MainActivity : FlutterFragmentActivity() {
                     apart(result) { mapOf("saved" to BackupShelf.put(this, from, name)) }
                 }
                 "freeBytes" -> result.success(AppUpdaterBridge.freeBytes(this))
+                "simNumber" -> askNumber(result)
                 "openExternalUrl" -> {
                     val url = call.argument<String>("url") ?: ""
                     try {

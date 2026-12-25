@@ -233,7 +233,7 @@ export async function eraseAccount(env, userId) {
   }
   const res = await askKeeper(env, userId, "everything");
   if (!res.ok) throw new Error(`Records not deleted: ${res.status}`);
-  const gone = ["vehicle_links", "user_storage", "usage_user", "usage_seq", "stray_files", "reports", "number_checks", "proven_numbers"].map((t) => DB.prepare(`DELETE FROM ${t} WHERE user_id = ?`).bind(userId));
+  const gone = ["vehicle_links", "user_storage", "usage_user", "usage_seq", "stray_files", "reports", "proven_numbers"].map((t) => DB.prepare(`DELETE FROM ${t} WHERE user_id = ?`).bind(userId));
   if (user) {
     const trial = await DB.prepare("SELECT started_at, allowed_again_at FROM trials WHERE user_id = ?").bind(userId).first();
     if (trial && !trial.allowed_again_at) gone.push(DB.prepare("INSERT OR REPLACE INTO trial_marks (mark, started_at) VALUES (?, ?)").bind(await markOf(env, user), trial.started_at));

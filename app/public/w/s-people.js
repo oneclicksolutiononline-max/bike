@@ -61,7 +61,7 @@ function Erase({ u, close }) {
     <${Select} label="When" wide value=${at} set=${setAt} of=${[["later", "Gone after 7 days, until then it can come back"], ["now", "For good at once"]]} />
     <${Input} label="Why" wide value=${why} set=${setWhy} /><${Input} label="Write DELETE to confirm" wide value=${word} set=${setWord} /><//>`;
 }
-const STATE = { paid: ["good", "Paid"], failed: ["bad", "Did not go through"], waiting: ["", "Waiting"] };
+export const STATE = { paid: ["good", "Paid"], failed: ["bad", "Did not go through"], waiting: ["", "Waiting"] };
 export function Pay({ x, who }) {
   const left = x.amount_paise - (x.refunded_paise || 0), [tone, name] = STATE[x.status] || ["", x.status], check = x.kind === "auth" && x.amount_paise <= 100;
   const back = () => askFor("Give money back", { label: "Rupees", unit: "₹", start: String(left / 100), text: `It goes back to the account it came from. At most ${rs(left)}.`, act: "Continue", read: (v) => { const n = rupees(v); if (n < 1 || n > left) throw new Error(`At most ${rs(left)}.`); return n; } }).then((n) => n && askFor(`Give back ${rs(n)}?`, { label: "Why", act: "Give back", danger: true, read: reason, send: (r) => change("POST", `payments/${x.id}/refund`, { amount_paise: n, reason: r, once: crypto.randomUUID() }, { loud: true, done: "On its way." }) }));

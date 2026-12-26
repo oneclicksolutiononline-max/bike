@@ -182,3 +182,22 @@ No. {}	क्र. {}	नं. {}	نمبر {}
 If Google says that this address is not allowed, add {} to the authorised JavaScript origins of the web client in Google Cloud Console.	हा पत्ता चालत नाही असे Google ने सांगितले, तर Google Cloud Console मधील web client च्या Authorised JavaScript origins मध्ये {} जोडा.	अगर Google कहे कि यह पता अनुमत नहीं है, तो Google Cloud Console में web client के Authorised JavaScript origins में {} जोड़ें।	اگر Google کہے کہ یہ پتہ اجازت یافتہ نہیں، تو Google Cloud Console میں web client کے Authorised JavaScript origins میں {} شامل کریں۔
 Places suggested while typing	टाइप करताना सुचवलेली ठिकाणे	लिखते समय सुझाई गई जगहें	لکھتے وقت تجویز کردہ جگہیں
 Place picked from the suggestions	सुचवलेल्यांतून निवडलेले ठिकाण	सुझावों से चुनी गई जगह	تجاویز میں سے چنی گئی جگہ
+Overview	आढावा	अवलोकन	جائزہ
+What waits for you	तुमची वाट पाहणारे	आपका इंतज़ार कर रहा	آپ کا منتظر
+Nothing waits for you	काहीही वाट पाहत नाही	कुछ भी इंतज़ार में नहीं	کچھ بھی منتظر نہیں
+Narrow menu	मेनू लहान करा	मेन्यू छोटा करें	مینو چھوٹا کریں
+Wide menu	मेनू मोठा करा	मेन्यू बड़ा करें	مینو بڑا کریں
+Where you are	तुम्ही कुठे आहात	आप कहाँ हैं	آپ کہاں ہیں
+Refresh	ताजे करा	ताज़ा करें	تازہ کریں
+Earned less costs	कमाई वजा खर्च	कमाई घटाकर ख़र्च	کمائی منہا خرچ
+{#} new this month, {#} paying	या महिन्यात {#} नवे, {#} पैसे देणारे	इस महीने {#} नए, {#} भुगतान करने वाले	اس مہینے {#} نئے، {#} ادائیگی کرنے والے
+Nothing last month by now	मागच्या महिन्यात आतापर्यंत काही नाही	पिछले महीने अब तक कुछ नहीं	پچھلے مہینے اب تک کچھ نہیں
+As much as last month by now	मागच्या महिन्यात आतापर्यंत इतकेच	पिछले महीने अब तक इतना ही	پچھلے مہینے اب تک اتنا ہی
+than last month by now	मागच्या महिन्यापेक्षा, आजपर्यंत	पिछले महीने अब तक की तुलना में	پچھلے مہینے اب تک کے مقابلے میں
+Day by day	दिवसानुसार	दिन के हिसाब से	دن بہ دن
+Costs today	आजचा खर्च	आज का ख़र्च	آج کا خرچ
+Where the costs go	खर्च कुठे होतो	ख़र्च कहाँ होता है	خرچ کہاں ہوتا ہے
+No costs this month	या महिन्यात खर्च नाही	इस महीने कोई ख़र्च नहीं	اس مہینے کوئی خرچ نہیں
+Limits	मर्यादा	सीमाएँ	حدیں
+Everything	सगळे	सब कुछ	سب کچھ
+{#} downloads	{#} डाउनलोड	{#} डाउनलोड	{#} ڈاؤن لوڈ

@@ -10,8 +10,8 @@ export const Failed = ({ error, again }) => html`<div class="empty"><${Icon} n="
 /** Waits, says what went wrong, or draws. */
 export const Loaded = ({ of, children }) => (of.wait ? html`<${Wait} />` : of.error ? html`<${Failed} error=${of.error} again=${of.again} />` : of.data ? children(of.data) : null);
 
-export const Panel = ({ title, more, children, class: c = "", ...p }) => html`<section class=${`panel ${c}`} ...${p}>
-  ${title && html`<header><h2>${title}</h2>${more}</header>`}${children}</section>`;
+export const Panel = ({ title, sub, more, children, class: c = "", ...p }) => html`<section class=${`panel ${c}`} ...${p}>
+  ${title && html`<header><h2>${title}${sub && html`<small>${sub}</small>`}</h2>${more}</header>`}<div class="in0">${children}</div></section>`;
 export const Row = ({ icon, tone = "", title, text, end, sub, href, onClick, on }) => {
   const inside = html`${icon && html`<span class=${`dot ${tone}`}><${Icon} n=${icon} s=${19} /></span>`}
     <span class="grow"><b>${title}</b>${text && html`<small>${text}</small>`}</span>

@@ -222,6 +222,8 @@ export function go(to, { replace = false } = {}) {
   if (to !== location.pathname + location.search) history[replace ? "replaceState" : "pushState"](null, "", to);
   tell();
   scrollTo(0, 0);
+  // On a wide screen only the sheet scrolls.
+  document.querySelector(".paper")?.scrollTo(0, 0);
 }
 addEventListener("popstate", tell);
 addEventListener("click", (e) => {

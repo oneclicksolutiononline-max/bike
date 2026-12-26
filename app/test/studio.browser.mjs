@@ -57,6 +57,23 @@ const acts = async () => {
   await p.keyboard.press("Escape");
   assert.equal(JSON.parse(one("SELECT value FROM business_settings WHERE key = 'plans'").value).open, true);
 
+  // The frame: the menu folds and stays folded, the bell leads on, and the chart changes its figure.
+  await go("");
+  await button("Narrow menu").click();
+  await p.reload();
+  await ready(p);
+  assert.ok((await p.locator(".side").boundingBox()).width < 80);
+  await button("Wide menu").click();
+  await p.getByRole("tab", { name: /^New people/ }).click();
+  await p.locator(".chart svg").first().hover();
+  await p.locator(".tip", { hasText: "This month" }).waitFor();
+  await p.getByRole("button", { name: "What waits for you" }).click();
+  await p.getByRole("menuitem", { name: /^What people write: \d/ }).click();
+  await p.waitForURL(/\/studio\/reports$/);
+  await button("Dark").click();
+  assert.equal(await p.evaluate(() => document.documentElement.dataset.theme), "dark");
+  await button("Light").click();
+
   await go("plans");
   await p.locator(".cell").first().click();
   await p.getByLabel("Price in rupees").fill("149");
@@ -231,9 +248,9 @@ const door = async () => {
   await p.locator(".town").waitFor({ state: "detached" });
   assert.ok(Date.now() - from < 6000);
   assert.equal(await p.locator(".login").count(), 0);
-  await p.locator(".cluster").first().waitFor();
+  await p.locator(".wall").first().waitFor();
   await p.reload();
-  await p.locator(".cluster").first().waitFor();
+  await p.locator(".wall").first().waitFor();
   assert.equal(await p.locator(".town").count(), 0);
   // Signing in: the pin on the map opens on the Studio.
   const me = await p.evaluate(() => fetch("/api/auth/status").then((r) => r.json()));
@@ -243,7 +260,7 @@ const door = async () => {
   await p.reload();
   await p.getByRole("button", { name: "Skip" }).click();
   await p.getByRole("button", { name: "Continue with Google" }).click();
-  await p.locator(".cluster").first().waitFor();
+  await p.locator(".wall").first().waitFor();
   await p.locator(".town").waitFor({ state: "detached" });
   assert.deepEqual(wrong, []);
   await c.close();

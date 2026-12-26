@@ -15,7 +15,7 @@ trip_end | trip_end | End trip
 forgot | forgot | Forgot to start the trip?; Remark
 trips | trips, trip_detail | Edit trip; Months
 share_trip | share_trip | Share this trip
-history | history, journey_ask | Travel history; Add a journey; Edit the journey; How much did you pay?
+history | history, journey_ask | Travel history; Add a journey; Edit the journey; How much did you pay?; How did you go?
 parked | parked |
 = way
 where_to | where_to | Where to?

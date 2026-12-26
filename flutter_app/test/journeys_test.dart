@@ -23,7 +23,8 @@ Map<String, dynamic> _followed(int id,
       ],
     };
 
-Future<TestApp> _open(WidgetTester t, FakeApi api) async {
+/// With [later] the popup is put off, and the card on Home is seen.
+Future<TestApp> _open(WidgetTester t, FakeApi api, {bool later = false}) async {
   t.view.physicalSize = const Size(1179, 2556);
   t.view.devicePixelRatio = 3;
   addTearDown(t.view.reset);
@@ -31,6 +32,10 @@ Future<TestApp> _open(WidgetTester t, FakeApi api) async {
   await app.signIn();
   await t.pumpWidget(app.widget);
   await t.pumpAndSettle();
+  if (later) {
+    await t.tap(find.text('Later'));
+    await t.pumpAndSettle();
+  }
   return app;
 }
 
@@ -139,6 +144,99 @@ void main() {
     await _close(t, app);
   });
 
+  testWidgets('opening the app asks at once, one trip after the other',
+      (t) async {
+    Map<String, dynamic> one(int n, int hour, int m) => {
+          ...asked(18.5),
+          'id': 'jrn_$n',
+          'client_id': 'k$n',
+          'start_at': '2026-12-23T0$hour:00:00.000Z',
+          'end_at': '2026-12-23T0$hour:20:00.000Z',
+          'distance_m': m,
+        };
+    final api = FakeApi()
+      ..parked = stands
+      ..ask = [one(1, 3, 1200), one(2, 5, 2300), one(3, 7, 3400)];
+    final app = await _open(t, api);
+    // The newest first, with the bike, what for and own words.
+    expect(find.text('Trip 1 of 3'), findsOneWidget);
+    expect(find.textContaining('3.4 km'), findsOneWidget);
+    await t.tap(find.text('My bike'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField), 'To the bank');
+    await t.tap(find.text('Other work'));
+    await t.pumpAndSettle();
+    expect(api.bodies['/api/journeys/k3'], {
+      'mode': 'bike',
+      'bike_id': 'bike_1',
+      'ride_purpose': 'other_work',
+      'note': 'To the bank'
+    });
+
+    // The next one was a bus; going back from the fare changes nothing.
+    expect(find.text('Trip 2 of 3'), findsOneWidget);
+    await t.tap(find.text('Bus'));
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Close').hitTestable());
+    await t.pumpAndSettle();
+    expect(find.text('Trip 2 of 3'), findsOneWidget);
+    await t.tap(find.text('Bus'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byKey(const ValueKey('fare')), '25');
+    await t.tap(find.text('Save'));
+    await t.pumpAndSettle();
+    expect(api.bodies['/api/journeys/k2'], {'mode': 'bus', 'fare': 25});
+
+    // One the server does not take is asked about again, not lost.
+    api.replies['/api/journeys/k1'] =
+        ApiResult(400, false, const {'error': 'No'});
+    await t.tap(find.text('My bike'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Personal'));
+    await t.pumpAndSettle();
+    expect(find.text('Trip 3 of 3'), findsOneWidget);
+    api.replies.remove('/api/journeys/k1');
+    await t.tap(find.text('My bike'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Personal'));
+    await t.pumpAndSettle();
+    expect(find.text('How did you go?'), findsNothing);
+    expect(find.text('Saved'), findsOneWidget);
+    await _close(t, app);
+  });
+
+  testWidgets('"Later" is respected until something new comes', (t) async {
+    final api = FakeApi()
+      ..parked = stands
+      ..ask = [asked(18.5)];
+    final app = await _open(t, api, later: true);
+    expect(find.text('Later'), findsNothing);
+    expect(find.text('How did you go?'), findsOneWidget, reason: 'on Home');
+    Future<void> back() async {
+      for (final x in [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed
+      ]) {
+        t.binding.handleAppLifecycleStateChanged(x);
+      }
+      await t.pumpAndSettle();
+    }
+
+    await back();
+    expect(find.text('Later'), findsNothing);
+    api.ask = [
+      asked(18.5),
+      {...asked(18.5), 'id': 'jrn_new', 'client_id': 'new'}
+    ];
+    await back();
+    expect(find.text('Trip 1 of 2'), findsOneWidget);
+    await _close(t, app);
+  });
+
   testWidgets('several: how many there are, and each is asked about',
       (t) async {
     Map<String, dynamic> one(int n, int hour, int m) => {
@@ -153,7 +251,8 @@ void main() {
         t,
         FakeApi()
           ..parked = stands
-          ..ask = [one(1, 3, 1200), one(2, 5, 2300), one(3, 7, 3400)]);
+          ..ask = [one(1, 3, 1200), one(2, 5, 2300), one(3, 7, 3400)],
+        later: true);
     expect(find.text('3 trips'), findsOneWidget);
     for (final km in ['1.2 km', '2.3 km', '3.4 km']) {
       expect(find.textContaining(km), findsOneWidget);

@@ -9,6 +9,7 @@ import '../widgets/bike_visuals.dart';
 import '../widgets/cockpit.dart';
 import '../widgets/ios_ui.dart';
 import '../widgets/shell_actions.dart';
+import 'document_form.dart';
 import 'garage_sheets.dart';
 import 'modals.dart';
 import 'signs.dart';
@@ -234,8 +235,6 @@ class DocumentsScreen extends StatefulWidget {
 }
 
 class _DocumentsScreenState extends State<DocumentsScreen> {
-  final Set<String> _revealed = {};
-
   @override
   void initState() {
     super.initState();
@@ -273,7 +272,7 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
             else
               Section(
                 footer:
-                    'Document numbers stay hidden. Tap a document to show its number.',
+                    'Document numbers stay hidden here. Tap a document to see it whole.',
                 children: [
                   for (final d in docs) _row(l, d as Map<String, dynamic>)
                 ],
@@ -285,10 +284,8 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
   }
 
   Widget _row(AppLocalizations l, Map<String, dynamic> d) {
-    final id = '${d['id']}';
     final comp = (d['computed'] as Map?) ?? {};
     final number = d['doc_number']?.toString() ?? '';
-    final shown = _revealed.contains(id);
     final type = '${d['doc_type']}';
     final days = comp['days_left'] as num?;
     return RowTile(
@@ -301,7 +298,7 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
       title: '${d['title']}',
       subtitle: [
         '${comp['label'] ?? ''}',
-        if (number.isNotEmpty) shown ? number : Fmt.maskDoc(number),
+        if (number.isNotEmpty) Fmt.maskDoc(number),
       ].where((x) => x.isNotEmpty).join('\n'),
       subtitleColor: ['error', 'overdue', 'expired', 'soon', 'due', 'urgent']
               .contains(comp['status'])
@@ -317,10 +314,8 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
       trailing: TextButton(
           onPressed: () => openDocumentSheet(context, widget.store, renew: d),
           child: Text(l.renewBtn)),
-      onTap: number.isEmpty
-          ? null
-          : () =>
-              setState(() => shown ? _revealed.remove(id) : _revealed.add(id)),
+      onTap: () => pushPage(context, own('${d['title']}'),
+          DocumentScreen(store: widget.store, id: '${d['id']}')),
     );
   }
 }

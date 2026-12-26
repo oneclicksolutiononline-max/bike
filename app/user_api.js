@@ -1602,7 +1602,7 @@ const OCR_TASKS = {
     }),
   },
   document: {
-    prompt: "This is an Indian vehicle document. Read its type, a short title, document number, vehicle number, issuer, dates (YYYY-MM-DD) and cost in rupees. Use null for anything not clearly readable.",
+    prompt: "This is an Indian vehicle document, as a photo or a PDF, possibly of several pages. Read its type, a short title, document number, vehicle number, issuer, dates (YYYY-MM-DD) and the total paid in rupees. Indian papers write the day first: 05/04/2027 is 2027-04-05. expiry_date is the last day it is valid: on a pollution certificate (PUC) \"valid upto\", on an insurance policy the end of the period of insurance, on a registration certificate \"regn/fitness valid upto\", on a driving licence the validity for two-wheelers. The PUC number is the certificate number. Use null for anything not clearly readable.",
     schema: objectSchema({
       doc_type: { type: "string", enum: ["RC", "PUC", "INSURANCE", "LICENSE", "INVOICE", "WARRANTY", "OTHER"] },
       title: orNull("string"), doc_number: orNull("string"), vehicle_number: orNull("string"),
@@ -3574,17 +3574,19 @@ async function respond(request, env, strict = false) {
         const ts = nowIso();
         // A renewed paper takes the place of the old one, so it always fits.
         const renews = body.renew_from_id && (await env.DB.prepare("SELECT 1 FROM documents WHERE id = ? AND bike_id = ? AND is_current = 1").bind(body.renew_from_id, bikeId).first());
-        const no = renews ? null : env.may?.("documents");
+        // Only one PUC counts at a time: a newer one, or one in place of what has run out, retires the others.
+        const outdone = docType === "PUC" && !renews
+          ? (await env.DB.prepare("SELECT id FROM documents WHERE bike_id = ?1 AND doc_type = 'PUC' AND is_current = 1 AND (expiry_date IS NULL OR expiry_date <= ?2) ORDER BY created_at DESC").bind(bikeId, body.expiry_date || todayIst()).all()).results || []
+          : [];
+        const no = renews || outdone.length ? null : env.may?.("documents");
         if (no) return no;
         const docId = uid("doc");
         const expiryDate = body.expiry_date || null;
         const expiryStatus = body.expiry_status || (expiryDate ? "known" : "check_date");
         const stmts = [];
 
-        if (body.renew_from_id) {
-          stmts.push(
-            env.DB.prepare("UPDATE documents SET is_current = 0, updated_at = ? WHERE id = ?").bind(ts, body.renew_from_id)
-          );
+        for (const old of [body.renew_from_id, ...outdone.map((d) => d.id)].filter(Boolean)) {
+          stmts.push(env.DB.prepare("UPDATE documents SET is_current = 0, updated_at = ? WHERE id = ?").bind(ts, old));
         }
         stmts.push(
           env.DB.prepare(`INSERT INTO documents (
@@ -3595,7 +3597,7 @@ async function respond(request, env, strict = false) {
             docId, bikeId, docType, title, body.doc_number || null, body.vehicle_number_detected || null,
             body.issuer || null, body.issue_date || null, body.valid_from || null, expiryDate,
             expiryStatus, rsToPaise(body.cost ?? 0) ?? 0, body.file_key || null,
-            body.back_file_key || null, body.file_mime || null, body.renew_from_id || null,
+            body.back_file_key || null, body.file_mime || null, body.renew_from_id || outdone[0]?.id || null,
             body.note || null, ts, ts
           )
         );
@@ -3612,7 +3614,7 @@ async function respond(request, env, strict = false) {
         const expiryStatus = body.expiry_status || (expiryDate ? "known" : "check_date");
         await env.DB.prepare(`UPDATE documents SET
           doc_type = ?, title = ?, doc_number = ?, issuer = ?, issue_date = ?, valid_from = ?,
-          expiry_date = ?, expiry_status = ?, cost_paise = ?, note = ?, updated_at = ?
+          expiry_date = ?, expiry_status = ?, cost_paise = ?, note = ?, file_key = ?, vehicle_number_detected = ?, updated_at = ?
           WHERE id = ?`).bind(
           body.doc_type || existing.doc_type,
           body.title || existing.title,
@@ -3623,6 +3625,7 @@ async function respond(request, env, strict = false) {
           expiryDate, expiryStatus,
           body.cost !== undefined ? (rsToPaise(body.cost) ?? 0) : existing.cost_paise,
           body.note !== undefined ? body.note : existing.note,
+          body.file_key || existing.file_key, body.vehicle_number_detected || existing.vehicle_number_detected,
           nowIso(), id
         ).run();
         return jsonRes({ ok: true });

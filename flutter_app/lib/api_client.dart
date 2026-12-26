@@ -468,7 +468,11 @@ class BikeApi {
       {String? bikeId, String? uploadId}) {
     if (uploadId == null) return _upload(file, category, bikeId, null);
     return _uploading[uploadId] ??= _upload(file, category, bikeId, uploadId)
-        .whenComplete(() => _uploading.remove(uploadId));
+        // In braces: what remove() gives back is this very upload, and it
+        // would wait for itself for ever.
+        .whenComplete(() {
+      _uploading.remove(uploadId);
+    });
   }
 
   Future<ApiResult> _upload(

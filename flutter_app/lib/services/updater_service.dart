@@ -867,6 +867,25 @@ class UpdaterService extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// A PDF chosen in the phone's own list of files, copied to where My Bike
+  /// can read it. [problem] says why there is none; both null: nothing chosen.
+  static Future<({File? file, String? problem})> pickPdf() async {
+    try {
+      final r = await _method.invokeMapMethod<String, dynamic>('pickPdf');
+      final path = r?['path'] as String?;
+      return (
+        file: path == null ? null : File(path),
+        problem: r?['large'] == true
+            ? 'File must be smaller than 10 MB.'
+            : r?['none'] == true || r?['error'] != null
+                ? 'The file could not be opened.'
+                : null
+      );
+    } catch (_) {
+      return (file: null, problem: 'The file could not be opened.');
+    }
+  }
+
   /// The number of a SIM in this phone, tapped by the person in Google's own
   /// list. [shown] is false when the phone has no such list.
   static Future<({String? number, bool shown})> simNumber() async {

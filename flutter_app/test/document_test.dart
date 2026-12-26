@@ -132,7 +132,7 @@ Validity upto : 24/03/2027''');
         'bike_id': store.bike!['id'],
         'doc_type': 'INSURANCE',
         'title': 'Insurance',
-        'expiry_date': '2024-11-18',
+        'expiry_date': '2090-11-18',
         'is_current': 1
       }
     ];
@@ -156,6 +156,48 @@ Validity upto : 24/03/2027''');
           () => Future<void>.delayed(const Duration(milliseconds: 20)));
     }
     expect((api.bodies['/api/documents'] as Map)['renew_from_id'], 'old');
+    await t.pump(const Duration(seconds: 6));
+    await t.pumpWidget(const SizedBox());
+    store.dispose();
+  });
+
+  testWidgets('nothing is asked about one that has run out', (t) async {
+    final api = FakeApi();
+    final store = await open(t, api, File('none'));
+    store.docs = [
+      {
+        'id': 'old',
+        'bike_id': store.bike!['id'],
+        'doc_type': 'PUC',
+        'title': 'PUC',
+        'expiry_date': '2024-11-18',
+        'is_current': 1
+      },
+      {
+        'id': 'rc',
+        'bike_id': store.bike!['id'],
+        'doc_type': 'RC',
+        'title': 'RC',
+        'expiry_date': '2024-11-18',
+        'is_current': 1
+      }
+    ];
+    await t.tap(find.text('Pollution (PUC)'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Registration (RC)').last);
+    await t.pumpAndSettle();
+    await t.tap(find.text('Expiry date'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('OK'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Save document'));
+    for (var i = 0; i < 60 && api.bodies['/api/documents'] == null; i++) {
+      await t.pump(const Duration(milliseconds: 50));
+      await t.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)));
+    }
+    expect(find.text('Is this the new one?'), findsNothing);
+    expect((api.bodies['/api/documents'] as Map)['doc_type'], 'RC');
     await t.pump(const Duration(seconds: 6));
     await t.pumpWidget(const SizedBox());
     store.dispose();

@@ -102,15 +102,15 @@ a { color: inherit; text-decoration: none; }
 main { max-width: 1840px; margin: 0 auto; }
 .me .pic { width: 28px; height: 28px; font-size: 12px; }
 /* Folded: only the signs are left. */
-.frame.small { grid-template-columns: 56px minmax(0, 1fr); }
-.small .side .top { padding: 0; flex-direction: column; gap: 10px; margin-inline-end: 8px; }
-.small .brand b, .small .ways h3, .small .ways a span { display: none; }
-.small .fold .i { transform: scaleX(-1); }
-[dir=rtl] .small .fold .i { transform: none; }
-.small .ways a { justify-content: center; padding: 0 !important; }
-.small .ways + .ways { border-top: 1px solid rgb(255 255 255 / .16); padding-top: clamp(5px, 1.2vh, 11px); }
-.small .ways.low { border: 0; }
-.small .ways a:not(.me) em { position: absolute; top: 2px; inset-inline-end: 1px; min-width: 15px; height: 15px; line-height: 15px; font-size: 10px; padding: 0 3px; }
+.frame.folded { grid-template-columns: 56px minmax(0, 1fr); }
+.folded .side .top { padding: 0; flex-direction: column; gap: 10px; margin-inline-end: 8px; }
+.folded .brand b, .folded .ways h3, .folded .ways a span { display: none; }
+.folded .fold .i { transform: scaleX(-1); }
+[dir=rtl] .folded .fold .i { transform: none; }
+.folded .ways a { justify-content: center; padding: 0 !important; }
+.folded .ways + .ways { border-top: 1px solid rgb(255 255 255 / .16); padding-top: clamp(5px, 1.2vh, 11px); }
+.folded .ways.low { border: 0; }
+.folded .ways a:not(.me) em { position: absolute; top: 2px; inset-inline-end: 1px; min-width: 15px; height: 15px; line-height: 15px; font-size: 10px; padding: 0 3px; }
 
 /* Buttons */
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 36px; padding: 0 14px; border-radius: 10px; background: var(--card); font-weight: 600; font-size: 13.5px; box-shadow: var(--edge); white-space: nowrap; transition: transform .12s, background .12s; }
@@ -481,16 +481,16 @@ aside .alert { align-items: flex-start; }
 @media (max-width: 1160px) { .cols { grid-template-columns: minmax(0, 1fr); } .cols aside { grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); } }
 @media (max-width: 1040px) { .cols.even, .pair { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 900px) {
-  .frame, .frame.small { display: block; height: auto; min-height: 100vh; background: var(--sheet); }
+  .frame, .frame.folded { display: block; height: auto; min-height: 100vh; background: var(--sheet); }
   .side { position: fixed; inset: 0 auto 0 0; width: 268px; z-index: 50; background: var(--frame); transform: translateX(-102%); transition: transform .22s; visibility: hidden; }
   [dir=rtl] .side { inset: 0 0 0 auto; transform: translateX(102%); }
   .side.open { transform: none; visibility: visible; }
   .side { padding-top: 16px; gap: 14px; }
   .ways a { min-height: 42px; font-size: 14px; }
   .side .fold { display: none; }
-  .small .brand b { display: block; } .small .ways h3 { display: block; } .small .ways a span { display: block; } .small .me span { display: grid !important; }
-  .small .ways a { justify-content: flex-start; padding: 0 12px !important; }
-  .small .ways a:not(.me) em { position: static; }
+  .folded .brand b { display: block; } .folded .ways h3 { display: block; } .folded .ways a span { display: block; } .folded .me span { display: grid !important; }
+  .folded .ways a { justify-content: flex-start; padding: 0 12px !important; }
+  .folded .ways a:not(.me) em { position: static; }
   .shade { position: fixed; inset: 0; z-index: 45; background: rgb(13 21 48 / .5); animation: fade .15s; }
   .stage { padding: 0; }
   .paper { height: auto; overflow: visible; border-radius: 0; padding: 0 16px calc(32px + env(safe-area-inset-bottom)); }

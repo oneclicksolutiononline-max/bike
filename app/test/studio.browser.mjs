@@ -57,13 +57,24 @@ const acts = async () => {
   await p.keyboard.press("Escape");
   assert.equal(JSON.parse(one("SELECT value FROM business_settings WHERE key = 'plans'").value).open, true);
 
+  // The menu and the sheet fill the window to its edges, and only the sheet scrolls.
+  const fills = async (how) => {
+    for (const [width, height] of [[1280, 585], [1598, 731], [1920, 960]]) {
+      await p.setViewportSize({ width, height });
+      const got = await p.evaluate(() => { const r = (q) => document.querySelector(q).getBoundingClientRect(), s = r(".side"), g = r(".stage"), d = document.documentElement, o = document.querySelector(".paper"); return [s.left, s.top, s.bottom, g.left - s.right, g.top, g.right, g.bottom, d.scrollHeight, r(".bar").top, o.scrollHeight > o.clientHeight].map((v) => (typeof v === "number" ? Math.round(v) : v)); });
+      assert.deepEqual(got, [0, 0, height, 0, 0, width, height, height, 0, true], `${how} ${width} x ${height}`);
+    }
+    await p.setViewportSize({ width: 1280, height: 900 });
+  };
   // The frame: the menu folds and stays folded, the bell leads on, and the chart changes its figure.
   await go("");
   await button("Narrow menu").click();
   await p.reload();
   await ready(p);
   assert.ok((await p.locator(".side").boundingBox()).width < 80);
+  await fills("folded");
   await button("Wide menu").click();
+  await fills("wide");
   await p.getByRole("tab", { name: /^New people/ }).click();
   await p.locator(".chart svg").first().hover();
   await p.locator(".tip", { hasText: "This month" }).waitFor();

@@ -3572,16 +3572,17 @@ async function respond(request, env, strict = false) {
         const docType = body.doc_type || "OTHER";
         const title = String(body.title || docType).trim();
         const ts = nowIso();
+        const expiryDate = body.expiry_date || null;
         // A renewed paper takes the place of the old one, so it always fits.
         const renews = body.renew_from_id && (await env.DB.prepare("SELECT 1 FROM documents WHERE id = ? AND bike_id = ? AND is_current = 1").bind(body.renew_from_id, bikeId).first());
-        // Only one PUC counts at a time: a newer one, or one in place of what has run out, retires the others.
-        const outdone = docType === "PUC" && !renews
-          ? (await env.DB.prepare("SELECT id FROM documents WHERE bike_id = ?1 AND doc_type = 'PUC' AND is_current = 1 AND (expiry_date IS NULL OR expiry_date <= ?2) ORDER BY created_at DESC").bind(bikeId, body.expiry_date || todayIst()).all()).results || []
+        // A newer paper retires those of its kind that have run out. Of a PUC only one counts at all,
+        // so it also retires one that is still valid for a while, or has no date.
+        const outdone = ["PUC", "INSURANCE", "RC"].includes(docType) && (docType === "PUC" || (expiryDate && expiryDate >= todayIst()))
+          ? (await env.DB.prepare("SELECT id FROM documents WHERE bike_id = ?1 AND doc_type = ?2 AND is_current = 1 AND id <> ?3 AND (expiry_date < ?4 OR (?2 = 'PUC' AND (expiry_date IS NULL OR expiry_date <= ?5))) ORDER BY created_at DESC").bind(bikeId, docType, body.renew_from_id || "", todayIst(), expiryDate || todayIst()).all()).results || []
           : [];
         const no = renews || outdone.length ? null : env.may?.("documents");
         if (no) return no;
         const docId = uid("doc");
-        const expiryDate = body.expiry_date || null;
         const expiryStatus = body.expiry_status || (expiryDate ? "known" : "check_date");
         const stmts = [];
 

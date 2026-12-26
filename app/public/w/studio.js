@@ -46,7 +46,7 @@ function Frame() {
   const waits = Object.entries(badge).filter(([, n]) => n > 0).map(([to, n]) => { const [, icon, text] = WAYS.flatMap(([, list]) => list).find(([x]) => x === to); return [own(`${tr(text)}: ${n}`), () => go(to), icon]; }), all = Object.values(badge).reduce((x, n) => x + n, 0);
   const fold = () => { localStorage.setItem("mb_side", small ? "" : "small"); setSmall(!small); };
   return html`<div class=${`frame ${small ? "small" : ""}`}><a class="skip" href="#page">Go to the page</a>
-    <nav class=${`side ${open ? "open" : ""}`} aria-label="Pages"><div class="top"><a class="brand" href="/studio" aria-label=${own("My Bike Studio")}><img src="/w/icon.webp" alt="" width="32" height="32" /><b>${own("My Bike")}<i>Studio</i></b></a><button type="button" class="fold" aria-label=${small ? "Wide menu" : "Narrow menu"} title=${small ? "Wide menu" : "Narrow menu"} onClick=${fold}><${Icon} n="left" s=${16} /></button></div>
+    <nav class=${`side ${open ? "open" : ""}`} aria-label="Pages"><div class="top"><a class="brand" href="/studio" aria-label=${own("My Bike Studio")}><img src="/w/icon.webp" alt="" width="28" height="28" /><b>${own("My Bike")}<i>Studio</i></b></a><button type="button" class="fold" aria-label=${small ? "Wide menu" : "Narrow menu"} title=${small ? "Wide menu" : "Narrow menu"} onClick=${fold}><${Icon} n="left" s=${16} /></button></div>
       ${WAYS.map(([title, list]) => html`<div class="ways" key=${title}><h3>${title}</h3>${list.map(link)}</div>`)}
       <div class="ways low"><a href="/studio/you" class=${`me ${isAt("/studio/you") ? "on" : ""}`}>${face}<span><b>${own(name)}</b><small>You and this browser</small></span></a></div></nav>
     ${open && html`<div class="shade" onClick=${() => setOpen(false)} />`}

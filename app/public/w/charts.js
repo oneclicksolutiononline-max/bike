@@ -34,7 +34,7 @@ function soft(p) {
 }
 /** This month as a filled line and the one before it dotted. [now] has null for days to come. */
 export function Lines({ name: title, now, was, day, say, axis, scale }) {
-  const [on, setOn] = useState(null), [W, room] = useWide(560), H = 250, L = 46, R = 8, B = 26, n = now.length, have = now.filter((v) => v !== null).length, top = nice(Math.max(0, ...now.map((v) => v ?? 0), ...was) / scale, scale === 1) * scale;
+  const [on, setOn] = useState(null), [W, room] = useWide(560), H = innerHeight < 720 && innerWidth > 900 ? 186 : 250, L = 46, R = 8, B = 26, n = now.length, have = now.filter((v) => v !== null).length, top = nice(Math.max(0, ...now.map((v) => v ?? 0), ...was) / scale, scale === 1) * scale;
   const x = (i) => L + (i * (W - L - R)) / (n - 1), y = (v) => H - B - (Math.max(0, v) / top) * (H - B - 10), is = now.slice(0, have).map((v, i) => [x(i), y(v)]), path = soft(is);
   const over = (e) => { const b = e.currentTarget.getBoundingClientRect(); setOn(Math.max(0, Math.min(n - 1, Math.round((((e.clientX - b.left) / b.width) * W - L) / ((W - L - R) / (n - 1)))))); };
   const key = (e) => { const by = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (by) { e.preventDefault(); setOn(Math.max(0, Math.min(n - 1, (on ?? have - 1) + by))); } };

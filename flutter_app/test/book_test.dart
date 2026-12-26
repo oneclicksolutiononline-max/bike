@@ -204,7 +204,8 @@ void main() {
     await t.tap(find.text('Landscape'));
     await t.pumpAndSettle();
     await t.tap(find.text('Print'));
-    for (var i = 0; i < 12 && printed.isEmpty; i++) {
+    // The file is really written, which can take a while on a busy computer.
+    for (var i = 0; i < 160 && printed.isEmpty; i++) {
       await t.pump(const Duration(milliseconds: 200));
       await t.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 60)));

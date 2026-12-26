@@ -1,7 +1,7 @@
 // My Bike Studio: where the one who runs My Bike sees and steers all of it. The server lets only
 // the Super Admin at these addresses; this file only decides what is drawn.
-import { app, ApiError, call, forget, go, h, html, hush, Icon, LANGUAGES, lang, listen, media, news, own, paint, render, setLang, useApp, useEffect, useGet, useState } from "./core.js";
-import { Button, Empty, IconButton, Wait } from "./ui.js";
+import { app, ApiError, call, forget, go, h, html, hush, Icon, LANGUAGES, lang, listen, media, news, own, paint, render, setLang, tr, useApp, useEffect, useGet, useState } from "./core.js";
+import { Button, Empty, IconButton, Menu, Wait } from "./ui.js";
 import { close, enter, known, opening } from "./film.js";
 import Login from "./p-login.js";
 
@@ -10,7 +10,7 @@ const PAGES = [
   [/^\/studio\/money$/, "money"], [/^\/studio\/bills$/, "bills"], [/^\/studio\/limits$/, "limits"], [/^\/studio\/storage$/, "storage"], [/^\/studio\/keys$/, "keys"], [/^\/studio\/app$/, "system"], [/^\/studio\/health$/, "system", "Health"], [/^\/studio\/record$/, "system", "Record"], [/^\/studio\/you$/, "system", "You"],
 ];
 const WAYS = [
-  ["", [["/studio", "home", "Dashboard"], ["/studio/people", "users", "People"], ["/studio/reports", "mail", "What people write"]]],
+  ["Overview", [["/studio", "home", "Dashboard"], ["/studio/people", "users", "People"], ["/studio/reports", "mail", "What people write"]]],
   ["Sale", [["/studio/plans", "crown", "Plans and prices"], ["/studio/opens", "flag", "What each plan opens"], ["/studio/payments", "card", "Payments"]]],
   ["Money", [["/studio/money", "reports", "Income and costs"], ["/studio/bills", "receipt", "Costs and bills"], ["/studio/limits", "shield", "Limits and warnings"]]],
   ["Behind the scenes", [["/studio/keys", "key", "API keys"], ["/studio/storage", "database", "Storage"], ["/studio/app", "phone", "App and downloads"], ["/studio/health", "heart", "Health"], ["/studio/record", "history", "What was done here"]]],
@@ -29,23 +29,33 @@ function Page() {
 }
 const Away = () => html`<${Empty} icon="warn" title="No internet connection."><${Button} onClick=${() => location.reload()}>Try again<//><//>`;
 
+const findSomeone = () => { go("/studio/people"); setTimeout(() => document.querySelector("#find")?.focus(), 250); };
 function Frame() {
-  const a = useApp(), [open, setOpen] = useState(false), u = a.user, name = [u.first_name, u.surname].filter(Boolean).join(" ") || u.email, at = location.pathname;
+  const a = useApp(), [open, setOpen] = useState(false), [small, setSmall] = useState(localStorage.getItem("mb_side") === "small"), u = a.user, name = [u.first_name, u.surname].filter(Boolean).join(" ") || u.email, at = location.pathname;
   const waiting = useGet("/api/admin/health").data?.waiting;
   useEffect(() => { setOpen(false); }, [at]);
   useEffect(() => {
-    const key = (e) => { if (e.key === "/" && !e.target.closest?.("input, textarea, select, [role=dialog]")) { e.preventDefault(); go("/studio/people"); setTimeout(() => document.querySelector("#find")?.focus(), 250); } };
+    const key = (e) => { if (e.key === "/" && !e.target.closest?.("input, textarea, select, [role=dialog]")) { e.preventDefault(); findSomeone(); } };
     addEventListener("keydown", key);
     return () => removeEventListener("keydown", key);
   }, []);
   const badge = { "/studio/reports": (waiting?.reports || 0) + (waiting?.faults || 0), "/studio/payments": (waiting?.payments || 0) + (waiting?.refunds || 0) };
-  const link = ([to, icon, text]) => html`<a key=${to} href=${to} class=${isAt(to) ? "on" : ""} aria-current=${isAt(to) ? "page" : undefined}><${Icon} n=${icon} /><span>${text}</span>${badge[to] > 0 && html`<em>${badge[to]}</em>`}</a>`;
-  return html`<div class="frame"><a class="skip" href="#page">Go to the page</a>
-    <nav class=${`side ${open ? "open" : ""}`} aria-label="Pages"><a class="brand" href="/studio"><img src="/w/icon.webp" alt="" width="38" height="38" /><b>${own("My Bike")}<i>Studio</i></b></a>
-      ${WAYS.map(([title, list]) => html`<div class="ways" key=${title}>${title && html`<h3>${title}</h3>`}${list.map(link)}</div>`)}
-      <div class="ways low"><a href="/studio/you" class=${`me ${isAt("/studio/you") ? "on" : ""}`}>${u.photo_key ? html`<img src=${media(u.photo_key)} alt="" width="34" height="34" />` : html`<i>${own(name[0]?.toUpperCase())}</i>`}<span><b>${own(name)}</b><small>You and this browser</small></span></a></div></nav>
+  const link = ([to, icon, text]) => html`<a key=${to} href=${to} title=${small ? text : undefined} class=${isAt(to) ? "on" : ""} aria-current=${isAt(to) ? "page" : undefined}><${Icon} n=${icon} /><span>${text}</span>${badge[to] > 0 && html`<em>${badge[to]}</em>`}</a>`;
+  const face = u.photo_key ? html`<img class="pic" src=${media(u.photo_key)} alt="" />` : html`<i class="pic">${own(name[0]?.toUpperCase())}</i>`, dark = document.documentElement.dataset.theme === "dark";
+  const [group, here] = WAYS.flatMap(([g, list]) => list.map((w) => [g, w])).find(([, w]) => isAt(w[0])) || [null, ["/studio/you", "", "You and this browser"]], person = /^\/studio\/people\/./.test(at);
+  const waits = Object.entries(badge).filter(([, n]) => n > 0).map(([to, n]) => { const [, icon, text] = WAYS.flatMap(([, list]) => list).find(([x]) => x === to); return [own(`${tr(text)}: ${n}`), () => go(to), icon]; }), all = Object.values(badge).reduce((x, n) => x + n, 0);
+  const fold = () => { localStorage.setItem("mb_side", small ? "" : "small"); setSmall(!small); };
+  return html`<div class=${`frame ${small ? "folded" : ""}`}><a class="skip" href="#page">Go to the page</a>
+    <nav class=${`side ${open ? "open" : ""}`} aria-label="Pages"><div class="top"><a class="brand" href="/studio" aria-label=${own("My Bike Studio")}><img src="/w/icon.webp" alt="" width="28" height="28" /><b>${own("My Bike")}<i>Studio</i></b></a><button type="button" class="fold" aria-label=${small ? "Wide menu" : "Narrow menu"} title=${small ? "Wide menu" : "Narrow menu"} onClick=${fold}><${Icon} n="left" s=${16} /></button></div>
+      ${WAYS.map(([title, list]) => html`<div class="ways" key=${title}><h3>${title}</h3>${list.map(link)}</div>`)}
+      <div class="ways low"><a href="/studio/you" class=${`me ${isAt("/studio/you") ? "on" : ""}`}>${face}<span><b>${own(name)}</b><small>You and this browser</small></span></a></div></nav>
     ${open && html`<div class="shade" onClick=${() => setOpen(false)} />`}
-    <div class="stage"><header class="bar"><${IconButton} icon="menu" label="Menu" onClick=${() => setOpen(true)} /><a class="brand" href="/studio"><b>${own("My Bike")}<i>Studio</i></b></a></header><main id="page" tabIndex="-1"><${Page} /></main></div></div>`;
+    <div class="stage"><div class="paper"><header class="bar"><${IconButton} icon="menu" label="Menu" class="menub" onClick=${() => setOpen(true)} />
+      <nav class="crumbs" aria-label="Where you are"><a href="/studio">${own("My Bike Studio")}</a>${group && html`<${Icon} n="chevron" s=${13} /><span>${group}</span>`}<${Icon} n="chevron" s=${13} />${person ? html`<a href="/studio/people">${here[2]}</a><${Icon} n="chevron" s=${13} /><b>One person</b>` : html`<b>${here[2]}</b>`}</nav>
+      <button type="button" class="find" aria-label="Search" onClick=${findSomeone}><${Icon} n="search" s=${17} /><span>Search</span><kbd>${own("/")}</kbd></button>
+      <${IconButton} icon=${dark ? "sun" : "moon"} s=${18} label=${dark ? "Light" : "Dark"} onClick=${() => app.set({ theme: dark ? "light" : "dark" })} />
+      <div class="bell"><${Menu} label="What waits for you" of=${waits.length ? waits : [["Nothing waits for you", () => {}, "check"]]}><${Icon} n="bell" s=${18} /><//>${all > 0 && html`<em>${own(String(all))}</em>`}</div>
+      <a href="/studio/you" aria-label="You and this browser">${face}</a></header><main id="page" tabIndex="-1"><${Page} /></main></div></div></div>`;
 }
 
 export async function signOut() {

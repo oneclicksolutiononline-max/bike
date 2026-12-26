@@ -35,7 +35,8 @@ import '../widgets/update_sheet.dart';
 import '../widgets/ios_ui.dart';
 import 'app_lock_screen.dart';
 import 'garage_screens.dart';
-import 'garage_sheets.dart';
+import 'document_form.dart';
+import 'journeys.dart';
 import 'route_screen.dart';
 import 'search_screen.dart';
 import 'sufi_screen.dart';
@@ -199,6 +200,7 @@ class _HomeShellState extends State<HomeShell>
       await showUpdateSheet(context, u);
     }
     _offering = false;
+    unawaited(_askJourneys());
   }
 
   // ---------- What is new ----------
@@ -225,7 +227,7 @@ class _HomeShellState extends State<HomeShell>
         await _showNews();
       }
       _offering = false;
-      unawaited(_offerUpdate());
+      unawaited(_offerUpdate().then((_) => _askJourneys()));
       return;
     }
     await prefs.setInt(WhatsNew.seenKey, WhatsNew.version);
@@ -266,6 +268,7 @@ class _HomeShellState extends State<HomeShell>
       }));
       return _journeys();
     }));
+    _store.addListener(_askWhenKnown);
     HomeWidget.listen();
     HomeWidget.start.addListener(_startFromWidget);
     for (final x in _onWidget) {
@@ -329,7 +332,9 @@ class _HomeShellState extends State<HomeShell>
     widget.updater.removeListener(_offerUpdate);
     _sufi.dispose();
     GpsWarmup.stop();
-    _store.dispose();
+    _store
+      ..removeListener(_askWhenKnown)
+      ..dispose();
     _theme.dispose();
     _arrive.dispose();
     for (final c in _scrolls) {
@@ -344,6 +349,7 @@ class _HomeShellState extends State<HomeShell>
       _store.startLive();
       widget.updater.setAway(false);
       _away = _warm = false;
+      _openSince = DateTime.now();
       _warmUp();
       _startUpdateTimer();
       unawaited(widget.sync.flush().then((_) => _store.pollNow()));
@@ -365,6 +371,59 @@ class _HomeShellState extends State<HomeShell>
     if (!mounted) return;
     await _store.journeys.load();
     if (mounted) await _store.journeys.bring(_store);
+    if (mounted) await _askJourneys();
+  }
+
+  /// Those that were asked about since the app was started. Whoever chose
+  /// "Later" is not asked again with every look at the app; the question
+  /// stays on Home, and comes back with the next start.
+  final Set<String> _asked = {};
+  bool _asking = false;
+
+  /// The server's list can come a little later than the app is open. Nobody
+  /// is interrupted by it once the app is being used.
+  DateTime _openSince = DateTime.now();
+  void _askWhenKnown() {
+    if (DateTime.now().difference(_openSince).inSeconds < 30) {
+      unawaited(_askJourneys());
+    }
+  }
+
+  /// Right after opening: what the trips were that began by themselves.
+  Future<void> _askJourneys({bool again = false}) async {
+    List<String> open() =>
+        [for (final j in _store.journeys.open(_store)) Journeys.keyOf(j)];
+    bool wanted() => mounted && open().any((k) => again || !_asked.contains(k));
+    if (_asking || !wanted()) return;
+    _asking = true;
+    try {
+      // Nothing is asked behind the app lock, which closes a moment after
+      // coming back.
+      if (AppLock.enabled.value) {
+        do {
+          await Future<void>.delayed(const Duration(milliseconds: 600));
+          if (!mounted) return;
+        } while (AppLock.covered);
+      }
+      final page = _navKeys[_tab].currentContext;
+      if (page == null ||
+          !page.mounted ||
+          _away ||
+          // Asked again when that is over.
+          _offering ||
+          _guiding ||
+          _actions.recordingHere ||
+          // A form that is being filled in is not covered.
+          ModalRoute.of(context)?.isCurrent == false ||
+          !wanted()) {
+        return;
+      }
+      _asked.addAll(open());
+      final n = await askJourneys(page, _store);
+      if (n > 0 && mounted && page.mounted) showSnack(page, 'Saved');
+    } finally {
+      _asking = false;
+    }
   }
 
   /// What the widget on the phone's home screen depends on.
@@ -394,7 +453,9 @@ class _HomeShellState extends State<HomeShell>
 
   /// The question stands on Home.
   void _showJourney() {
-    if (mounted && !_actions.recordingHere) _goTo(0);
+    if (!mounted || _actions.recordingHere) return;
+    _goTo(0);
+    unawaited(_askJourneys(again: true));
   }
 
   static const _alertsPage = (label: '', page: 'alerts', place: null);

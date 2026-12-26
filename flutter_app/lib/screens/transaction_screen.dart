@@ -3,6 +3,7 @@ import 'package:flutter/material.dart' hide Text;
 import '../state/bike_store.dart';
 import '../theme.dart';
 import '../utils.dart';
+import 'document_form.dart' show PdfScreen;
 import '../widgets/cockpit.dart';
 import '../widgets/ios_ui.dart';
 import '../widgets/media_image.dart';
@@ -151,26 +152,41 @@ class TransactionScreen extends StatelessWidget {
                   fontWeight: FontWeight.w700)),
           const SizedBox(height: 12),
           for (final k in photos)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 14),
-              child: Semantics(
-                button: true,
-                label: tr('Open photo'),
-                child: GestureDetector(
-                  onTap: () => Navigator.of(context, rootNavigator: true).push(
-                      CupertinoPageRoute<void>(
-                          fullscreenDialog: true,
-                          builder: (_) => _PhotoView(store: store, id: '$k'))),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(18),
-                    child: SizedBox(
-                        height: 240,
-                        child:
-                            _Photo(store: store, id: '$k', fit: BoxFit.cover)),
+            if ('$k'.endsWith('.pdf'))
+              Padding(
+                padding: const EdgeInsets.only(bottom: 14),
+                child: OutlinedButton.icon(
+                    onPressed: () => Navigator.of(context, rootNavigator: true)
+                        .push(CupertinoPageRoute<void>(
+                            builder: (_) => PdfScreen(
+                                store: store,
+                                id: '$k',
+                                title: '${t['title']}'))),
+                    icon: const Icon(CupertinoIcons.doc_text_fill, size: 20),
+                    label: const Text('Open the PDF')),
+              )
+            else
+              Padding(
+                padding: const EdgeInsets.only(bottom: 14),
+                child: Semantics(
+                  button: true,
+                  label: tr('Open photo'),
+                  child: GestureDetector(
+                    onTap: () => Navigator.of(context, rootNavigator: true)
+                        .push(CupertinoPageRoute<void>(
+                            fullscreenDialog: true,
+                            builder: (_) =>
+                                PhotoScreen(store: store, id: '$k'))),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(18),
+                      child: SizedBox(
+                          height: 240,
+                          child: StoredPhoto(
+                              store: store, id: '$k', fit: BoxFit.cover)),
+                    ),
                   ),
                 ),
               ),
-            ),
           const SizedBox(height: 14),
         ],
         if (_paths.containsKey(t['kind']))
@@ -185,11 +201,12 @@ class TransactionScreen extends StatelessWidget {
   }
 }
 
-class _Photo extends StatelessWidget {
+class StoredPhoto extends StatelessWidget {
   final BikeStore store;
   final String id;
   final BoxFit fit;
-  const _Photo({required this.store, required this.id, required this.fit});
+  const StoredPhoto(
+      {super.key, required this.store, required this.id, required this.fit});
 
   @override
   Widget build(BuildContext context) => Image(
@@ -208,10 +225,10 @@ class _Photo extends StatelessWidget {
       );
 }
 
-class _PhotoView extends StatelessWidget {
+class PhotoScreen extends StatelessWidget {
   final BikeStore store;
   final String id;
-  const _PhotoView({required this.store, required this.id});
+  const PhotoScreen({super.key, required this.store, required this.id});
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -221,6 +238,6 @@ class _PhotoView extends StatelessWidget {
         body: InteractiveViewer(
             maxScale: 6,
             child: SizedBox.expand(
-                child: _Photo(store: store, id: id, fit: BoxFit.contain))),
+                child: StoredPhoto(store: store, id: id, fit: BoxFit.contain))),
       );
 }

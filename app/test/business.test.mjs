@@ -1038,7 +1038,7 @@ test("a bill for part of a month takes the place of the provider's report, and u
 
 test("limits hold for many requests at once; without plans there is no limit on looking for places", async () => {
   const s = await setup({ keys: false }), p = await s.person("asha@example.com");
-  const DOC = { doc_type: "PUC", title: "PUC" }, bike = (await p.call("POST", "/api/bikes", { name: "Shine", initial_odo: 1 })).json;
+  const DOC = { doc_type: "WARRANTY", title: "Battery" }, bike = (await p.call("POST", "/api/bikes", { name: "Shine", initial_odo: 1 })).json;
   const bike_id = bike.bike?.id ?? bike.id;
   assert.equal((await s.boss("GET", "/api/admin/plans")).json.settings.limits.maps_per_user_day, null);
   await s.boss("PUT", "/api/admin/settings/features", { none: { routes: { on: true, limit: 1 }, documents: { on: true, limit: 1 } } });
@@ -1058,6 +1058,9 @@ test("limits hold for many requests at once; without plans there is no limit on 
   assert.equal((await p.call("POST", "/api/documents", { ...DOC, bike_id })).status, 402);
   const id = s.dbOf(p.id).prepare("SELECT id FROM documents").get().id;
   assert.ok((await p.call("POST", "/api/documents", { ...DOC, bike_id, renew_from_id: id })).status < 300);
+  // A PUC only takes the place of the one before, so it always fits.
+  s.dbOf(p.id).exec("UPDATE documents SET doc_type = 'PUC', expiry_date = '2024-01-01'");
+  assert.ok((await p.call("POST", "/api/documents", { bike_id, doc_type: "PUC", title: "PUC", expiry_date: "2030-01-01" })).status < 300);
 });
 
 test("a paused account can stop paying but not start", async () => {

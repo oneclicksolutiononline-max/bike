@@ -72,6 +72,38 @@ class MainActivity : FlutterFragmentActivity() {
         }
     }
 
+    private var pdfAsked: MethodChannel.Result? = null
+    private val pdfPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val asked = pdfAsked
+        pdfAsked = null
+        if (uri == null) asked?.success(null) else if (asked != null) apart(asked) { takenPdf(uri) }
+    }
+
+    /** Copies the chosen file, because the way to it ends with this visit. Nothing larger than the server takes. */
+    private fun takenPdf(uri: Uri): Map<String, Any?> {
+        val folder = File(cacheDir, "picked").apply { mkdirs() }
+        folder.listFiles()?.filter { it.lastModified() < System.currentTimeMillis() - 86_400_000 }?.forEach { it.delete() }
+        val copy = File(folder, "${java.util.UUID.randomUUID()}.pdf")
+        var size = 0L
+        contentResolver.openInputStream(uri)?.use { from ->
+            copy.outputStream().use { to ->
+                val part = ByteArray(64 * 1024)
+                while (true) {
+                    val n = from.read(part)
+                    if (n < 0) break
+                    size += n
+                    if (size > 10L * 1024 * 1024) break
+                    to.write(part, 0, n)
+                }
+            }
+        }
+        if (size > 10L * 1024 * 1024) {
+            copy.delete()
+            return mapOf("large" to true)
+        }
+        return mapOf("path" to copy.path)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         UpdatedReceiver.opened(this)
@@ -504,6 +536,16 @@ class MainActivity : FlutterFragmentActivity() {
                 }
                 "freeBytes" -> result.success(AppUpdaterBridge.freeBytes(this))
                 "simNumber" -> askNumber(result)
+                "pickPdf" -> {
+                    pdfAsked?.success(null)
+                    pdfAsked = result
+                    try {
+                        pdfPicker.launch(arrayOf("application/pdf"))
+                    } catch (_: Exception) {
+                        pdfAsked = null
+                        result.success(mapOf("none" to true))
+                    }
+                }
                 "openExternalUrl" -> {
                     val url = call.argument<String>("url") ?: ""
                     try {

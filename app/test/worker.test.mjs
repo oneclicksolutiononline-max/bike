@@ -1516,11 +1516,39 @@ test("the bike stands where its trip ended, or where it was said to stand after 
   assert.equal(await parked(), null);
 });
 
+test("one PUC counts at a time, and a paper can be added to later", async () => {
+  const { env, db } = await setupEnv();
+  const cookie = await authCookie(env), bike_id = await bikeWith(env, cookie), other = await bikeWith(env, cookie);
+  const add = async (body) => (await callApi(env, "POST", "/api/documents", { cookie, body: { bike_id, doc_type: "PUC", title: "PUC", ...body } })).json.id;
+  const now = () => db.prepare("SELECT id FROM documents WHERE bike_id = ? AND is_current = 1 ORDER BY rowid").all(bike_id).map((d) => d.id);
+  const old = await add({ expiry_date: "2024-05-24" }), elsewhere = await add({ bike_id: other, expiry_date: "2024-05-24" }), policy = await add({ doc_type: "INSURANCE", expiry_date: "2024-11-18" });
+  // Added without its date, then once more with it: what the user had three of.
+  const blank = await add({});
+  assert.deepEqual(now(), [policy, blank]);
+  const good = await add({ expiry_date: "2090-03-24" });
+  assert.deepEqual(now(), [policy, good]);
+  assert.equal(db.prepare("SELECT previous_doc_id AS p FROM documents WHERE id = ?").get(good).p, blank);
+  assert.equal(db.prepare("SELECT is_current AS c FROM documents WHERE id = ?").get(elsewhere).c, 1, "of another bike");
+  assert.ok(db.prepare("SELECT 1 FROM documents WHERE id = ?").get(old), "kept as history");
+  // One that is still valid is not pushed aside by one without a date or an older one.
+  const unread = await add({}), past = await add({ expiry_date: "2025-01-01" });
+  assert.ok(now().includes(good), "the valid one stays");
+  assert.ok(!now().includes(unread), "the dated one took its place");
+
+  const put = await callApi(env, "PUT", `/api/documents/${good}`, { cookie, body: { file_key: "doc/a.pdf", vehicle_number_detected: "MH13XX0001" } });
+  assert.equal(put.status, 200);
+  const d = (await callApi(env, "GET", `/api/documents?bike_id=${bike_id}`, { cookie })).json.documents.find((x) => x.id === good);
+  assert.deepEqual([d.file_key, d.vehicle_number_detected, d.expiry_date, d.title], ["doc/a.pdf", "MH13XX0001", "2090-03-24", "PUC"], "the rest stays");
+  await callApi(env, "PUT", `/api/documents/${good}`, { cookie, body: { cost: 70 } });
+  assert.equal(db.prepare("SELECT file_key AS k FROM documents WHERE id = ?").get(good).k, "doc/a.pdf");
+  assert.ok(past);
+});
+
 test("what comes due is told ahead, also a service counted in kilometres", async () => {
   const { env, db } = await setupEnv();
   const cookie = await authCookie(env), bikeId = await bikeWith(env, cookie);
   const day = (n) => new Date(Date.now() + 5.5 * 3600e3 + n * 864e5).toISOString().slice(0, 10);
-  const doc = (title, expiry_date) => callApi(env, "POST", "/api/documents", { cookie, body: { bike_id: bikeId, doc_type: "PUC", title, expiry_date } });
+  const doc = (title, expiry_date) => callApi(env, "POST", "/api/documents", { cookie, body: { bike_id: bikeId, doc_type: "OTHER", title, expiry_date } });
   assert.ok((await doc("PUC certificate", day(40))).json.ok);
   assert.ok((await doc("Old paper", day(-3))).json.ok);
   assert.ok((await doc("Far away", day(900))).json.ok);

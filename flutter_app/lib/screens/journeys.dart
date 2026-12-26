@@ -70,33 +70,140 @@ Future<bool> _send(BuildContext context, BikeStore store, String method,
 
 /// Says how a journey was made. Everything but the bike and walking is asked
 /// what it cost; that can be left empty.
-Future<void> answerJourney(BuildContext context, BikeStore store,
+/// True once it is kept, here or on the server.
+Future<bool> answerJourney(BuildContext context, BikeStore store,
     Journeys journeys, Map j, String mode,
-    {String? purpose}) async {
+    {String? purpose,
+    String note = '',
+    ({num? rs, String note})? paid,
+    bool quiet = false}) async {
   final body = <String, dynamic>{
     'mode': mode,
     if (mode == 'bike') 'bike_id': store.bikeId,
     if (purpose != null) 'ride_purpose': purpose,
+    if (note.isNotEmpty) 'note': note,
   };
   if (!_free(mode)) {
-    final paid = await showBikeSheet<({num? rs, String note})>(
-        context, 'How much did you pay?', _Fare(mode: mode, journey: j));
-    if (paid == null || !context.mounted) return;
+    paid ??= await _askFare(context, mode, j);
+    if (paid == null || !context.mounted) return false;
     body['fare'] = paid.rs;
     if (paid.note.isNotEmpty) body['note'] = paid.note;
   }
   journeys.said(j);
   unawaited(HapticFeedback.selectionClick());
   final ok = await _send(context, store, 'PUT', Journeys.keyOf(j), body);
-  if (!ok) return journeys.said(j, yes: false);
-  await store.refresh();
-  if (context.mounted) {
+  if (!ok) {
+    journeys.said(j, yes: false);
+    return false;
+  }
+  unawaited(store.refresh());
+  if (context.mounted && !quiet) {
     showSnack(
         context,
         mode == 'bike'
             ? 'Saved as a trip of your bike'
             : 'Saved in your travel history');
   }
+  return true;
+}
+
+Future<({num? rs, String note})?> _askFare(
+        BuildContext context, String mode, Map j) =>
+    showBikeSheet<({num? rs, String note})>(
+        context, 'How much did you pay?', _Fare(mode: mode, journey: j));
+
+/// It was no journey at all.
+Future<bool> dropJourney(BuildContext context, BikeStore store,
+    Journeys journeys, Map<String, dynamic> j) async {
+  journeys.said(j);
+  final ok = await _send(context, store, 'DELETE', Journeys.keyOf(j), const {});
+  if (!ok) journeys.said(j, yes: false);
+  return ok;
+}
+
+/// Asks about every journey that nobody has told about yet, one after the
+/// other, as soon as My Bike is opened. Gives how many were answered.
+Future<int> askJourneys(BuildContext context, BikeStore store) async =>
+    await showBikeSheet<int>(
+        context, 'How did you go?', _AskAll(store: store)) ??
+    0;
+
+class _AskAll extends StatefulWidget {
+  final BikeStore store;
+  const _AskAll({required this.store});
+
+  @override
+  State<_AskAll> createState() => _AskAllState();
+}
+
+class _AskAllState extends State<_AskAll> {
+  Journeys get journeys => widget.store.journeys;
+  int _done = 0;
+  bool _busy = false;
+
+  /// The page closes only when what was said is kept.
+  Future<void> _run(Future<bool> Function() answer) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    final ok = await answer();
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      if (ok) _done++;
+    });
+    if (ok && journeys.open(widget.store).isEmpty)
+      Navigator.pop(context, _done);
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+      listenable: journeys,
+      builder: (context, _) {
+        final all = journeys.open(widget.store), p = context.palette;
+        // What is on its way is shown until it is kept.
+        if (_busy || all.isEmpty) {
+          return const Padding(
+              padding: EdgeInsets.symmetric(vertical: 60),
+              child: Column(children: [
+                CupertinoActivityIndicator(radius: 13),
+                SizedBox(height: 12),
+                Text('Saving', style: TextStyle(fontSize: Type.body)),
+              ]));
+        }
+        final j = all.first, many = _done + all.length > 1;
+        return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                  'My Bike noticed this trip by itself. Say what it was, and it is saved.',
+                  style: TextStyle(
+                      fontSize: Type.body, height: 1.4, color: p.muted)),
+              const SizedBox(height: 14),
+              if (many)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Text('Trip ${_done + 1} of ${_done + all.length}',
+                      style: TextStyle(
+                          fontSize: Type.label,
+                          fontWeight: FontWeight.w700,
+                          color: p.accent)),
+                ),
+              Panel(
+                margin: EdgeInsets.zero,
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+                child: JourneyQuestion(
+                    key: ValueKey(Journeys.keyOf(j)),
+                    store: widget.store,
+                    journey: j,
+                    remark: true,
+                    run: _run),
+              ),
+              const SizedBox(height: 8),
+              TextButton(
+                  onPressed: () => Navigator.pop(context, _done),
+                  child: const Text('Later')),
+            ]);
+      });
 }
 
 class _Fare extends StatefulWidget {
@@ -183,18 +290,8 @@ class _AskCardState extends State<AskCard> {
   /// The one that is open; the newest at first.
   String? _open;
 
-  /// It was the bike, and what for is still asked.
-  bool _bike = false;
-
   BikeStore get store => widget.store;
   Journeys get journeys => widget.journeys;
-
-  Future<void> _none(Map<String, dynamic> j) async {
-    journeys.said(j);
-    if (!await _send(context, store, 'DELETE', Journeys.keyOf(j), const {})) {
-      journeys.said(j, yes: false);
-    }
-  }
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -233,7 +330,15 @@ class _AskCardState extends State<AskCard> {
                   for (final (i, j) in all.take(AskCard.shown).indexed) ...[
                     if (i > 0) const Divider(height: 1),
                     j == open
-                        ? _question(context, j, many ? i + 1 : null)
+                        ? Padding(
+                            padding: EdgeInsets.only(top: many ? 11 : 3),
+                            child: JourneyQuestion(
+                                key: ValueKey(Journeys.keyOf(j)),
+                                store: store,
+                                journey: j,
+                                lead: many
+                                    ? _number(context, i + 1, true)
+                                    : null))
                         : _waiting(context, j, i + 1),
                   ],
                   if (all.length > AskCard.shown)
@@ -271,7 +376,32 @@ class _AskCardState extends State<AskCard> {
     );
   }
 
-  Widget _about(BuildContext context, Map j) {
+  Widget _waiting(BuildContext context, Map<String, dynamic> j, int n) =>
+      Semantics(
+        button: true,
+        child: InkWell(
+          onTap: () => setState(() => _open = Journeys.keyOf(j)),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 11),
+            child: Row(children: [
+              _number(context, n, false),
+              const SizedBox(width: 11),
+              Expanded(child: _About(j)),
+              Icon(CupertinoIcons.chevron_down,
+                  size: 15, color: context.palette.muted),
+            ]),
+          ),
+        ),
+      );
+}
+
+/// When, how far and from where to where.
+class _About extends StatelessWidget {
+  final Map j;
+  const _About(this.j);
+
+  @override
+  Widget build(BuildContext context) {
     final p = context.palette, way = _way(j);
     final at = DateTime.tryParse('${j['start_at']}')?.toLocal();
     final day = at == null ? null : Fmt.ymd(at);
@@ -283,29 +413,76 @@ class _AskCardState extends State<AskCard> {
         ].join('\n')),
         style: TextStyle(fontSize: Type.small, height: 1.4, color: p.muted));
   }
+}
 
-  Widget _waiting(BuildContext context, Map<String, dynamic> j, int n) =>
-      Semantics(
-        button: true,
-        child: InkWell(
-          onTap: () => setState(() {
-            _open = Journeys.keyOf(j);
-            _bike = false;
-          }),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 11),
-            child: Row(children: [
-              _number(context, n, false),
-              const SizedBox(width: 11),
-              Expanded(child: _about(context, j)),
-              Icon(CupertinoIcons.chevron_down,
-                  size: 15, color: context.palette.muted),
-            ]),
-          ),
-        ),
-      );
+/// What one journey was: the vehicle, and for the bike what for.
+class JourneyQuestion extends StatefulWidget {
+  final BikeStore store;
+  final Map<String, dynamic> journey;
+  final Widget? lead;
 
-  Widget _question(BuildContext context, Map<String, dynamic> j, int? n) {
+  /// Offers a line for own words beside the purpose.
+  final bool remark;
+
+  /// Has each answer brought about; without it, it says itself what was saved.
+  final Future<void> Function(Future<bool> Function() answer)? run;
+  const JourneyQuestion(
+      {super.key,
+      required this.store,
+      required this.journey,
+      this.lead,
+      this.remark = false,
+      this.run});
+
+  @override
+  State<JourneyQuestion> createState() => _JourneyQuestionState();
+}
+
+class _JourneyQuestionState extends State<JourneyQuestion> {
+  /// It was the bike, and what for is still asked.
+  bool _bike = false;
+  final _note = TextEditingController();
+
+  BikeStore get store => widget.store;
+  Map<String, dynamic> get j => widget.journey;
+
+  @override
+  void dispose() {
+    _note.dispose();
+    super.dispose();
+  }
+
+  void _say(String mode, {String? purpose}) {
+    final note = _note.text.trim(), run = widget.run;
+    Future<bool> answer() =>
+        answerJourney(context, store, store.journeys, j, mode,
+            purpose: purpose, note: note, quiet: run != null);
+    if (run == null) {
+      unawaited(answer());
+    } else if (_free(mode)) {
+      unawaited(run(answer));
+    } else {
+      // The fare is asked first, and this question stays behind it.
+      unawaited(_paid(mode, run));
+    }
+  }
+
+  Future<void> _paid(String mode,
+      Future<void> Function(Future<bool> Function() answer) run) async {
+    final paid = await _askFare(context, mode, j);
+    if (paid == null || !mounted) return;
+    await run(() => answerJourney(context, store, store.journeys, j, mode,
+        paid: paid, quiet: true));
+  }
+
+  void _none() {
+    Future<bool> answer() => dropJourney(context, store, store.journeys, j);
+    final run = widget.run;
+    unawaited(run == null ? answer() : run(answer));
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final p = context.palette;
     final began = j['start_lat'] is num && j['start_lng'] is num
         ? (
@@ -336,55 +513,53 @@ class _AskCardState extends State<AskCard> {
                 : null,
             label: Text(label),
             onPressed: go);
-    return Padding(
-      padding: EdgeInsets.only(top: n == null ? 3 : 11),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Row(children: [
-          if (n != null) ...[
-            _number(context, n, true),
-            const SizedBox(width: 11),
-          ],
-          Expanded(child: _about(context, j)),
-        ]),
-        const SizedBox(height: 12),
-        if (_bike) ...[
-          const Text('What was it for?',
-              style:
-                  TextStyle(fontSize: Type.body, fontWeight: FontWeight.w600)),
-          const SizedBox(height: 6),
-          Wrap(spacing: 8, children: [
-            for (final x in const ['personal', 'rapido', 'other_work'])
-              chip(null, Fmt.purpose(x), x == store.lastPurpose, () {
-                setState(() => _bike = false);
-                answerJourney(context, store, journeys, j, 'bike', purpose: x);
-              }),
-          ]),
-        ] else
-          Wrap(spacing: 8, children: [
-            for (final m in modes)
-              chip(
-                  journeyIcon(m),
-                  journeyModes[m]!,
-                  m == 'bike' && near == OwnBike.likely,
-                  () => m == 'bike'
-                      ? setState(() {
-                          _open = Journeys.keyOf(j);
-                          _bike = true;
-                        })
-                      : answerJourney(context, store, journeys, j, m)),
-          ]),
-        Align(
-          alignment: AlignmentDirectional.centerEnd,
-          child: _bike
-              ? TextButton(
-                  onPressed: () => setState(() => _bike = false),
-                  child: const Text('Back'))
-              : TextButton(
-                  onPressed: () => unawaited(_none(j)),
-                  child: const Text('Not a journey')),
-        ),
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Row(children: [
+        if (widget.lead != null) ...[
+          widget.lead!,
+          const SizedBox(width: 11),
+        ],
+        Expanded(child: _About(j)),
       ]),
-    );
+      const SizedBox(height: 12),
+      if (_bike) ...[
+        const Text('What was it for?',
+            style: TextStyle(fontSize: Type.body, fontWeight: FontWeight.w600)),
+        const SizedBox(height: 6),
+        if (widget.remark) ...[
+          TextField(
+              controller: _note,
+              maxLength: 200,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: InputDecoration(
+                  labelText: tr('Remark (optional)'), counterText: '')),
+          const SizedBox(height: 10),
+        ],
+        Wrap(spacing: 8, children: [
+          for (final x in const ['personal', 'rapido', 'other_work'])
+            chip(null, Fmt.purpose(x), x == store.lastPurpose, () {
+              setState(() => _bike = false);
+              _say('bike', purpose: x);
+            }),
+        ]),
+      ] else
+        Wrap(spacing: 8, children: [
+          for (final m in modes)
+            chip(
+                journeyIcon(m),
+                journeyModes[m]!,
+                m == 'bike' && near == OwnBike.likely,
+                () => m == 'bike' ? setState(() => _bike = true) : _say(m)),
+        ]),
+      Align(
+        alignment: AlignmentDirectional.centerEnd,
+        child: _bike
+            ? TextButton(
+                onPressed: () => setState(() => _bike = false),
+                child: const Text('Back'))
+            : TextButton(onPressed: _none, child: const Text('Not a journey')),
+      ),
+    ]);
   }
 }
 

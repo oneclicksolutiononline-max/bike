@@ -276,7 +276,8 @@ final Map<String, Future<void> Function(_Tour)> _pictures = {
     await u.tab('Trips');
     await u.tap('Travel history');
   },
-  'journey_ask': (u) => u.show('Auto', at: .5),
+  // The question comes by itself when the app opens.
+  'journey_ask': (u) => u.settle(),
   'parked': (u) =>
       u.show('Pillar 14', at: .4, what: find.textContaining('Pillar 14')),
   'map': (u) async {

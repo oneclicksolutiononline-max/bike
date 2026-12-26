@@ -2201,3 +2201,32 @@ Too many tries. Wait a while.
 Number check changed
 Check mobile numbers
 {#} numbers checked
+My Bike noticed this trip by itself. Say what it was, and it is saved.
+Trip {} of {}
+PDF file
+PDF attached
+Photo attached
+Reading the paper
+Do not wait, I fill it in myself
+Take the file off
+Filled in from the paper. Check it before saving.
+File attached. My Bike may not read it, so fill it in yourself.
+File attached, but it could not be read clearly. Fill it in yourself.
+File kept. The internet is too weak to read it, so fill it in yourself.
+File attached. {}
+File attached. Fill it in yourself.
+The file could not be opened.
+Is this the new one?
+There is already one: {}.
+There is already one: {}, valid until {}.
+Yes, it takes its place
+Keep both
+Delete this document?
+Vehicle number
+Issued by
+Date of issue
+Cost
+Open the PDF
+Add the paper or change something
+Add the renewed one
+Document numbers stay hidden here. Tap a document to see it whole.

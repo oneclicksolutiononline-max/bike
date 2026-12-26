@@ -122,8 +122,8 @@ Show others where you rode, on WhatsApp or anywhere else. The picture has your l
 Bike, auto, bus or train: your whole day in one list, with what it cost. The phone notices a journey by itself and asks how you went. It is off until you switch it on.
 - Open {Trips}, then {Travel history}.
 - Switch on {Follow my journeys} and allow location all the time.
-- After a journey the question comes: How did you go? Tap {My bike}, {Auto}, {Bus} or another.
-- If it was the bike, say what for: personal, Rapido or other work. When several trips wait, you see how many, and each is asked about.
+- When you open My Bike after a journey, the question comes at once: How did you go? Tap {My bike}, {Auto}, {Bus} or another.
+- If it was the bike, say what for: personal, Rapido or other work, and a few words if you like. When several trips wait, you see how many, and each is asked about.
 - For a fare, enter what you paid.
 - Tap an entry to change or delete it. The plus sign adds one by hand.
 ! The exact way is kept for 60 days. After that one line for each journey stays as a record.
@@ -264,10 +264,10 @@ Engine oil, chain, brakes: the app reminds you by date or by kilometres, whichev
 # documents Papers of the vehicle
 RC, insurance and PUC are always with you, and you are reminded before they run out.
 - Open {Documents} in your profile, or the plus sign, {Document}.
-- Use {Scan document}: a photo is enough, and the date is read from it.
+- Tap {Take photo}, {Gallery} or {PDF file}. The number and the date are read from it.
 - Check the type, the number and the expiry date, then save.
-- When it is time, tap {Renew} and add the new paper. The old one is kept.
-! Numbers are hidden. Tap a paper to show its number.
+- When it is time, tap {Renew} and add the new paper. A new PUC takes the place of the old one by itself; the old one is kept.
+! Numbers are hidden in the list. Tap a paper to see all of it, to change it or to delete it.
 # alerts Alerts
 The bell collects what needs you: a service, a paper, the petrol budget.
 - Tap the bell at the top right.

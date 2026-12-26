@@ -5,6 +5,7 @@ import '../../guide/guide.dart';
 import '../../l10n/app_localizations.dart';
 import '../../services/export_service.dart';
 import '../../state/bike_store.dart';
+import '../meter.dart';
 import '../../utils.dart';
 import '../../widgets/bike_visuals.dart';
 import '../../widgets/cockpit.dart';
@@ -167,6 +168,17 @@ class ReportsTab extends StatelessWidget {
                 : const LoadingBlock()
           else
             ..._summary(context, store.report!),
+          if (store.meter?['used'] == true)
+            Section(children: [
+              RowTile(
+                  icon: CupertinoIcons.gauge,
+                  tint: BikeColors.primary,
+                  title: 'Meter book',
+                  subtitle: 'Start and close of every day',
+                  chevron: true,
+                  onTap: () => pushPage(
+                      context, 'Meter book', MeterScreen(store: store))),
+            ]),
         ],
       ),
     );

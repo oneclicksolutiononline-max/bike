@@ -1,6 +1,7 @@
 // My Bike: everything a signed-in person can do with their own data.
 // Runs inside that person's own database (see user_data.js).
 
+import { beforeClose, firstReading, handleMeter, meterOf } from "./meter.js";
 import { handleJourneys, openJourneys, settleByTrip, thinJourneys } from "./journeys.js";
 import { workProfit } from "./profit.js";
 import { ALERT_DEPS, DAY, monthsBetween, reportDates } from "./sync.js";
@@ -1056,7 +1057,7 @@ async function addRide(env, body, track = null) {
   const like = body.same_way_as ? await env.DB.prepare("SELECT start_place, end_place, start_lat, start_lng, end_lat, end_lng, track_polyline FROM rides WHERE id = ? AND bike_id = ?").bind(String(body.same_way_as), bike.id).first() : null;
   const at = body.at ? new Date(body.at) : new Date();
   if (Number.isNaN(at.getTime()) || at.getTime() > Date.now() + 10 * 60e3 || at.getUTCFullYear() < 2000) return { error: "Choose a day that has been." };
-  const ts = nowIso(), start = at.toISOString(), id = uid("ride");
+  const ts = nowIso(), said = at.toISOString(), start = track || body.client_id?.startsWith?.("meter_") ? said : await beforeClose(env, bike.id, said, toIstDateStr(said), m), id = uid("ride");
   const clientId = body.client_id ? String(body.client_id).trim().slice(0, 100) : null;
   const text = (v) => String(v ?? "").trim().slice(0, 300) || null;
   const logs = (await env.DB.prepare("SELECT * FROM fuel_logs WHERE bike_id = ? ORDER BY filled_at DESC").bind(bike.id).all()).results || [];
@@ -2384,7 +2385,7 @@ async function respond(request, env, strict = false) {
         const inMonth = (name, module, sql) => of(name, module, monthPrefix, `${sql} WHERE bike_id = ? AND ${DURING}`, { args: month });
 
         const [place, todayRides, lastTrip, monthRides, monthFuel, monthMaint, monthJobs, todayJobs, monthIncome, todayIncome, monthOther, monthPapers,
-          fuelLogs, life, recRides, recFuel, recBills] = await Promise.all([
+          fuelLogs, life, recRides, recFuel, recBills, meterDays] = await Promise.all([
           env.part(`dash:place:${bike.id}`, [`${bike.id}|bikes|*`, `${bike.id}|readings|*`, `${bike.id}|rides|*`, `${bike.id}|shares|*`], async () => {
             const latest = await getLatestReading(env, bike.id);
             const open = await getOpenRide(env, bike.id);
@@ -2411,6 +2412,7 @@ async function respond(request, env, strict = false) {
           of("r-rides", "rides", "*", "SELECT id, 'ride' AS kind, business_date, start_at AS ts, start_odo_m, end_odo_m, distance_m, gps_distance_m, distance_source, ride_purpose, start_place, end_place, status, close_method FROM rides WHERE bike_id = ? ORDER BY start_at DESC LIMIT 5", { all: true }),
           of("r-fuel", "fuel", "*", "SELECT id, 'fuel' AS kind, business_date, filled_at AS ts, odo_m, qty_ml, amount_paise, pump_name, is_full_tank FROM fuel_logs WHERE bike_id = ? ORDER BY filled_at DESC LIMIT 5", { all: true }),
           of("r-bills", "bills", "*", "SELECT id, 'bill' AS kind, business_date, created_at AS ts, odo_m, total_paise, vendor_name FROM maintenance_bills WHERE bike_id = ? ORDER BY created_at DESC LIMIT 5", { all: true }),
+          env.part(`dash:meter:${bike.id}`, [`${bike.id}|bikes|*`, `${bike.id}|readings|*`, `${bike.id}|rides|*`, "-|journeys|*", DAY], () => meterOf(env, bike, today)),
         ]);
         const latestReading = place.latest;
         const latestOdoM = latestReading ? latestReading.odo_m : (bike.meter_working === 0 ? null : bike.initial_odo_m);
@@ -2465,6 +2467,7 @@ async function respond(request, env, strict = false) {
             net_receipts_paise: monthJobs.net_rcpt,
           },
           fuel_analytics: fuelAnalytics,
+          meter: meterDays,
           bike_alerts: bikeAlerts,
           alerts,
           upcoming,
@@ -2631,6 +2634,14 @@ async function respond(request, env, strict = false) {
       if (path === "/api/rides/add" && method === "POST") {
         const made = await addRide(env, await request.json());
         return made.error ? errRes(made.error, made.status) : jsonRes({ ok: true, ...made }, 201);
+      }
+
+      if (path.startsWith("/api/meter")) {
+        const answer = await handleMeter({
+          env, path, method, request, url, today: todayIst(),
+          tools: { json: jsonRes, error: errRes, uid, dayOf: toIstDateStr, addRide: (b) => addRide(env, b), audit: (...a) => logAudit(env, ...a) },
+        });
+        if (answer) return answer;
       }
 
       if (path.startsWith("/api/journeys")) {
@@ -3327,7 +3338,10 @@ async function respond(request, env, strict = false) {
         const rideId = body.ride_id || (openRide ? openRide.id : null);
         const fuelId = uid("fuel");
         const sentTotalM = parseNum(body.gps_total_m);
+        await firstReading(env, bikeId, odoM, ts);
         const latestReading = await getLatestReading(env, bikeId);
+        // With the meter read every day the distance between two fills is known without a reading at the pump.
+        const daily = odoM === null && !!(await env.DB.prepare("SELECT 1 AS x FROM readings WHERE bike_id = ? AND source IN ('day_start', 'day_close') AND reading_at > ? LIMIT 1").bind(bikeId, new Date(Date.parse(ts) - 36 * 3600e3).toISOString()).first());
         // Without a meter reading the fill is placed by the distance tracked so far.
         const positionM = odoM !== null ? null : (sentTotalM ?? await getCurrentOdoM(env, bike, latestReading));
         const distanceBasis = odoM !== null ? "odo" : "gps_estimate";
@@ -3357,7 +3371,7 @@ async function respond(request, env, strict = false) {
             note, client_id, paid_by, created_at, updated_at
           ) VALUES (?, ?, 'owner', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(
             fuelId, bikeId, rideId, readingId, odoM, positionM, distanceBasis,
-            body.est_cycle_coverage || (odoM !== null ? "complete" : "unknown"),
+            body.est_cycle_coverage || (odoM !== null || daily ? "complete" : "unknown"),
             businessDate, ts, body.pump_name || null, body.place || null, qtyMl, ratePaise,
             computedAmountPaise, amountPaise, body.amount_diff_reason || null, body.is_full_tank ? 1 : 0,
             body.payment_mode || "UPI", body.meter_photo_key || null, body.pump_photo_key || null,
@@ -3476,6 +3490,7 @@ async function respond(request, env, strict = false) {
         const totalPaise = Math.max(0, partsTotalPaise + labourPaise + otherPaise - discountPaise);
         const billId = uid("bill");
 
+        await firstReading(env, bikeId, odoM, ts);
         const stmts = [
           env.DB.prepare(`INSERT INTO maintenance_bills (
             id, bike_id, vendor_id, vendor_name, business_date, odo_m, bill_number, bill_photo_key,

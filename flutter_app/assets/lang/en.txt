@@ -2230,3 +2230,57 @@ Open the PDF
 Add the paper or change something
 Add the renewed one
 Document numbers stay hidden here. Tap a document to see it whole.
+Meter book
+Start reading
+Close reading
+Day start
+Day end
+Number on the meter
+Read it from a photo
+Reading the photo
+Only the meter, close up
+Read from the photo. Check the number.
+The number could not be read. Type it yourself.
+The first time this only says where the meter stands. Your trips, petrol and mileage stay as they are.
+{#} km since the last reading, {#} km
+{#} km since the last reading
+That is less than the last reading. Correct the number, or say that the meter was changed.
+That is much more than your trips say. Look at the number once more.
+It is right, I rode that far
+The meter was changed
+Count from this number
+Save reading
+Delete this reading
+Delete this reading?
+Your trips and entries stay.
+Meter reading saved
+{#} km, and your trips say the same
+In no trip
+Too much
+Your trips have more kilometres than the meter. Look whether one is entered twice.
+Some trips still wait for your answer on Home. Say first what they were, then see what is left.
+Add {#} km as a trip
+{#} km added as a trip
+Kilometres from the meter
+Does your meter work?
+Read it morning and evening. My Bike finds the kilometres you forgot.
+Meter read for today
+Meter at {#} km
+Started at {#} km
+Last {#} km
+Enter reading
+No readings this month
+Enter the first one with the plus.
+Only on evenings when the day is not closed yet.
+Remind me in the evening
+Read the meter
+Enter the closing reading of today.
+Counted from here
+Start and close of the day
+Start and close of every day
+End the trip first, then read the meter.
+Enter the number on the meter.
+A later reading says {#} km. Correct that one first.
+Nothing is missing any more.
+The meter morning and evening: type it or take a photo, and My Bike finds the kilometres that are in no trip
+A new insurance or PUC puts the old one away, and Home no longer says expired

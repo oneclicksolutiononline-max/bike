@@ -25,6 +25,8 @@ import '../document_form.dart';
 import '../journeys.dart';
 import '../lend.dart';
 import '../modals.dart';
+import '../../services/meter.dart';
+import '../meter.dart';
 import '../parked.dart';
 import '../ride_actions.dart';
 import '../riding_view.dart';
@@ -356,10 +358,16 @@ class _HomeTabState extends State<HomeTab> {
     }
     final fa = store.fuelAnalytics;
     final pct = (fa['estimated_fuel_percent'] as num?)?.toDouble();
+    // What is to be read now stands first; afterwards it makes room.
+    final due = Meter.due(store.meter, DateTime.now());
+    final meter =
+        MeterCard(key: ValueKey('meter ${store.bikeId}'), store: store);
     final cards = [
       AskCard(store: store, journeys: store.journeys),
       StoryCard(key: ValueKey('story ${store.bikeId}'), store: store),
+      if (due) meter,
       _whereTo(context),
+      if (!due) meter,
       ParkedCard(store: store, at: _at),
       _map(context),
       _next(context, l),

@@ -104,6 +104,15 @@ A trip you did not record is not lost. The distance is enough; petrol and cost a
 - Choose a remark or write your own, and the time if it was not just now.
 - Tap {Save trip}.
 ! Do it the same day. The petrol left is right only when no trip is missing.
+# meter Read the meter every day
+When the meter of your bike works, read it in the morning and in the evening. My Bike then finds the kilometres that are in no trip, and the petrol left is exact.
+- On Home tap {Enter reading}, or the plus sign and {Meter reading}.
+- Type the number on the meter, or tap {Read it from a photo}. Check it and tap {Save reading}.
+- The first reading only says where the meter stands. Trips, petrol and mileage stay as they are.
+- In the morning last evening's number is already filled in. If it is right, just save.
+- In the evening choose {Close reading}. You see the meter, your trips and what is missing. One tap makes a trip of it.
+- Tap the card on Home for the {Meter book}: correct or delete a reading, and set {Remind me in the evening}.
+! Never use TRIP A or B. The number that is meant is ODO, the one that never goes back.
 # trips Your trips
 Every trip is kept by day and month, with totals. Open one to see its whole story.
 - Open the tab {Trips}. The arrows or the calendar change the month.

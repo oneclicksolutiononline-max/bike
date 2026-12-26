@@ -176,6 +176,7 @@ const ANSWERS = [
   }],
   [/^\/api\/documents$/, (b) => [...over(b, ["documents"]), DAY]],
   [/^\/api\/services$/, (b) => [...over(b, ["services", "bikes", "readings", "moves"]), DAY]],
+  [/^\/api\/meter$/, (b) => [...over(b, ["bikes", "readings", "rides"]), ...over("-", ["journeys"]), DAY]],
   [/^\/api\/fuel$/, (b) => over(b, ["fuel", "bikes", "readings"])],
   [/^\/api\/maintenance$/, (b) => over(b, ["bills"])],
   [/^\/api\/bikes$/, () => over(ANY, ["bikes", "readings", "moves"])],

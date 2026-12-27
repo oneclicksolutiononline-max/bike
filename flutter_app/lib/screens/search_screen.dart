@@ -8,6 +8,7 @@ import '../theme.dart';
 import '../utils.dart';
 import '../widgets/ios_ui.dart';
 import 'about_screen.dart';
+import 'meter.dart';
 import 'journeys.dart';
 import 'parked.dart';
 import 'signs.dart';
@@ -119,6 +120,12 @@ class _SearchScreenState extends State<SearchScreen> {
       title: 'Petrol budget',
       words: 'limit month spend kharcha',
       open: (c) => openBudget(c, store)
+    ),
+    (
+      icon: CupertinoIcons.gauge,
+      title: 'Meter book',
+      words: 'odometer meter reading start close daily km',
+      open: (c) => pushPage(c, 'Meter book', MeterScreen(store: store))
     ),
     (
       icon: Icons.commute_rounded,

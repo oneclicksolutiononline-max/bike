@@ -39,9 +39,9 @@ const _docTypes = {
   'OTHER': 'Other',
 };
 
-/// Of these a vehicle has one that counts. A newer PUC takes the place of the
-/// older by itself (the server sees to it); about the others it is asked,
-/// because two insurances can run side by side.
+/// A newer PUC takes the place of the older by itself, and so does any of
+/// these when the older has run out (the server sees to it). While it still
+/// runs it is asked, because two insurances can stand side by side.
 const _askedAbout = {'INSURANCE', 'RC'};
 
 /// Adds a document, replaces [renew] with its renewed version, or corrects
@@ -106,6 +106,13 @@ class _DocumentFormState extends State<_DocumentForm> {
 
   /// Rises when a reading is no longer wanted.
   int _run = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    // From Home the papers may not have been looked at yet.
+    unawaited(store.load(DataSection.garage));
+  }
 
   @override
   void dispose() {
@@ -193,7 +200,12 @@ class _DocumentFormState extends State<_DocumentForm> {
         if (d is Map &&
             d['is_current'] == 1 &&
             d['doc_type'] == _type &&
-            d['bike_id'] == store.bike?['id'])
+            d['bike_id'] == store.bike?['id'] &&
+            // What has run out makes room without a question, once the date
+            // of the new one is known.
+            (_expiry.text.isEmpty ||
+                d['expiry_date'] == null ||
+                '${d['expiry_date']}'.compareTo(Fmt.todayYmd()) >= 0))
           d
     ];
     if (same.isEmpty) return null;

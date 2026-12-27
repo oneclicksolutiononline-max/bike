@@ -9,16 +9,16 @@ import 'guide.dart';
 /// What the guide after an update shows. With a new version that brings
 /// something to show: raise [version] and replace the steps.
 class WhatsNew {
-  static const version = 32000;
+  static const version = 32100;
   static const seenKey = 'mb_guide_seen';
 
   static const lines = [
-    'It went to reserve? Tap the pencil beside the litres and set the petrol right',
+    'The meter morning and evening: type it or take a photo, and My Bike finds the kilometres that are in no trip',
+    'A new insurance or PUC puts the old one away, and Home no longer says expired',
     'Trips the phone noticed by itself: how many there are, and what each one was',
     'A trip is drawn whole: where the GPS was silent, the road of your earlier trips closes the gap',
     'Saved at once, also where the internet is weak: photos follow by themselves',
     'Your own bike stands in the studio on Home, without what was behind it',
-    'Share a trip as a picture, with your line and the kilometres',
     'The story of your month, page by page',
     'After an accident your family gets the place by SMS too, without internet: Profile, Help after a crash',
   ];

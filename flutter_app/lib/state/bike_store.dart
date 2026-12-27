@@ -7,6 +7,7 @@ import '../api_client.dart';
 import '../data/answer_cache.dart';
 import '../services/journeys.dart';
 import '../services/notification_service.dart';
+import '../services/meter.dart';
 import '../services/reminders.dart';
 import '../services/sync_engine.dart';
 import '../services/vault.dart';
@@ -789,9 +790,34 @@ class BikeStore extends ChangeNotifier {
       _alertSignature = sig;
       await _tellAlerts();
     }
+    unawaited(setReminders());
+  }
+
+  /// What the phone reminds of by itself: dates that come up, and the meter.
+  Future<void> setReminders() async {
     if (dash?['upcoming'] case final List all) {
-      unawaited(NotificationService.remind(remindersFrom(all, DateTime.now())));
+      final now = DateTime.now();
+      await NotificationService.remind(remindersFrom(all, now),
+          meter: Meter.reminders(meter, await Meter.remindAt(), now));
     }
+  }
+
+  ({String? bike, String kind, String day, int m})? _ownMeter;
+
+  /// Today's reading of the meter, also one that has not been sent yet.
+  Map? get meter {
+    final m = dash?['meter'] as Map?, o = _ownMeter;
+    if (m == null || o == null || o.bike != bikeId || o.day != Fmt.todayYmd()) {
+      return m;
+    }
+    final own = {'kind': o.kind, 'date': o.day, 'odo_m': o.m};
+    if (m[o.kind] != null) return m;
+    return {...m, 'used': true, o.kind: own, 'last': own};
+  }
+
+  void keepMeter(String kind, String day, int m) {
+    _ownMeter = (bike: bikeId, kind: kind, day: day, m: m);
+    _notify();
   }
 
   void _setStatus(DataSection s, Freshness state) {

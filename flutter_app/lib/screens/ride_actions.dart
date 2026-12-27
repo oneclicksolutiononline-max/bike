@@ -21,6 +21,7 @@ import 'lend.dart';
 import 'modals.dart';
 import 'money_forms.dart';
 import 'trip_detail_screen.dart';
+import 'meter.dart' show openMeter;
 import 'signs.dart' show openTank;
 import 'where_to_screen.dart';
 import '../widgets/motion.dart';
@@ -413,6 +414,9 @@ class RideActions {
               if (!rideInProgress)
                 row(CupertinoIcons.person_badge_plus, 'Share vehicle',
                     'Give it to someone and see where it is', lend),
+              if (!rideInProgress)
+                row(CupertinoIcons.gauge, 'Meter reading',
+                    'Start and close of the day', (c) => openMeter(c, store)),
               row(CupertinoIcons.bell_fill, 'Service reminder',
                   'By date or by distance', (c) => openServiceSheet(c, store)),
               row(CupertinoIcons.doc_fill, 'Document', 'RC, PUC or insurance',

@@ -37,6 +37,7 @@ import 'app_lock_screen.dart';
 import 'garage_screens.dart';
 import 'document_form.dart';
 import 'journeys.dart';
+import 'meter.dart';
 import 'route_screen.dart';
 import 'search_screen.dart';
 import 'sufi_screen.dart';
@@ -287,6 +288,8 @@ class _HomeShellState extends State<HomeShell>
     WidgetsBinding.instance
         .addPostFrameCallback((_) => widget.gps.checkEndRequest());
     if (NotificationService.tapped.value > 0) _openAlerts();
+    NotificationService.meterTapped.addListener(_openMeter);
+    if (NotificationService.meterTapped.value > 0) _openMeter();
     unawaited(_welcome());
   }
 
@@ -323,6 +326,7 @@ class _HomeShellState extends State<HomeShell>
     _updateTimer?.cancel();
     widget.gps.endRequested.removeListener(_endFromNotification);
     NotificationService.tapped.removeListener(_openAlerts);
+    NotificationService.meterTapped.removeListener(_openMeter);
     Journeys.opened.removeListener(_showJourney);
     HomeWidget.start.removeListener(_startFromWidget);
     for (final x in _onWidget) {
@@ -465,6 +469,24 @@ class _HomeShellState extends State<HomeShell>
     if (NotificationService.tapped.value == 0) return;
     NotificationService.tapped.value = 0;
     if (!_actions.recordingHere) _follow(_alertsPage);
+  }
+
+  /// The evening's reminder to read the meter was tapped.
+  void _openMeter() {
+    if (NotificationService.meterTapped.value == 0) return;
+    NotificationService.meterTapped.value = 0;
+    if (_actions.recordingHere) return;
+    if (_tab != 0) _select(0);
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      // Opened by the tap itself: what was read last comes a moment later.
+      for (var i = 0; i < 40 && _store.dash == null; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+      }
+      final home = _navKeys[0].currentContext;
+      if (home != null && home.mounted && _store.bike != null) {
+        await openMeter(home, _store, kind: 'close');
+      }
+    });
   }
 
   void _endFromNotification() {

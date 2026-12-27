@@ -55,6 +55,43 @@ class FakeApi extends BikeApi {
 
   /// Where the server says the bike stands.
   Map<String, dynamic>? parked;
+
+  /// A day that was closed: seven kilometres are in no trip.
+  void closeTheDay() {
+    Map<String, dynamic> r(
+            String id, String kind, int day, int odo, num meter, num trips,
+            {num miss = 0, bool first = false}) =>
+        {
+          'id': id,
+          'kind': kind,
+          'date': ymd(day),
+          'at': isoAt(day, kind == 'start' ? 8 : 20, 5),
+          'odo_m': odo * 1000,
+          'from_here': first,
+          if (!first) 'meter_m': meter * 1000,
+          if (!first) 'trips_m': trips * 1000,
+          'missing_m': miss * 1000,
+          'over_m': 0,
+          'waiting_m': 0,
+        };
+    meterBook = [
+      r('m1', 'start', -1, 45000, 0, 0, first: true),
+      r('m2', 'close', -1, 45032, 32, 32),
+      r('m3', 'start', 0, 45032, 0, 0),
+      r('m4', 'close', 0, 45074, 42, 35, miss: 7),
+    ];
+    meter = {
+      'used': true,
+      'start': meterBook[2],
+      'close': meterBook[3],
+      'last': meterBook[3],
+      'missing': meterBook[3],
+    };
+  }
+
+  /// What the server knows of the meter, and the readings of the month.
+  Map<String, dynamic>? meter;
+  List<Map<String, dynamic>> meterBook = const [];
   List<Map<String, dynamic>> signs = const [], ask = const [];
   Map<String, dynamic>? openRide;
 
@@ -406,6 +443,9 @@ class FakeApi extends BikeApi {
         ],
       };
     }
+    if (path.startsWith('/api/meter?')) {
+      return {'ok': true, 'readings': meterBook};
+    }
     if (path.startsWith('/api/journeys?')) {
       return {
         'list': [
@@ -720,6 +760,8 @@ class FakeApi extends BikeApi {
         'today_trips': todayTrips,
         'last_trip': todayTrips.first,
         'parked': parked,
+        if (meter != null) 'meter': meter,
+        if (meter != null) 'current_odo_m': 45035000,
         'signs': signs,
         'ask': ask,
         'today_income_paise': 61400,

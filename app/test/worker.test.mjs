@@ -1535,6 +1535,17 @@ test("one PUC counts at a time, and a paper can be added to later", async () => 
   assert.ok(now().includes(good), "the valid one stays");
   assert.ok(!now().includes(unread), "the dated one took its place");
 
+  // An insurance: what has run out makes room, one that still runs stays beside it.
+  const next = await add({ doc_type: "INSURANCE", expiry_date: "2090-12-28" });
+  assert.deepEqual(now().filter((x) => [policy, next].includes(x)), [next], "the expired one is not shown any more");
+  assert.equal(db.prepare("SELECT previous_doc_id AS p FROM documents WHERE id = ?").get(next).p, policy);
+  const beside = await add({ doc_type: "INSURANCE", expiry_date: "2091-01-01" });
+  assert.deepEqual(now().filter((x) => [next, beside].includes(x)), [next, beside], "own damage and third party can run together");
+  const undated = await add({ doc_type: "INSURANCE" }), late = await add({ doc_type: "INSURANCE", expiry_date: "2020-01-01" });
+  assert.ok(now().includes(next) && now().includes(beside) && now().includes(undated) && now().includes(late), "neither of these retires anything");
+  const lic = [await add({ doc_type: "LICENSE", expiry_date: "2020-01-01" }), await add({ doc_type: "LICENSE", expiry_date: "2090-01-01" })];
+  assert.ok(lic.every((x) => now().includes(x)), "two people can keep their licences here");
+
   const put = await callApi(env, "PUT", `/api/documents/${good}`, { cookie, body: { file_key: "doc/a.pdf", vehicle_number_detected: "MH13XX0001" } });
   assert.equal(put.status, 200);
   const d = (await callApi(env, "GET", `/api/documents?bike_id=${bike_id}`, { cookie })).json.documents.find((x) => x.id === good);

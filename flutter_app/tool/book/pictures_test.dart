@@ -230,6 +230,25 @@ final Map<String, Future<void> Function(_Tour)> _pictures = {
     await u.t.tap(find.textContaining(' → ').at(1));
     await u.settle();
   },
+  'meter': (u) async {
+    await Scrollable.ensureVisible(
+        u.t.element(find.byKey(const ValueKey('meter_open'))),
+        alignment: .4);
+    await u.settle();
+    await u.t.tap(find.byKey(const ValueKey('meter_open')));
+    await u.settle();
+    await u.t.enterText(find.byKey(const ValueKey('meter_km')), '45074');
+    FocusManager.instance.primaryFocus?.unfocus();
+    await u.settle();
+  },
+  'meter_book': (u) async {
+    await Scrollable.ensureVisible(
+        u.t.element(find.byKey(const ValueKey('meter_book'))),
+        alignment: .4);
+    await u.settle();
+    await u.t.tap(find.byKey(const ValueKey('meter_book')));
+    await u.settle();
+  },
   'trips': (u) => u.tab('Trips'),
   'trip_detail': (u) async {
     await u.tab('Trips');
@@ -572,6 +591,15 @@ void main() {
             }
         ]);
       if (id == 'lent') _lend(app.api);
+      if (id.startsWith('meter')) app.api.closeTheDay();
+      // Before it is closed.
+      if (id == 'meter')
+        app.api.meter = {
+          ...app.api.meter!,
+          'close': null,
+          'missing': null,
+          'last': app.api.meterBook[2]
+        };
       app.api.devices.addAll([
         for (final (name, me) in [
           ('Samsung Galaxy A55', true),
